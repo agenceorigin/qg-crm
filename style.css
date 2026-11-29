@@ -78,6 +78,32 @@ tr.cliquable{cursor:pointer}tr.cliquable:hover td{background:#FAF7F5}
 .barreEtape b{text-align:right}
 .vues{display:flex;gap:6px}
 
+/* Pages du QG */
+.onglets.sous{padding:12px 18px 0}
+.bonjour{margin:0;font-size:26px;letter-spacing:-.02em}
+main{padding-top:12px}
+.tache{display:flex;align-items:center;gap:10px;flex-direction:row;padding:9px 0;border-top:1px solid #F0F0F3;font-size:14.5px;color:#1F2937;font-weight:400}
+.tache.faite span{text-decoration:line-through;color:#9CA3AF}
+.tache.auto{color:#374151}
+.jour{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid #F0F0F3}
+.jour > b{font-size:13.5px}
+.evt{display:flex;gap:10px;align-items:center;font-size:14px}
+.heure{width:58px;flex:none;color:#6B7280;font-size:13px}
+.grille-cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;align-items:start}
+.personne summary{cursor:pointer;display:flex;flex-direction:column;gap:3px;list-style:none}
+.personne summary::-webkit-details-marker{display:none}
+.personne p{margin:0}
+.contact{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:13.5px;padding-top:6px;border-top:1px solid #F5F5F7}
+.lien{color:#7A4A2E;text-decoration:underline;text-underline-offset:2px}
+.brouillon{margin:0;white-space:pre-line;background:#F9FAFB;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.5;color:#374151}
+.note-post{margin:0;font-size:12.5px;color:#92400E}
+.post b{font-size:14.5px}
+.stat{display:flex;flex-direction:column;gap:2px;padding-top:8px;border-top:1px solid #F5F5F7}
+.stat b{font-size:17px}
+.ligne-info{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid #F5F5F7;font-size:14px}
+.tuile{text-align:left}
+button.tuile{cursor:pointer}
+
 /* Téléphone */
 .etapes{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .etapes::-webkit-scrollbar{display:none}
@@ -98,6 +124,10 @@ tr.cliquable{cursor:pointer}tr.cliquable:hover td{background:#FAF7F5}
   .barre input[type=search]{max-width:none;flex:1 1 100%}
   .archives{font-size:12.5px}
   .vues{width:100%;overflow-x:auto}
+  .onglets.sous{padding:10px 12px 0;flex-wrap:nowrap;overflow-x:auto}
+  .grille-cartes{grid-template-columns:1fr}
+  .bonjour{font-size:22px}
+  .ligne input{flex:1 1 100%}
   .tuiles{grid-template-columns:1fr 1fr}
   .barreEtape{grid-template-columns:110px 1fr 28px}
   main{padding:0 12px calc(30px + env(safe-area-inset-bottom))}
