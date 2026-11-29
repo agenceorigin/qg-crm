@@ -286,7 +286,7 @@ const badgePrio = (n) => el('span', { className: 'prio ' + (PRIOS[n] || PRIOS.pl
 function encadrePriorites(items) { // items : [{ texte, ent, quand, action }]
   if (!items.length) return el('div', { className: 'priorites ok' }, el('b', {}, '✓ Rien d’urgent'), el('span', { className: 'info' }, 'Tu peux avancer sur le reste.'));
   return el('div', { className: 'priorites' }, el('b', {}, '🔥 Priorités'),
-    el('ol', {}, items.slice(0, 3).map((x) => el('li', {}, el('button', { className: 'lien-prio', onclick: x.action || null }, x.texte), x.ent ? chip(x.ent) : null, x.quand ? el('span', { className: 'info' }, x.quand) : null))));
+    el('ol', {}, items.slice(0, 3).map((x) => el('li', {}, el('button', { className: 'lien-prio', onclick: x.action || (() => { const n = document.getElementById('a-faire') || document.querySelector('.tab-notion-boite'); if (n) n.scrollIntoView({ behavior: 'smooth' }); }) }, x.texte), x.ent ? chip(x.ent) : null, x.quand ? el('span', { className: 'info' }, x.quand) : null))));
 }
 function tableauNotion(colonnes, lignes, vide) { // colonnes : [titre, largeur?] ; lignes : { cellules: [...], detail?: Node, classe? }
   if (!lignes.length) return el('p', { className: 'info' }, vide || 'Rien pour l’instant.');
@@ -345,7 +345,8 @@ async function pageAccueil() {
   const aFaire = (taches || []).filter((t) => !t.faite);
   const enRetard = aFaire.filter((t) => t.echeance && t.echeance < auj).length;
   const evtAuj = (parJour[auj] || []).length;
-  const tuile = (titre, n, classe, page) => el(page ? 'button' : 'div', { className: 'tuile ' + (classe || ''), onclick: page ? () => { etat.page = page; rendu(); } : undefined }, el('span', {}, titre), el('b', {}, String(n)));
+  const tuile = (titre, n, classe, page) => el('button', { className: 'tuile carte-clic ' + (classe || ''), title: 'Ouvrir', onclick: typeof page === 'function' ? page : () => { etat.page = page; rendu(); } }, el('span', {}, titre), el('b', {}, String(n)));
+  const allerA = (id, filtre) => () => { if (filtre) { etat.filtrePrio = filtre; etat.toutAFaire = true; } const go = () => { const n = document.getElementById(id); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (filtre) rendu().then(() => setTimeout(go, 50)); else go(); };
   // --- graphiques ---
   const COUL = { rdv: '#7A4A2E', tache: '#B4486E', post: '#B8862F' };
   const numsDevis = devis.map((d) => d.num).filter(Boolean);
@@ -374,7 +375,6 @@ async function pageAccueil() {
     svgEl('text', { x: 60, y: 60, 'text-anchor': 'middle', class: 'anneau-chiffre' }, pub + '/' + tot),
     svgEl('text', { x: 60, y: 78, 'text-anchor': 'middle', class: 'graphe-texte' }, 'publiés'));
   const graphes = el('div', { className: 'graphes' },
-    bloc('Charge des 7 jours', null, grapheSemaine, legende([['Rendez-vous', COUL.rdv], ['Tâches', COUL.tache], ['Posts', COUL.post]])),
     bloc('Tâches par entité', String(aFaire.length + auto.length), grapheEntites),
     el('button', { className: 'bloc blanc carte-clic', onclick: () => { etat.page = 'posts'; rendu(); } }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Posts du mois'), el('span', { className: 'info' }, 'voir →')), anneau));
   // --- une seule liste « À faire », triée par priorité ---
@@ -420,13 +420,34 @@ async function pageAccueil() {
           el('button', { className: 'btn btn-l mini', onclick: () => { etat.filtreEnt = filtreE === r.k ? 'tout' : r.k; etat.toutAFaire = true; rendu(); } }, filtreE === r.k ? 'Retirer le filtre' : 'Voir ses tâches'),
           ESPACE_DE[r.k] ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.page = 'espaces'; etat.espacePage = ESPACE_DE[r.k]; rendu(); } }, 'Ouvrir l’espace →') : null)); }))
       : el('p', { className: 'info' }, 'Rien en cours pour l’instant.'));
-  const blocAFaire = bloc('À faire', elems.length + ' au total',
+  const jusqua = (d) => { if (!d) return ''; const n = Math.round((new Date(d + 'T12:00:00') - new Date(auj + 'T12:00:00')) / 86400000);
+    return n < 0 ? 'en retard' : n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : 'avant le ' + new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  const fP = etat.filtrePrio && etat.filtrePrio !== 'tout' ? etat.filtrePrio : null;
+  const elemsF = elems.filter((x) => (!fP || x.p === fP) && (filtreE === 'tout' || canon(x.ent) === filtreE));
+  const visT = etat.toutAFaire ? elemsF : elemsF.slice(0, 11);
+  const blocAFaire = el('div', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'À faire'),
+      fP || filtreE !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtrePrio = 'tout'; etat.filtreEnt = 'tout'; rendu(); } }, [fP && (PRIOS[fP] || [''])[0], filtreE !== 'tout' && ENT[filtreE][0]].filter(Boolean).join(' · ') + ' · ' + elemsF.length + ' ✕') : el('span', { className: 'info' }, elems.length + ' en cours')),
+    el('p', { className: 'sous-maquette' }, 'Les plus urgentes en haut. Coche ce qui est fait.'),
     el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
-    el('div', { className: 'filtres' }, [['tout', 'Tout'], ['urgent', 'Urgent'], ['semaine', 'Cette semaine'], ['plus_tard', 'Plus tard']].map(([k, t]) => el('button', { className: 'filtre' + (filtreP === k ? ' actif' : ''), onclick: () => { etat.filtrePrio = k; rendu(); } }, t + ' · ' + (k === 'tout' ? elems.length : elems.filter((x) => x.p === k).length)))),
-    el('div', { className: 'filtres' }, [['tout', 'Toutes les entités'], ...ORDRE_ENT.filter((k) => elems.some((x) => canon(x.ent) === k)).map((k) => [k, ENT[k][0]])].map(([k, t]) => el('button', { className: 'filtre' + (filtreE === k ? ' actif' : ''), onclick: () => { etat.filtreEnt = k; rendu(); } }, t + ' · ' + (k === 'tout' ? elems.length : elems.filter((x) => canon(x.ent) === k).length)))),
-    tableauNotion([['', '34px'], ['Quoi'], ['Type', '90px'], ['Entité', '110px'], ['Échéance', '100px'], ['Priorité', '120px']],
-      (etat.toutAFaire ? visibles : visibles.slice(0, 8)).map((x) => ({ cellules: [x.case || '', x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : x.texte, el('span', { className: 'info' }, x.type), x.ent ? chip(x.ent) : '', dateCourte(x.d), badgePrio(x.p)] })), 'Rien à faire ici 🎉'),
-    visibles.length > 8 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + visibles.length + ')') : null);
+    el('div', { className: 'liste-faire' }, visT.map((x) => el('div', { className: 'faire' },
+      x.case || el('span', { className: 'case-vide', title: 'Repérée automatiquement (' + x.type + ')' }),
+      el('div', { style: 'flex:1;min-width:0' }, x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : el('span', {}, x.texte),
+        x.d ? el('span', { className: 'faire-date' + (x.p === 'urgent' ? ' urgente' : '') }, jusqua(x.d)) : null),
+      x.ent ? chip(x.ent) : null))),
+    elemsF.length > 11 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + elemsF.length + ')') : null);
+  const jours7b = [...Array(7)].map((_, i) => ajouterJours(i)), parJ = jours7b.map((d) => (parJour[d] || []).length), mxJ = Math.max(1, ...parJ);
+  const bloc7 = el('div', { className: 'bloc blanc carte-maquette', id: 'sept-jours' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Tes 7 prochains jours'), el('span', { className: 'info' }, R.agenda && R.agenda.source === 'Google Agenda' ? 'depuis ton Google Agenda' : luLe({ lu: R.agenda && R.agenda.__lu }))),
+    el('div', { className: 'sept' }, jours7b.map((d, i) => el('div', { className: 'sept-col' }, el('span', { className: 'sept-n' }, parJ[i] ? String(parJ[i]) : ''),
+      el('div', { className: 'sept-barre' + (parJ[i] ? ' pleine' : ''), style: 'height:' + (parJ[i] ? 18 + parJ[i] / mxJ * 30 : 6) + 'px' }),
+      el('span', { className: 'sept-j' + (i ? '' : ' auj') }, i ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '').replace(/^./, (c) => c.toUpperCase()) : 'Auj.')))),
+    el('div', { className: 'liste-jours' }, jours7b.filter((d) => (parJour[d] || []).length).map((d) => { const dt = new Date(d + 'T12:00:00');
+      return el('div', { className: 'jour-ligne' }, el('div', { className: 'date-tuile' }, el('span', {}, d === auj ? 'Auj.' : d === ajouterJours(1) ? 'Demain' : dt.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '').replace(/^./, (c) => c.toUpperCase())), el('b', {}, String(dt.getDate()))),
+        el('div', { className: 'pile', style: 'gap:8px;flex:1;min-width:0' }, parJour[d].map((x) => el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap;align-items:flex-start' },
+          el('i', { className: 'point', style: 'margin-top:6px;background:' + (ENT[x.e] || ENT.perso)[2] }), el('span', { className: 'info', style: 'width:58px;flex:none' }, x.h ? x.h.replace(':', ' h ') : 'journée'), el('a', { style: 'flex:1;color:inherit;text-decoration:none', href: 'https://calendar.google.com/calendar/r/day/' + d.replace(/-/g, '/'), target: '_blank', rel: 'noopener', title: 'Ouvrir ce jour dans Google Agenda' }, x.t), chip(x.e))))); })),
+    !jours7b.some((d) => (parJour[d] || []).length) ? el('p', { className: 'info' }, 'Rien dans les 7 prochains jours.') : null,
+    el('div', { className: 'ligne', style: 'gap:6px' }, ['oes', 'bc', 'ao', 'cn', 've'].map((e) => chip(e))));
   const calItems = agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e }));
   const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
   (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
@@ -434,13 +455,12 @@ async function pageAccueil() {
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
     el('div', { className: 'recap' }, encadrePriorites(prios),
       el('div', { className: 'tuiles' },
-        tuile('Urgent', elems.filter((x) => x.p === 'urgent').length, elems.some((x) => x.p === 'urgent') ? 'retard' : ''),
-        tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length),
-        tuile('RDV aujourd’hui', evtAuj),
+        tuile('Urgent', elems.filter((x) => x.p === 'urgent').length, elems.some((x) => x.p === 'urgent') ? 'retard' : '', allerA('a-faire', 'urgent')),
+        tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length, '', allerA('a-faire', 'semaine')),
+        tuile('RDV aujourd’hui', evtAuj, '', allerA('sept-jours')),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
-    bloc('Mes rendez-vous', (R.agenda && R.agenda.source === 'Google Agenda' ? 'Google Agenda · ' : '') + luLe({ lu: R.agenda && R.agenda.__lu }), semaineCalendrier(calItems)),
+    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, bloc7), el('div', { className: 'col' }, blocAFaire)),
     blocRecap,
-    blocAFaire,
     graphes))];
 }
 
@@ -678,38 +698,89 @@ async function pageEspaces() {
     const j = D.ouverture ? Math.max(0, Math.ceil((new Date(D.ouverture + 'T12:00:00') - new Date()) / 86400000)) : null;
     const moisCourant = (() => { const n = new Date(); return (n.getFullYear() - 2026) * 12 + n.getMonth() - 11; })();
     const comm = D.commissions || [];
+    const R = D.retroplanning || [], ic = Math.max(0, Math.min(R.length - 1, moisCourant));
+    const nbPrio = comm.filter((x) => x.prioritaire && !faits['c:' + x.nom]).length, aTrouver = comm.filter((x) => /trouver|confirmer/i.test(x.referent + ' ' + x.prochaine));
+    const ICOS = { 'Coordination': ['🧭', '#FDE7DF'], 'Bar bière': ['🍺', '#FCEFD2'], 'Bar cocktail': ['🍸', '#F7E1F0'], 'Catering': ['🍽️', '#E6F0FA'], 'Logistique': ['🚚', '#E4EEF7'], 'Banque (jetons)': ['🪙', '#FBF1D6'], 'Administratif': ['📋', '#EEF0F3'], 'Communication': ['📣', '#FDE4E4'], 'Programmation': ['🎤', '#EDE6FB'], 'Bénévoles': ['🙋', '#E3F4EC'], 'Partenaires': ['🤝', '#F1EBE2'], 'PMR, déchets & mobilité': ['♿', '#E3EEFB'] };
+    const F = etat.releves.finances_festival || null, Sy = (F && F.synthese) || {};
+    const budgetVide = !F || !(F.postes || []).some((x) => x.prevu || x.depense) && !Object.values(Sy).some((v) => typeof v === 'number' && v);
+    const tf = R.reduce((a, m) => a + m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length, 0), tt = R.reduce((a, m) => a + m.etapes.length, 0);
     corps = [
-      el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Avant le festival'), el('b', {}, j != null ? 'J-' + j : '–')),
-        el('div', { className: 'tuile chaud' }, el('span', {}, 'Commissions prioritaires'), el('b', {}, String(comm.filter((x) => x.prioritaire && !faits['c:' + x.nom]).length))),
-        el('div', { className: 'tuile' }, el('span', {}, 'Référents à trouver'), el('b', {}, String(comm.filter((x) => /trouver|confirmer/i.test(x.referent + ' ' + x.prochaine)).length)))),
-      el('p', { className: 'info' }, (D.lieu || '') + ' · 20 et 21 août 2027 (à confirmer)'), lienCrm,
-      (() => { const R = D.retroplanning || [], ic = Math.max(0, Math.min(R.length - 1, moisCourant));
-        const st = R.map((m, i) => ({ t: m.mois.replace(/\.? ?20\d\d$/, '').replace('.', ''), total: m.etapes.length, fait: m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length, actuel: i === ic }));
-        const tf = st.reduce((a, x) => a + x.fait, 0), tt = st.reduce((a, x) => a + x.total, 0);
-        const vis = etat.toutRetro ? R.map((m, i) => i) : [ic, ic + 1].filter((i) => i < R.length);
-        return bloc('Rétroplanning 2027', null, jauge(tf, tt, '#B5573A', 'Étapes faites'), colonnes(st, '#B5573A'),
-          el('div', { className: 'pile' }, vis.map((i) => { const m = R[i]; return el('div', { className: 'jour' + (i === ic ? ' actuel' : '') }, el('b', {}, m.mois + (i === ic ? ' · maintenant' : '')), m.etapes.map((e) => coche('r:' + m.mois + ':' + e, e))); })),
-          el('button', { className: 'lien-plus', onclick: () => { etat.toutRetro = !etat.toutRetro; rendu(); } }, etat.toutRetro ? 'Réduire' : 'Voir tous les mois (' + R.length + ')')); })(),
-      bloc('Commissions', comm.length + ' commissions', jauge(comm.filter((x) => faits['c:' + x.nom]).length, comm.length, '#B5573A', 'Prochaines étapes faites'), el('div', { className: 'grille-cartes' }, comm.map((x) => el('div', { className: 'carte' + (x.prioritaire ? ' prioritaire' : '') },
-        el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, x.nom), x.prioritaire && el('span', { className: 'pastille chaud' }, 'Priorité')),
-        el('span', { className: 'info' }, 'Référent : ' + x.referent), el('span', { className: 'desc' }, x.mission), coche('c:' + x.nom, '→ ' + x.prochaine))))),
-      bloc('Réseaux du festival', null, resume(['oes', 'ours']))];
+      el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#7A3E28' }, 'Festival Ours en Scène'), el('h1', { className: 'hero-titre' }, 'Un chef de projet par commission'),
+        el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 14px' }, comm.length + ' commissions, une prochaine étape chacune · ' + (D.lieu || 'Aix-les-Bains') + ' · 20 et 21 août 2027 (à confirmer)'),
+        el('div', { className: 'ligne' }, el('button', { className: 'btn', style: 'background:#B5573A', onclick: () => { etat.page = 'cr'; etat.crEspace = 'festival'; rendu(); } }, 'Compte rendu de l’AG'), lienCrm)),
+      el('section', { className: 'stats-esp' },
+        carteStat('Avant le festival', el('span', { style: 'font-size:14px' }, '20 et 21 août 2027'), { sombre: true, clic: versBloc('retro'), anneau: anneau(j != null ? 1 - j / 365 : 0, '#D9603B', '#4A2F48', j != null ? 'J-' + j : '–', 88, true) }),
+        carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#D9603B', clic: versBloc('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#D9603B', '#F7E4D8', String(nbPrio)) }),
+        carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#D9603B', clic: versBloc('retro') }),
+        carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#D9603B' : '#F0E3D9') })))], { accent: '#D9603B', clic: versBloc('commissions') }),
+        carteReseaux(M, ['oes', 'ours'], '#D9603B')),
+      el('div', { id: 'budget' }), bloc('Budget 2027', F ? luLe({ lu: F.__lu }) : 'pas encore relevé',
+        budgetVide ? el('p', { className: 'info' }, 'Le budget 2027 est encore vide dans ton classeur « Ours en Scène 2027 · recettes, dépenses et factures ». Dès que tu le remplis, les graphiques apparaissent ici (copie chaque matin).') : [
+          el('div', { className: 'tuiles' }, [['Recettes encaissées', Sy.recettes_encaissees], ['Recettes attendues', Sy.recettes_attendues], ['Dépenses payées', Sy.depenses_payees], ['Dépenses à payer', Sy.depenses_a_payer]].map(([t, v]) => el('div', { className: 'tuile' }, el('span', {}, t), el('b', {}, euros(v))))),
+          el('div', { className: 'tuiles' }, el('div', { className: 'tuile' + (Sy.resultat < 0 ? ' retard' : '') }, el('span', {}, 'Résultat prévisionnel'), el('b', {}, euros(Sy.resultat))), el('div', { className: 'tuile' }, el('span', {}, 'Budget prévu'), el('b', {}, euros(Sy.budget_prevu))),
+            el('div', { className: 'tuile' + (Sy.factures_retard ? ' retard' : '') }, el('span', {}, 'Factures en retard'), el('b', {}, String(Sy.factures_retard || 0))), el('div', { className: 'tuile' }, el('span', {}, 'Reçus fiscaux à faire'), el('b', {}, String(Sy.recus_a_faire || 0)))),
+          barresBudget((F.postes || []).filter((x) => x.prevu || x.depense), '#B5573A')],
+        el('a', { href: 'https://claude.ai/artifact/TA3T8pd4MRPfoamvxC2X6B', target: '_blank', rel: 'noopener', className: 'info' }, 'Ouvrir le classeur des finances ↗')),
+      el('section', { className: 'grille-commissions', id: 'commissions' }, comm.map((x, i) => { const ic2 = ICOS[x.nom] || ['⭐', '#F3F4F6'];
+        return el('article', { className: 'commission', title: x.mission || '' },
+          el('div', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap' }, el('span', { className: 'com-ico', style: 'background:' + ic2[1] }, ic2[0]),
+            el('div', { style: 'flex:1;min-width:0' }, el('p', { className: 'com-num' }, 'Commission ' + String(i).padStart(2, '0')), el('p', { className: 'com-nom' }, x.nom)),
+            el('span', { className: 'prio ' + (x.prioritaire ? 'p-urgent' : 'p-tard') }, x.prioritaire ? 'Priorité' : 'À suivre')),
+          el('p', { className: 'com-ref' }, '👤 ' + x.referent),
+          el('div', { className: 'com-etape' }, el('span', { className: 'info' }, 'Prochaine étape · '), coche('c:' + x.nom, x.prochaine))); })),
+      el('section', { className: 'bloc blanc', id: 'retro' }, el('h2', { style: 'margin:0 0 4px' }, 'Rétroplanning 2027'), jauge(tf, tt, '#B5573A', 'Chaque étape déclenche des rappels à J-30, J-7 et J-1'),
+        el('div', { className: 'retro-defile' }, el('div', { className: 'retro-grille', style: 'grid-template-columns:repeat(' + R.length + ',minmax(130px,1fr))' }, R.map((m, i) => { const fa = m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length;
+          return el('div', { className: 'retro-mois' + (i === ic ? ' actuel' : '') }, el('p', { className: 'retro-nom' }, m.mois.replace(/ 20\d\d$/, ''), i === ic ? el('span', { style: 'color:#D9603B' }, ' · maintenant') : null),
+            el('div', { className: 'retro-barre' }, el('i', { style: 'width:' + (m.etapes.length ? fa / m.etapes.length * 100 : 0) + '%' })),
+            m.etapes.map((e) => el('label', { className: 'retro-etape' + (faits['r:' + m.mois + ':' + e] ? ' faite' : '') }, el('input', { type: 'checkbox', checked: !!faits['r:' + m.mois + ':' + e], onchange: () => basculer('r:' + m.mois + ':' + e) }), el('span', {}, e)))); }))))];
   } else if (k === 'brasserie') {
     const E = D.etiquettes || {};
     const jE = E.livraison ? Math.ceil((new Date(E.livraison + 'T12:00:00') - new Date()) / 86400000) : null;
+    const eF = (E.etapes || []).filter((e, i) => faits['e:' + i]).length, eT = (E.etapes || []).length;
+    const jP = D.prise_de_poste ? Math.ceil((new Date(D.prise_de_poste + 'T12:00:00') - new Date()) / 86400000) : null;
     corps = [
-      el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Prise de poste'), el('b', {}, D.prise_de_poste ? dateFr(D.prise_de_poste) : '–')),
-        el('div', { className: 'tuile ' + (jE != null && jE <= 7 ? 'retard' : '') }, el('span', {}, 'Livraison des étiquettes'), el('b', {}, jE != null ? (jE >= 0 ? 'J-' + jE : 'passée') : '–'))),
-      lienCrm,
-      bloc('Campagne étiquettes personnalisées', E.livraison ? 'livraison ' + dateFr(E.livraison) : null, jauge((E.etapes || []).filter((e, i) => faits['e:' + i]).length, (E.etapes || []).length, '#B8862F', 'Avancement'), (E.etapes || []).map((e, i) => coche('e:' + i, e))),
-      bloc('Chantiers', null, el('div', { className: 'grille-cartes' }, (D.chantiers || []).map((t) => el('div', { className: 'carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, t.titre), el('span', { className: 'pastille froid' }, t.chiffre)), el('span', { className: 'desc' }, t.texte), coche('t:' + t.titre, '→ ' + t.action))))),
+      el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#7A5A10' }, 'Brasserie Caquot'), el('h1', { className: 'hero-titre' }, 'Communication et événementiel'),
+        el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 14px' }, 'Entrelacs · bio et local · 10 ans en 2027'), el('div', { className: 'ligne' }, el('button', { className: 'btn', style: 'background:#B8862F', onclick: () => { etat.page = 'cr'; etat.crEspace = 'brasserie'; rendu(); } }, 'Compte rendu du lundi'), lienCrm)),
+      el('section', { className: 'stats-esp' },
+        carteStat('Prise de poste', el('span', { style: 'font-size:14px' }, D.prise_de_poste ? dateFr(D.prise_de_poste) : ''), { sombre: true, anneau: anneau(jP != null ? 1 - jP / 60 : 0, '#D4A24C', '#4A3A20', jP != null ? (jP > 0 ? 'J-' + jP : '✓') : '–', 88, true) }),
+        carteStat('Étiquettes cadeaux', el('span', { className: 'info' }, jE != null ? (jE >= 0 ? 'livraison dans ' + jE + ' j' : 'livraison passée') : ''), { accent: '#B8862F', clic: versBloc('etiquettes'), anneau: anneau(eT ? eF / eT : 0, '#B8862F', '#F5EAD3', eF + '/' + eT) }),
+        carteStat('Chantiers', grosChiffre((D.chantiers || []).length, 'en cours'), { accent: '#B8862F', clic: versBloc('chantiers') }),
+        carteReseaux(M, ['bc', 'ours'], '#B8862F')),
+      el('div', { id: 'etiquettes' }), bloc('Campagne étiquettes personnalisées', E.livraison ? 'livraison ' + dateFr(E.livraison) : null, jauge((E.etapes || []).filter((e, i) => faits['e:' + i]).length, (E.etapes || []).length, '#B8862F', 'Avancement'), (E.etapes || []).map((e, i) => coche('e:' + i, e))),
+      el('div', { id: 'chantiers' }), bloc('Chantiers', null, el('div', { className: 'grille-cartes' }, (D.chantiers || []).map((t) => el('div', { className: 'carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, t.titre), el('span', { className: 'pastille froid' }, t.chiffre)), el('span', { className: 'desc' }, t.texte), coche('t:' + t.titre, '→ ' + t.action))))),
       bloc('Plan de com 2027', null, el('div', { className: 'pile' }, (D.plan_com || []).map((p) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, p.mois), el('span', {}, p.theme))))),
       bloc('Règles à respecter', null, el('div', { className: 'pile' }, (D.regles || []).map((r) => el('p', { className: 'note-post regle' }, '• ' + r)))),
       bloc('Gamme', null, el('div', { className: 'ligne' }, (D.gamme || []).map((g) => el('span', { className: 'pastille tiede' }, g)))),
       bloc('Réseaux de la brasserie', null, resume(['bc']))];
   } else {
-    const A = etat.releves.abby || {}, S = etat.releves.site || {}, cpt = A.compteurs || {};
+    const A = etat.releves.abby || {}, S = etat.releves.site || {}, cpt = A.compteurs || {}, FA = etat.releves.finances_agence || {};
+    const somme = (l, f) => l.filter(f).reduce((a, x) => a + (Number(x.montant) || 0), 0);
+    const dvA = FA.devis || [], fcA = FA.factures || [], prj = (FA.projets || []).filter((x) => x.ca || x.couts || x.marge);
+    const attente = somme(dvA, (d) => d.statut === 'Envoyé'), aEncaisser = somme(fcA, (f) => /attente|retard/i.test(f.statut)), retard = somme(fcA, (f) => /retard/i.test(f.statut));
+    const parStatut = {}; dvA.forEach((d) => { parStatut[d.statut] = (parStatut[d.statut] || 0) + (Number(d.montant) || 0); });
+    const COLS = { 'Envoyé': '#B8862F', 'Signé': '#7A4A2E', 'Refusé': '#C7C2BC', 'Expiré': '#E0D6CC', 'Brouillon': '#EFE7DF' };
+    const totDv = Object.values(parStatut).reduce((a, b) => a + b, 0);
+    let acc = 0; const C = 2 * Math.PI * 40;
+    const donut = totDv ? el('div', { className: 'ligne', style: 'gap:18px;align-items:center' },
+      el('div', { className: 'anneau-boite', style: 'width:150px;height:150px' }, svgEl('svg', { viewBox: '0 0 100 100', width: 150, height: 150, role: 'img', 'aria-label': 'Montant des devis par statut' },
+        svgEl('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: '#F3EEE9', 'stroke-width': 14 }),
+        Object.entries(parStatut).map(([st, v]) => { const l = v / totDv * C; const c = svgEl('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: COLS[st] || '#B4486E', 'stroke-width': 14, 'stroke-dasharray': l.toFixed(1) + ' ' + C.toFixed(1), 'stroke-dashoffset': (-acc).toFixed(1), transform: 'rotate(-90 50 50)' }, svgEl('title', {}, st + ' : ' + euros(v))); acc += l; return c; })),
+        el('span', { className: 'anneau-centre', style: 'font-size:15px' }, euros(totDv))),
+      el('div', { className: 'pile', style: 'gap:6px' }, Object.entries(parStatut).map(([st, v]) => el('div', { className: 'ligne', style: 'gap:8px' }, el('i', { className: 'point', style: 'background:' + (COLS[st] || '#B4486E') }), el('span', {}, st), el('b', {}, euros(v)))))) : null;
+    const mxP = Math.max(1, ...prj.map((x) => Math.max(x.ca || 0, x.couts || 0)));
     corps = [
+      el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#8A2F55' }, 'Agence Origin'), el('h1', { className: 'hero-titre' }, 'Ton agence en un coup d’œil'), el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 0' }, 'Chiffre d’affaires, devis, factures et marges · ' + (FA.__lu ? luLe({ lu: FA.__lu }) : 'compta relevée chaque matin'))),
+      el('section', { className: 'stats-esp' },
+        carteStat('CA du mois', grosChiffre(euros((FA.ca || {}).mois), null, (FA.ca || {}).mois_precedent != null ? 'mois dernier : ' + euros(FA.ca.mois_precedent) : ''), { sombre: true, clic: () => window.open('https://app.abby.fr/v2/billing/documents/invoices', '_blank', 'noopener') }),
+        carteStat('CA de l’année', grosChiffre(euros((FA.ca || {}).annee)), { accent: '#B4486E', clic: () => window.open('https://app.abby.fr/v2/billing/documents/invoices', '_blank', 'noopener') }),
+        carteStat('Devis en attente', grosChiffre(euros(attente), null, (cpt.attente ?? dvA.filter((d) => d.statut === 'Envoyé').length) + ' devis envoyés'), { accent: '#B4486E', clic: versBloc('docs-abby') }),
+        carteStat('À encaisser', grosChiffre(euros(aEncaisser), null, retard ? euros(retard) + ' en retard' : 'aucune facture en retard'), { accent: retard ? '#B42318' : '#B4486E', clic: versBloc('docs-abby') })),
+      el('div', { className: 'deux-col' },
+        el('div', { className: 'col' }, bloc('Devis par statut (montants)', dvA.length + ' devis', donut || el('p', { className: 'info' }, 'Les montants arrivent avec le prochain relevé du matin.'))),
+        el('div', { className: 'col' }, bloc('Marge par projet (Notion)', prj.length + ' projets', prj.length ? el('div', { className: 'pile', style: 'gap:10px' }, prj.slice(0, 8).map((x) => el('div', { className: 'budget-ligne' },
+          el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', {}, x.nom), el('b', { style: 'color:' + ((x.marge || 0) < 0 ? '#B42318' : 'inherit') }, euros(x.marge))),
+          el('div', { className: 'budget-barre' }, el('i', { className: 'prevu', style: 'width:' + ((x.ca || 0) / mxP * 100) + '%' }), el('i', { className: 'depense', style: 'width:' + ((x.couts || 0) / mxP * 100) + '%;background:#B4486E' })),
+          el('span', { className: 'info' }, 'CA ' + euros(x.ca) + ' · coûts ' + euros(x.couts))))) : el('p', { className: 'info' }, 'Les marges arrivent avec la prochaine copie du matin.')))),
       el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Devis en attente'), el('b', {}, String(cpt.attente ?? '–'))),
         el('div', { className: 'tuile' }, el('span', {}, 'Devis signés'), el('b', {}, String(cpt.signes ?? '–'))),
         el('div', { className: 'tuile' }, el('span', {}, 'Visiteurs du site (30 j)'), el('b', {}, String((S.enDirect || {}).visiteurs30 ?? '–'))),
@@ -719,8 +790,8 @@ async function pageEspaces() {
         return e.length ? bloc('Devis récents par statut', String(dv.length), el('div', { className: 'pile', style: 'gap:9px' }, e.map(([t, n]) => el('div', { className: 'barre-h' }, el('span', {}, t), el('div', {}, el('i', { style: 'width:' + Math.round(n / mx * 100) + '%;background:' + (col[t] || '#B4486E') })), el('b', {}, String(n)))))) : null; })(),
       el('div', { className: 'ligne' }, lienCrm, el('a', { className: 'btn btn-l', href: D.admin || 'https://agence-origin.fr/admin', target: '_blank', rel: 'noopener' }, 'Administration du site ↗')),
       (S.aFaire || []).length ? bloc('À faire sur le site', luLe({ lu: S.__lu }), el('div', { className: 'pile' }, S.aFaire.map((x) => el('a', { className: 'ligne-info', href: x.lien, target: '_blank', rel: 'noopener' }, el('b', {}, x.n + ' · ' + x.texte), el('span', { className: 'info' }, x.ou))))) : null,
-      bloc('Devis et factures récents (Abby)', luLe({ lu: A.__lu }), el('div', { className: 'pile' }, [...(A.devis || []).map((d) => ['Devis', d]), ...(A.factures || []).map((d) => ['Facture', d])].map(([t, d]) =>
-        el('div', { className: 'ligne-info' }, el('b', {}, t + ' ' + d.num + ' · ' + d.client), el('span', { className: 'info' }, d.statut + ' · ' + dateFr(d.date) + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateFr(d.fin) : '')))))),
+      el('div', { id: 'docs-abby' }), bloc('Devis et factures récents (Abby)', luLe({ lu: A.__lu }), el('div', { className: 'pile' }, [...(FA.devis || A.devis || []).map((d) => ['Devis', d]), ...(FA.factures || A.factures || []).map((d) => ['Facture', d])].map(([t, d]) =>
+        el('div', { className: 'ligne-info' }, el('b', {}, t + ' ' + d.num + ' · ' + d.client + (d.montant != null ? ' · ' + euros(d.montant) : '')), el('span', { className: 'info' }, d.statut + ' · ' + dateFr(d.date) + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateFr(d.fin) : '')))))),
       bloc('Clients en community management', null, resume(['ao', 'cosette', 'banche', 'pharma', 'cn']))];
   }
   return [el('nav', { className: 'onglets sous' }, [['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['agence', 'Agence Origin', '#B4486E']].map(([cle, t, col]) =>
@@ -739,6 +810,32 @@ function colonnes(items, couleur) { // items : [{ t, fait, total, actuel }]
   return el('div', { className: 'histo' }, items.map((x) => el('div', { className: 'histo-col' + (x.actuel ? ' actuelle' : ''), title: x.t + ' : ' + x.fait + '/' + x.total },
     el('div', { className: 'histo-barre', style: 'height:' + Math.round(x.total / max * 100) + '%' }, el('i', { style: 'height:' + (x.total ? Math.round(x.fait / x.total * 100) : 0) + '%;background:' + couleur })),
     el('span', {}, x.t))));
+}
+
+/* ---------- cartes de statistiques façon maquette ---------- */
+const euros = (n) => (n == null || isNaN(n)) ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+function anneau(pct, couleur, fond, centre, taille = 88, clair) {
+  const c = 2 * Math.PI * 40, v = Math.max(0, Math.min(1, pct || 0));
+  return el('div', { className: 'anneau-boite', style: 'width:' + taille + 'px;height:' + taille + 'px' },
+    svgEl('svg', { viewBox: '0 0 100 100', width: taille, height: taille, 'aria-hidden': 'true' },
+      svgEl('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: fond, 'stroke-width': 10 }),
+      v > 0 && svgEl('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: couleur, 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-dasharray': (c * v).toFixed(1) + ' ' + c.toFixed(1), transform: 'rotate(-90 50 50)' })),
+    el('span', { className: 'anneau-centre' + (clair ? ' clair' : '') }, centre));
+}
+const versBloc = (id) => () => { const n = document.getElementById(id); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+const carteStat = (titre, contenu, opts = {}) => el('div', { className: 'carte-stat' + (opts.sombre ? ' sombre' : '') + (opts.clic ? ' carte-clic' : ''), style: opts.accent ? '--accent:' + opts.accent : '', role: opts.clic ? 'button' : null, tabIndex: opts.clic ? 0 : null, onclick: opts.clic || null, onkeydown: opts.clic ? (e) => { if (e.key === 'Enter') opts.clic(); } : null }, opts.anneau || null,
+  el('div', { style: 'min-width:0;flex:1' }, el('span', { className: 'surtitre' }, titre), contenu));
+const grosChiffre = (v, unite, sous) => [el('p', { className: 'gros-chiffre' }, String(v), unite ? el('span', {}, ' ' + unite) : null), sous ? el('p', { className: 'info', style: 'margin:6px 0 0' }, sous) : null];
+function carteReseaux(M, cles, accent) {
+  const l = [];
+  cles.forEach((k) => { const m = M[k]; if (!m) return; [['ig', 'Instagram'], ['fb', 'Facebook'], ['li', 'LinkedIn'], ['tt', 'TikTok']].forEach(([r, n]) => { if (m[r]) l.push({ nom: (cles.length > 1 ? ({ oes: 'Festival', ours: 'Ours Event', bc: 'Brasserie' }[k] || m.nom) + ' · ' : '') + n, v: r === 'li' || r === 'tt' ? (m[r].total || '–') + ' abonnés' : (m[r].vues || '–') + ' vues', s: [m[r].abonnes && m[r].abonnes + ' abonnés', m[r].evol].filter(Boolean).join(' · ') }); }); });
+  return carteStat('Réseaux · 30 jours', l.length ? l.slice(0, 6).map((x) => el('div', { className: 'res-ligne' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', {}, x.nom), el('b', {}, x.v)), x.s ? el('span', { className: 'info' }, x.s) : null)) : el('p', { className: 'info' }, 'Relevé le lundi.'), { accent, clic: () => { etat.page = 'reseaux'; rendu(); } });
+}
+function barresBudget(postes, couleur) { // [{ poste, prevu, depense }]
+  const mx = Math.max(1, ...postes.map((x) => Math.max(x.prevu || 0, x.depense || 0)));
+  return el('div', { className: 'pile', style: 'gap:10px' }, postes.map((x) => { const dep = x.depense || 0, pr = x.prevu || 0, trop = pr && dep > pr;
+    return el('div', { className: 'budget-ligne' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', {}, x.poste), el('span', { className: 'info' }, euros(dep) + ' / ' + (pr ? euros(pr) : 'non budgété'))),
+      el('div', { className: 'budget-barre' }, el('i', { className: 'prevu', style: 'width:' + (pr / mx * 100) + '%' }), el('i', { className: 'depense', style: 'width:' + (dep / mx * 100) + '%;background:' + (trop ? '#B42318' : couleur) }))); }));
 }
 
 /* ---------- recherche partout ---------- */

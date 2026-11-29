@@ -217,9 +217,9 @@ button.tuile{cursor:pointer}
 .graphe-point{fill:#FFF;stroke:#7A4A2E;stroke-width:2}
 
 /* Mode sombre : suit le réglage du Mac ou du téléphone */
-.graphes{display:grid;grid-template-columns:1.3fr 1fr .8fr;gap:12px}
+.graphes{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
 .graphes .bloc{margin:0}
-.carte-clic{text-align:left;cursor:pointer;font:inherit;color:inherit;width:100%}
+.carte-clic{text-align:left;cursor:pointer;font:inherit;color:inherit;width:100%;transition:transform .12s,box-shadow .12s}.carte-clic:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(16,24,40,.08)}
 .legende{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#6B7280}
 .legende span{display:flex;align-items:center;gap:5px}.legende i{width:10px;height:10px;border-radius:3px;display:inline-block}
 .barre-h{display:grid;grid-template-columns:90px 1fr 28px;align-items:center;gap:8px;font-size:13px}
@@ -275,7 +275,39 @@ button.lien-prio:hover{text-decoration:underline}
   .mois{gap:2px}.mois-case{min-height:56px;padding:2px}.mois-evt{font-size:0;height:6px;padding:0}
 }
 
-.progres{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}.jauge-fond{background:#F3F4F6;border-radius:8px;height:10px;overflow:hidden}.jauge-fond i{display:block;height:100%;border-radius:8px}
+.progres{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}.hero-esp{padding:4px 0}.hero-titre{margin:0;font-size:36px;font-weight:800;letter-spacing:-.7px;line-height:1.1}
+.surtitre{display:block;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#7A4A2E);margin:0 0 4px}
+.stats-esp{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.carte-stat{background:#FFF;border:1px solid #EBCDBA;border-radius:20px;padding:18px 20px;display:flex;align-items:center;gap:16px;min-width:0}
+.carte-stat.sombre{background:#2E1B2E;border-color:#2E1B2E;color:#FBF1EA}.carte-stat.sombre .surtitre{color:#F0A07F}.carte-stat.sombre .info{color:#E8D5CB}
+.anneau-boite{position:relative;flex:none}.anneau-centre{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:650;color:#2E1B2E}.anneau-centre.clair{color:#FFF}
+.gros-chiffre{margin:4px 0 0;font-family:'Cormorant Garamond',Georgia,serif;font-size:38px;line-height:1;color:#2E1B2E}.gros-chiffre span{font-size:18px}
+.carte-stat.sombre .gros-chiffre{color:#FFF}
+.pastilles{display:flex;gap:4px;margin-top:10px}.pastilles span{flex:1;height:8px;border-radius:99px}
+.res-ligne{display:flex;flex-direction:column;margin-top:7px;font-size:14px}.res-ligne .info{font-size:12px}
+.grille-commissions{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.commission{background:#FFF;border:1px solid #ECECF1;border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.com-ico{width:42px;height:42px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.com-num{margin:0;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;letter-spacing:.08em;color:#6D5040}.com-nom{margin:0;font-size:17px;font-weight:600;line-height:1.25}
+.com-ref{margin:0;font-size:14px;color:#533221}.com-etape{padding-top:10px;border-top:1px solid #F0E8DF;font-size:13px}.com-etape .tache{padding:4px 0;border:0}
+.retro-defile{overflow-x:auto;margin-top:10px}.retro-grille{display:grid;gap:8px;min-width:900px}
+.retro-mois{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:14px;background:#FAFAFB}.retro-mois.actuel{background:#FDF3EE}
+.retro-nom{margin:0;font-size:13px;font-weight:800;color:#6B6358;text-transform:uppercase;letter-spacing:.6px}
+.retro-barre{height:6px;border-radius:3px;background:#EADFD6;overflow:hidden}.retro-barre i{display:block;height:100%;background:#D9603B}
+.retro-etape{display:flex;flex-direction:row;gap:6px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:#F3F4F6;font-size:13px;font-weight:600;line-height:1.3;cursor:pointer}
+.retro-etape input{width:auto;margin-top:2px}.retro-etape.faite span{text-decoration:line-through;opacity:.55}
+.budget-ligne{display:flex;flex-direction:column;gap:5px;font-size:14px}
+.budget-barre{position:relative;height:12px;border-radius:6px;background:#F3F4F6;overflow:hidden}.budget-barre i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}.budget-barre .prevu{background:#E7DCD2}
+.carte-maquette{display:flex;flex-direction:column;gap:12px}.titre-maquette{margin:0;font-size:18px}.sous-maquette{margin:-6px 0 0;font-size:13px;color:#8A5A3C}
+.sept{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;padding:6px 0 10px;border-bottom:1px solid #F0F0F3}
+.sept-col{display:flex;flex-direction:column;align-items:center;gap:4px}.sept-n{font-size:11px;color:#6B7280;min-height:14px}
+.sept-barre{width:34px;border-radius:8px;background:#ECECF1}.sept-barre.pleine{background:#7A4A2E}.sept-j{font-size:11px;color:#6B7280}.sept-j.auj{font-weight:700;color:#1F2937}
+.liste-jours{display:flex;flex-direction:column}.jour-ligne{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid #F0F0F3;align-items:flex-start}
+.date-tuile{width:58px;flex:none;background:#F3F4F6;border-radius:10px;padding:6px 0;display:flex;flex-direction:column;align-items:center;font-size:12px;color:#6B7280}.date-tuile b{font-size:20px;color:#1F2937}
+.liste-faire{display:flex;flex-direction:column}.faire{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid #F0F0F3;font-size:14.5px}
+.faire input{width:18px;height:18px;margin-top:2px;flex:none}.case-vide{width:16px;height:16px;border:1.5px dashed #C9C9D1;border-radius:4px;flex:none;margin-top:3px}
+.faire-date{display:block;font-size:12px;color:#8A5A3C;margin-top:3px}.faire-date.urgente{color:#B42318}
+.jauge-fond{background:#F3F4F6;border-radius:8px;height:10px;overflow:hidden}.jauge-fond i{display:block;height:100%;border-radius:8px}
 .histo{display:flex;gap:6px;align-items:flex-end;height:110px;padding:6px 0 0;margin-bottom:4px}
 .histo-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;min-width:0}
 .histo-col span{font-size:11px;color:#6B7280;white-space:nowrap}.histo-col.actuelle span{font-weight:700;color:#1F2937}
@@ -322,7 +354,7 @@ button.lien-prio:hover{text-decoration:underline}
   .echange-ic{background:#2A2A30}
   .interrupteur{background:#3F3F46}
   .graphe-grille{stroke:#2F2F35}
-  .barre-h div,.anneau-fond{background:#2A2A30;stroke:#2A2A30}.anneau-chiffre{fill:#F4F4F5}.priorites{background:#2E2420;border-color:#5A3A2C}.priorites.ok{background:#232327;border-color:#34343A}.p-urgent{background:#3B2220;color:#F2A69B}.p-semaine{background:#3A3020;color:#E8C77E}.p-tard{background:#2A2A30;color:#A1A1AA}.filtre{border-color:#3A3A40}.tab-notion-boite{border-color:#2F2F35}.tab-notion th{background:#1E1E22;color:#A1A1AA;border-color:#2F2F35}.tab-notion td{border-color:#2A2A30}.tab-notion tr:hover td{background:#232327}.tab-notion tr.detail td{background:#1E1E22}.sem-jour,.mois-case{border-color:#2F2F35}.sem-jour.we{background:#1C1C20}.sem-tete b{color:#F4F4F5}.sem-evt{background:#26262B}.jauge-fond,.histo-barre{background:#2A2A30}.histo-col.actuelle span{color:#F4F4F5}.jour.actuel{background:#2E2420}.carte.prioritaire{border-color:#7A3E2A}.note-post.regle{color:#D4D4D8}.burger{background:#2A2A30;color:#F4F4F5;border-color:#3A3A40}.legende{color:#A1A1AA}.lien-plus{color:#F0C9A8}
+  .barre-h div,.anneau-fond{background:#2A2A30;stroke:#2A2A30}.anneau-chiffre{fill:#F4F4F5}.carte-stat:not(.sombre),.commission{background:#1C1C20;border-color:#34343A}.anneau-centre:not(.clair),.gros-chiffre{color:#F4F4F5}.com-ref{color:#E5C9B5}.com-num{color:#B9A396}.com-etape{border-color:#2F2F35}.retro-mois{background:#1C1C20}.retro-mois.actuel{background:#2E2420}.retro-etape{background:#26262B}.retro-nom{color:#B9B9C0}.retro-barre,.budget-barre{background:#2A2A30}.budget-barre .prevu{background:#4A3A30}.sept,.jour-ligne,.faire{border-color:#2A2A30}.sept-barre{background:#2A2A30}.sept-barre.pleine{background:#B07A55}.sept-j.auj,.date-tuile b{color:#F4F4F5}.date-tuile{background:#26262B}.sous-maquette,.faire-date{color:#D9A784}.priorites{background:#2E2420;border-color:#5A3A2C}.priorites.ok{background:#232327;border-color:#34343A}.p-urgent{background:#3B2220;color:#F2A69B}.p-semaine{background:#3A3020;color:#E8C77E}.p-tard{background:#2A2A30;color:#A1A1AA}.filtre{border-color:#3A3A40}.tab-notion-boite{border-color:#2F2F35}.tab-notion th{background:#1E1E22;color:#A1A1AA;border-color:#2F2F35}.tab-notion td{border-color:#2A2A30}.tab-notion tr:hover td{background:#232327}.tab-notion tr.detail td{background:#1E1E22}.sem-jour,.mois-case{border-color:#2F2F35}.sem-jour.we{background:#1C1C20}.sem-tete b{color:#F4F4F5}.sem-evt{background:#26262B}.jauge-fond,.histo-barre{background:#2A2A30}.histo-col.actuelle span{color:#F4F4F5}.jour.actuel{background:#2E2420}.carte.prioritaire{border-color:#7A3E2A}.note-post.regle{color:#D4D4D8}.burger{background:#2A2A30;color:#F4F4F5;border-color:#3A3A40}.legende{color:#A1A1AA}.lien-plus{color:#F0C9A8}
   .graphe-point{fill:#202024}
   .graphe-ligne{stroke:#D9A27E}.graphe-aire{fill:#D9A27E}.graphe-point{stroke:#D9A27E}
   .lien{color:#E0B08F}
