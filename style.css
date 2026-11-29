@@ -151,7 +151,7 @@ button.tuile{cursor:pointer}
 .burger{display:none;border:1px solid #E5E7EB;background:#FFF;border-radius:10px;width:36px;height:36px;align-items:center;justify-content:center;color:#374151;padding:0}
 .menu{display:flex;flex-direction:column;gap:2px;flex:1}
 .menu .sec{margin:14px 10px 4px;font-size:12.5px;color:#9CA3AF;font-weight:500}
-.lien-menu{display:flex;align-items:center;gap:12px;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-size:15px;color:#374151;text-align:left;width:100%}
+.lien-menu{display:flex;align-items:center;gap:11px;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-size:14.5px;white-space:nowrap;color:#374151;text-align:left;width:100%}
 .lien-menu:hover{background:#E9E9EE}
 .lien-menu.on{background:#FFF;font-weight:600;box-shadow:0 1px 2px #0000000f}
 .lien-menu svg{flex:none}
@@ -179,3 +179,6 @@ button.tuile{cursor:pointer}
   .lien-menu{padding:12px 10px;font-size:16px}
 }
 @media (max-width:1000px){.deux-col{grid-template-columns:1fr}}
+.colonnes-cr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.colonnes-cr .colonne{max-height:none}
+@media (max-width:700px){.colonnes-cr{grid-template-columns:1fr}}

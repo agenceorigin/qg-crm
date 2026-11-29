@@ -442,15 +442,174 @@ async function pageRecherche() {
   return [el('div', { className: 'barre' }, champ), el('main', {}, el('div', { className: 'tableau' }, ...res))];
 }
 
+/* ---------- pages venues du QG : demander à Claude, à valider, compte rendu, Veilleuse, agents, équipes, alertes ---------- */
+async function contenuQG(cle) {
+  const { data } = await sb.from('qg_contenu').select('donnees, etat').eq('cle', cle).maybeSingle();
+  return data || { donnees: {}, etat: {} };
+}
+async function majEtatQG(cle, etatQG) { const { error } = await sb.from('qg_contenu').update({ etat: etatQG, maj_le: new Date().toISOString() }).eq('cle', cle); if (error) alerteErreur(error); }
+const enTete = (titre, sousTitre) => el('div', {}, el('h1', { className: 'bonjour' }, titre), sousTitre && el('p', { className: 'info', style: 'margin:4px 0 0' }, sousTitre));
+const pageVide = (titre, texte) => [el('main', {}, el('div', { className: 'tableau large' }, enTete(titre), el('p', { className: 'vide' }, texte)))];
+// Affiche sans risque des données dont la forme peut varier (relevés écrits par les tâches).
+function rendreLibre(v, prof = 0) {
+  if (v == null || v === '') return null;
+  if (typeof v !== 'object') return el('span', {}, String(v));
+  if (Array.isArray(v)) return el('div', { className: 'pile' }, v.map((x) => el('div', { className: 'ligne-info' }, rendreLibre(x, prof + 1))));
+  const titre = v.titre || v.title || v.nom || v.t;
+  const texte = v.texte || v.text || v.resume || v.detail;
+  if (titre || texte) return el('div', { className: 'pile', style: 'gap:2px' }, titre && el('b', {}, String(titre)), texte && el('span', { className: 'desc' }, String(texte)),
+    ...Object.entries(v).filter(([k]) => !['titre', 'title', 'nom', 't', 'texte', 'text', 'resume', 'detail', '__lu'].includes(k)).map(([k, x]) => typeof x === 'object' ? el('div', {}, el('span', { className: 'info' }, k), rendreLibre(x, prof + 1)) : el('span', { className: 'info' }, k + ' : ' + x)));
+  return el('div', { className: 'pile', style: 'gap:4px' }, Object.entries(v).filter(([k]) => k !== '__lu').map(([k, x]) =>
+    typeof x === 'object' && x ? el('div', { className: 'pile', style: 'gap:4px' }, el(prof ? 'b' : 'h3', { style: 'margin:6px 0 0;font-size:14px' }, k), rendreLibre(x, prof + 1)) : el('div', { className: 'ligne' }, el('span', { className: 'info', style: 'min-width:140px' }, k), el('span', {}, String(x)))));
+}
+
+const STATUTS = { envoyee: ['Envoyée', 'froid'], en_cours: ['En cours', 'tiede'], repondue: ['Répondue', 'chaud'], a_valider: ['À valider', 'retard'], validee: ['Validée', 'froid'], refusee: ['Refusée', 'froid'] };
+async function pageClaude() {
+  const { data } = await sb.from('demandes').select('*').order('cree_le', { ascending: false }).limit(100);
+  const champ = el('textarea', { placeholder: 'Ta demande : un post à rédiger, une relance à préparer, une info à chercher…', maxLength: 4000, style: 'min-height:110px' });
+  const espace = el('select', { style: 'max-width:220px' }, [['', 'Pour quel espace ?'], ['agence', 'Agence Origin'], ['festival', 'Ours en Scène'], ['brasserie', 'Brasserie Caquot'], ['veilleuse', 'Veilleuse'], ['perso', 'Perso']].map(([v, t]) => el('option', { value: v }, t)));
+  const envoyer = async () => { const t = champ.value.trim(); if (!t) return; const { error } = await sb.from('demandes').insert({ texte: t, espace: espace.value || null }); if (error) return alerteErreur(error); rendu(); };
+  const changer = async (d, statut) => { const { error } = await sb.from('demandes').update({ statut }).eq('id', d.id); if (error) return alerteErreur(error); rendu(); };
+  const supprimer = async (d) => { if (!confirm('Supprimer cette demande ?')) return; await sb.from('demandes').delete().eq('id', d.id); rendu(); };
+  const carte = (d) => { const s = STATUTS[d.statut] || STATUTS.envoyee;
+    return el('div', { className: 'carte' },
+      el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', { className: 'pastille ' + s[1] }, s[0]), el('span', { className: 'info' }, dateFr(d.cree_le))),
+      el('p', { style: 'margin:0;white-space:pre-wrap;font-size:14.5px' }, d.texte), d.espace && el('div', {}, chip(d.espace === 'veilleuse' ? 've' : d.espace)),
+      d.reponse && el('div', { className: 'brouillon' }, d.reponse),
+      el('div', { className: 'ligne' },
+        d.statut === 'a_valider' && el('button', { className: 'btn', onclick: () => changer(d, 'validee') }, 'Valider'),
+        d.statut === 'a_valider' && el('button', { className: 'btn btn-l', onclick: () => changer(d, 'refusee') }, 'Refuser'),
+        el('button', { className: 'btn btn-l', style: 'margin-left:auto', onclick: () => supprimer(d) }, 'Supprimer'))); };
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    enTete('Demander à Claude', 'Tes demandes sont lues chaque heure de 8 h à 20 h. Claude prépare tout en brouillon : rien n’est envoyé ni publié sans ton accord.'),
+    bloc('Nouvelle demande', null, champ, el('div', { className: 'ligne' }, espace, el('button', { className: 'btn', onclick: envoyer }, 'Envoyer à Claude'))),
+    bloc('Mes demandes', String((data || []).length), (data || []).length ? el('div', { className: 'pile' }, data.map(carte)) : el('p', { className: 'info' }, 'Aucune demande pour l’instant.'))))];
+}
+
+async function pageValider() {
+  const [c, { data: dem }] = await Promise.all([contenuQG('valider'), sb.from('demandes').select('*').eq('statut', 'a_valider').order('cree_le')]);
+  const D = c.donnees || {}, E = Object.assign({}, c.etat || {});
+  const recos = D.RECOS || [], PRIO = D.PRIO || {}, ESP = D.ESP || {};
+  const choisir = async (id, v) => { if (E[id] === v) delete E[id]; else E[id] = v; await majEtatQG('valider', E); rendu(); };
+  const ouvertes = recos.filter((r) => !E[r.id] || E[r.id] === 'plus_tard');
+  const traitees = recos.filter((r) => E[r.id] === 'validee' || E[r.id] === 'refusee');
+  const carte = (r) => { const p = PRIO[r.prio] || ['', '#F3F4F6', '#374151'], es = ESP[r.esp] || [r.esp, '#F3F4F6', '#374151'];
+    return el('div', { className: 'carte' },
+      el('div', { className: 'ligne' }, el('span', { className: 'pastille', style: 'background:' + p[1] + ';color:' + p[2] }, p[0]), el('span', { className: 'pastille', style: 'background:' + es[1] + ';color:' + es[2] }, es[0]), E[r.id] === 'plus_tard' && el('span', { className: 'pastille froid' }, 'Plus tard'), el('span', { className: 'info', style: 'margin-left:auto' }, r.temps || '')),
+      el('b', { style: 'font-size:15.5px' }, r.titre),
+      el('p', { className: 'desc', style: 'margin:0' }, el('b', {}, r.chiffre + ' '), r.constat),
+      el('p', { className: 'action', style: 'margin:0' }, '→ Pour ' + r.impact),
+      el('ol', { style: 'margin:0;padding-left:18px;font-size:13.5px;color:#374151' }, (r.etapes || []).map((e) => el('li', {}, e))),
+      el('p', { className: 'info', style: 'margin:0' }, 'Proposé par ' + r.agent + ' · sources : ' + r.sources),
+      el('div', { className: 'ligne' },
+        el('button', { className: 'btn', onclick: () => choisir(r.id, 'validee') }, 'Valider'),
+        el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, 'plus_tard') }, 'Plus tard'),
+        el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, 'refusee') }, 'Refuser'))); };
+  const ordre = ['urgent', 'important', 'utile'];
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    enTete('À valider', ouvertes.length + ' proposition' + (ouvertes.length > 1 ? 's' : '') + ' des agents attendent ta décision.'),
+    (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), el('div', { className: 'pile' }, dem.map((d) => el('div', { className: 'carte' }, el('p', { style: 'margin:0;font-size:14.5px' }, d.texte), d.reponse && el('div', { className: 'brouillon' }, d.reponse),
+      el('div', { className: 'ligne' }, el('button', { className: 'btn', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, 'Valider'), el('button', { className: 'btn btn-l', onclick: async () => { await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, 'Refuser')))))) : null,
+    ...ordre.map((p) => { const l = ouvertes.filter((r) => r.prio === p); return l.length ? bloc((PRIO[p] || [p])[0], String(l.length), el('div', { className: 'grille-cartes' }, l.map(carte))) : null; }),
+    traitees.length ? bloc('Déjà traitées', String(traitees.length), el('div', { className: 'pile' }, traitees.map((r) => el('div', { className: 'ligne', style: 'border-top:1px solid #F0F0F3;padding-top:8px' },
+      el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), el('span', { style: 'flex:1' }, r.titre), el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler'))))) : null))];
+}
+
+async function pageCR() {
+  await chargerReleves();
+  const c = await contenuQG('cr');
+  const D = (c.donnees && c.donnees.DATA) || {}, COLS = (c.donnees && c.donnees.COLS) || [], E = Object.assign({}, c.etat || {});
+  const cles = Object.keys(D); if (!cles.includes(etat.crEspace)) etat.crEspace = cles[0];
+  const k = etat.crEspace, R = D[k] || {};
+  const SUIV = { afaire: 'encours', encours: 'fait', fait: 'afaire' };
+  const statut = (i, a) => E[k + ':' + i] || a[5];
+  const avancer = async (i, a) => { E[k + ':' + i] = SUIV[statut(i, a)]; await majEtatQG('cr', E); rendu(); };
+  const bilan = etat.releves.bilan;
+  return [
+    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.crEspace = x; rendu(); } }, D[x].lieu || x))),
+    el('main', {}, el('div', { className: 'tableau large' },
+      enTete('Compte rendu du lundi · ' + (R.lieu || ''), (R.salle || '') + (R.destinataires ? ' · pour : ' + R.destinataires : '')),
+      bilan && Object.keys(bilan).length > 1 ? bloc('Bilan de la semaine', luLe({ lu: bilan.__lu }), rendreLibre(bilan)) : null,
+      el('div', { className: 'deux-col' },
+        el('div', { className: 'col' },
+          bloc('Ordre du jour', null, el('div', { className: 'pile' }, (R.odj || []).map(([t, d], i) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, (i + 1) + '.'), el('span', { style: 'flex:1' }, t), el('span', { className: 'info' }, d))))),
+          bloc('Décisions à prendre', null, el('div', { className: 'pile' }, (R.decisions || []).map(([t, p]) => el('div', { className: 'ligne-info' }, el('b', {}, t), el('span', { className: 'info' }, p)))))),
+        el('div', { className: 'col' },
+          bloc('Présents', null, el('div', { className: 'pile' }, (R.presents || []).map(([ini, t, col]) => el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + col }, ini), el('span', {}, t))))),
+          (R.attente || []).length ? bloc('En attente', null, el('div', { className: 'pile' }, R.attente.map((t) => el('div', { className: 'ligne-info' }, t)))) : null,
+          (R.reports || []).length ? bloc('Reporté', null, el('div', { className: 'pile' }, R.reports.map(([t, s]) => el('div', { className: 'ligne' }, el('span', { style: 'flex:1' }, t), el('span', { className: 'pastille froid' }, s))))) : null)),
+      bloc('Actions', 'touche une action pour la faire avancer', el('div', { className: 'colonnes-cr' }, COLS.map(([ck, titre, col]) => el('div', { className: 'colonne' },
+        el('h2', {}, el('span', {}, titre), el('span', {}, String((R.actions || []).filter((a, i) => statut(i, a) === ck).length))),
+        ...(R.actions || []).map((a, i) => statut(i, a) === ck ? el('button', { className: 'carte', style: 'border-left:4px solid ' + col, onclick: () => avancer(i, a) },
+          el('b', {}, a[0]), el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'width:22px;height:22px;font-size:10.5px;background:' + a[3] }, a[2]), el('span', { className: 'desc' }, a[1]), el('span', { className: 'pastille froid', style: 'margin-left:auto' }, a[4]))) : null).filter(Boolean)))))))];
+}
+
+async function pageVeilleuse() {
+  await chargerReleves();
+  const c = await contenuQG('veilleuse');
+  const S = (c.donnees && c.donnees.S) || '', G = (c.donnees && c.donnees.GROUPES) || [];
+  const R = etat.releves.veilleuse;
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    enTete('Veilleuse', 'Ton appli de lecture : les chiffres du jour et les accès rapides à l’administration.'),
+    R && Object.keys(R).length > 1 ? bloc('Les chiffres', luLe({ lu: R.__lu }), rendreLibre(R)) : bloc('Les chiffres', null, el('p', { className: 'info' }, 'Pas encore de chiffres : ils arriveront quand il y aura assez de lectrices (au moins 5 par chiffre, pour que personne ne soit reconnaissable).')),
+    el('div', { className: 'grille-cartes' }, G.map(([titre, liens]) => bloc(titre, null, el('div', { className: 'pile', style: 'gap:2px' }, liens.map(([t, chemin]) => el('a', { className: 'lien-menu', href: S + chemin, target: '_blank', rel: 'noopener noreferrer' }, el('span', {}, t), el('span', { className: 'info', style: 'margin-left:auto' }, '↗')))))))))];
+}
+
+async function pageAgents() {
+  const c = await contenuQG('agents');
+  const D = c.donnees || {}, ESPA = D.ESPACES || {}, BASE = D.BASE || [];
+  const filtre = etat.filtreAgents || 'tout';
+  const vis = BASE.filter((a) => filtre === 'tout' || a.esp === filtre);
+  return [
+    el('nav', { className: 'onglets sous' }, [['tout', 'Tous', '#374151'], ...Object.entries(ESPA).map(([k, [t, col]]) => [k, t, col])].map(([k, t, col]) => el('button', { className: 'onglet', 'aria-pressed': String(filtre === k), style: filtre === k ? 'background:' + col : '', onclick: () => { etat.filtreAgents = k; rendu(); } }, t + ' · ' + (k === 'tout' ? BASE.length : BASE.filter((a) => a.esp === k).length)))),
+    el('main', {}, el('div', { className: 'tableau large' },
+      enTete('Ce que font les agents', 'Chaque agent ne fait qu’une chose et la prépare pour toi. Ils ne publient, n’envoient et ne paient jamais rien seuls.'),
+      el('div', { className: 'grille-cartes' }, vis.map((a) => el('div', { className: 'carte' },
+        el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (a.couleur || '#7A4A2E') }, a.ini || '?'), el('b', { style: 'flex:1' }, a.nom), ESPA[a.esp] && el('span', { className: 'pastille', style: 'background:#F3F4F6;color:' + ESPA[a.esp][1] }, ESPA[a.esp][0])),
+        el('p', { className: 'desc', style: 'margin:0' }, a.mission),
+        a.referent && el('p', { className: 'info', style: 'margin:0' }, 'Référent : ' + a.referent),
+        (a.equipe || []).length ? el('div', { className: 'ligne' }, a.equipe.map((t) => el('span', { className: 'pastille froid' }, t))) : null,
+        (a.memoire || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Ce qu’il retient'), el('ul', { style: 'margin:6px 0 0;padding-left:18px;font-size:13px;color:#374151' }, a.memoire.map((m) => el('li', {}, m)))) : null))),
+      (D.MODELES || []).length ? bloc('Agents à créer ensuite', String(D.MODELES.length), el('div', { className: 'pile' }, D.MODELES.map(([t, e, m]) => el('div', { className: 'ligne-info' }, el('b', {}, t), el('span', { className: 'desc' }, m))))) : null,
+      (D.REGLES || []).length ? bloc('Les règles de tous les agents', null, el('ul', { style: 'margin:0;padding-left:18px;font-size:14px;line-height:1.6' }, D.REGLES.map((r) => el('li', {}, r)))) : null))];
+}
+
+async function pageEquipes() {
+  const c = await contenuQG('equipes');
+  const D = c.donnees || {}, cles = Object.keys(D);
+  if (!cles.includes(etat.equipeEspace)) etat.equipeEspace = cles[0];
+  const k = etat.equipeEspace, E = D[k] || {};
+  const personne = (p, niveau) => el('div', { className: 'pile', style: 'gap:6px;' + (niveau ? 'margin-left:18px;border-left:2px solid ' + (E.clair || '#EEE') + ';padding-left:10px' : '') },
+    el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (niveau ? (E.clair || '#EEE') + ';color:' + (E.fonce || '#333') : (E.accent || '#7A4A2E')) }, (p.nom || '?').replace(/^(La |Le |Les |L’)/, '').charAt(0).toUpperCase()), el('b', { style: 'font-size:14px' }, p.nom), el('span', { className: 'info' }, p.role)),
+    ...(p.equipiers || []).map((x) => personne(x, niveau + 1)));
+  return [
+    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.equipeEspace = x; rendu(); } }, D[x].nom || x))),
+    el('main', {}, el('div', { className: 'tableau large' },
+      enTete('Équipes · ' + (E.nom || ''), E.intro),
+      el('div', { className: 'grille-cartes' }, (E.equipes || []).map((q) => bloc(q.nom, null, q.note && el('p', { className: 'info', style: 'margin:0' }, q.note), el('div', { className: 'pile' }, (q.chefs || []).map((p) => personne(p, 0))))))))];
+}
+
+async function pageAlertes() {
+  await chargerReleves();
+  const R = etat.releves.alertes;
+  const vide = !R || Object.keys(R).length <= 1;
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    enTete('Alertes', 'Envoyées sur ton téléphone à 8 h 13, 13 h 13 et 18 h 13 quand quelque chose demande ton attention.'),
+    vide ? el('p', { className: 'vide' }, 'Aucune alerte copiée ici pour l’instant. Elles arriveront avec la prochaine copie du matin.') : bloc('Dernières alertes', luLe({ lu: R.__lu }), rendreLibre(R))))];
+}
+
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
+const ICO = { spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
+  home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
-const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E' };
-const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['posts', 'Calendrier de posts', 'cal', false], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
-  ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true]]],
-  ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]]];
+const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
+const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['claude', 'Demander à Claude', 'spark', true], ['valider', 'À valider', 'check', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
+  ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
+  ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]],
+  ['Mes agents', [['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true]]],
+  ['Sur mon téléphone', [['alertes', 'Alertes', 'bell', true]]]];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -464,7 +623,7 @@ function aller(id) {
   etat.menuOuvert = false; rendu(); window.scrollTo(0, 0);
 }
 async function rendu() {
-  if (!proprio() && ['accueil', 'annuaire', 'reseaux', 'espaces'].includes(etat.page)) etat.page = 'crm';
+  if (!proprio() && !['crm', 'posts', 'recherche'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
   const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([, , , p]) => proprio() || !p)]).filter(([, l]) => l.length);
@@ -483,7 +642,8 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    corps = etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
+    const P = { claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
