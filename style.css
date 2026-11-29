@@ -145,17 +145,17 @@ button.tuile{cursor:pointer}
 .col{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ajout-tache input:not([type=checkbox]){flex:1 1 220px;width:auto}
 .ajout-tache input[type=date]{flex:0 0 170px}
-.coque > .haut{display:flex;flex-direction:column;align-items:stretch;gap:0;background:#F2F2F5;border:0;border-right:1px solid #E5E7EB;padding:16px 12px;backdrop-filter:none}
+.coque > .haut{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:0;background:#F2F2F5;border:0;border-right:1px solid #E5E7EB;padding:16px 12px;backdrop-filter:none}
 .coque > .haut .titre{display:flex;align-items:center;gap:10px;margin:0 6px 8px;font-size:18px;font-weight:700;padding:0}
 .coque > .haut .logo{border-radius:10px}
 .burger{display:none;border:1px solid #E5E7EB;background:#FFF;border-radius:10px;width:36px;height:36px;align-items:center;justify-content:center;color:#374151;padding:0}
-.menu{display:flex;flex-direction:column;gap:2px;flex:1}
+.menu{display:flex;flex-direction:column;gap:2px;flex:1 0 auto}
 .menu .sec{margin:14px 10px 4px;font-size:12.5px;color:#9CA3AF;font-weight:500}
-.lien-menu{display:flex;align-items:center;gap:11px;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-size:14.5px;white-space:nowrap;color:#374151;text-align:left;width:100%}
+.lien-menu{display:flex;align-items:center;gap:11px;border:0;background:transparent;border-radius:10px;padding:7px 10px;flex:none;overflow:hidden;text-overflow:ellipsis;font-size:14.5px;white-space:nowrap;color:#374151;text-align:left;width:100%}
 .lien-menu:hover{background:#E9E9EE}
 .lien-menu.on{background:#FFF;font-weight:600;box-shadow:0 1px 2px #0000000f}
 .lien-menu svg{flex:none}
-.pied-menu{margin-top:auto;padding:14px 6px 0;display:flex;align-items:center;gap:10px}
+.pied-menu{flex:none;margin-top:auto;padding:14px 6px 0;display:flex;align-items:center;gap:10px}
 .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#C08A6A,#6B4226);color:#FFF;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
 .coque > .haut .sortir{position:static;border:0;background:transparent;padding:6px;border-radius:8px;display:flex}
 .coque > .haut .sortir:hover{background:#E9E9EE}
