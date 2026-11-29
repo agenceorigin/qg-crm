@@ -64,6 +64,20 @@ tr.cliquable{cursor:pointer}tr.cliquable:hover td{background:#FAF7F5}
 .note small{display:block;color:#6B7280;font-size:12px;margin-top:3px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
 
+/* Tableau de bord */
+.tableau{display:flex;flex-direction:column;gap:14px;max-width:900px}
+.tuiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tuile{background:#FFF;border:1px solid #ECECF1;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.tuile span{font-size:12.5px;color:#6B7280}
+.tuile b{font-size:28px;letter-spacing:-.02em}
+.tuile.chaud b{color:#8A3B22}.tuile.retard{background:#FCE7E4}.tuile.retard b{color:#9B2C1F}
+.bloc.blanc{background:#FFF}
+.barreEtape{display:grid;grid-template-columns:140px 1fr 32px;gap:10px;align-items:center;border:0;background:none;padding:6px 0;text-align:left;font-size:14px}
+.jauge{height:10px;border-radius:99px;background:#F0F0F3;overflow:hidden;display:block}
+.jauge span{display:block;height:100%;border-radius:99px}
+.barreEtape b{text-align:right}
+.vues{display:flex;gap:6px}
+
 /* Téléphone */
 .etapes{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .etapes::-webkit-scrollbar{display:none}
@@ -83,6 +97,9 @@ tr.cliquable{cursor:pointer}tr.cliquable:hover td{background:#FAF7F5}
   .barre .ajout{flex:1 1 100%;padding:12px}
   .barre input[type=search]{max-width:none;flex:1 1 100%}
   .archives{font-size:12.5px}
+  .vues{width:100%;overflow-x:auto}
+  .tuiles{grid-template-columns:1fr 1fr}
+  .barreEtape{grid-template-columns:110px 1fr 28px}
   main{padding:0 12px calc(30px + env(safe-area-inset-bottom))}
   .carte{padding:12px 14px}
   .carte b{font-size:15px}
