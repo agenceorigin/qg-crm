@@ -398,7 +398,7 @@ async function pageAccueil() {
   const canon = (k) => CANON[k] || (ENT[k] ? k : 'perso');
   const filtreE = etat.filtreEnt || 'tout';
   const visibles = elems.filter((x) => (filtreP === 'tout' || x.p === filtreP) && (filtreE === 'tout' || canon(x.ent) === filtreE));
-  const ORDRE_ENT = ['oes', 'bc', 'ao', 'cn', 've', 'perso'];
+  const ORDRE_ENT = ['oes', 'bc', 'ao', 've', 'perso']; // sans le Charcutier
   const recapEntites = ORDRE_ENT.map((k) => {
     const its = elems.filter((x) => canon(x.ent) === k);
     const rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
