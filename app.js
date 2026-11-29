@@ -60,7 +60,7 @@ function ecranConnexion(message = '') {
     el('h1', {}, 'Ton CRM'),
     el('p', {}, 'Entre ton adresse e-mail : tu reçois un lien de connexion. Pas de mot de passe à retenir.'),
     el('label', {}, 'Adresse e-mail', champ), bouton, err);
-  app.replaceChildren(el('div', { className: 'connexion' }, form));
+  app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, form));
   champ.focus();
 }
 
@@ -79,7 +79,7 @@ function ecranCode(email) {
     el('p', {}, 'Un e-mail a été envoyé à ' + email + '. Ouvre-le sur cet appareil et touche « Log In » : tu arrives directement dans ton CRM. Si l’e-mail contient un code à 6 chiffres, tu peux aussi l’entrer ci-dessous.'),
     el('label', {}, 'Code', champ), bouton, err,
     el('button', { type: 'button', className: 'btn btn-l', onclick: () => ecranConnexion() }, 'Changer d’adresse'));
-  app.replaceChildren(el('div', { className: 'connexion' }, form));
+  app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, form));
   champ.focus();
 }
 
@@ -226,21 +226,29 @@ async function pageAccueil() {
   const ligneTache = (t) => el('label', { className: 'tache' + (t.faite ? ' faite' : '') },
     el('input', { type: 'checkbox', checked: t.faite, style: 'width:auto', onchange: async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); } }),
     el('span', { style: 'flex:1' }, t.texte), t.espace && chip(t.espace), t.echeance && el('span', { className: 'pastille ' + (!t.faite && t.echeance < auj ? 'retard' : 'froid') }, dateFr(t.echeance)));
-  return [el('main', {}, el('div', { className: 'tableau' },
-    el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'),
-    el('p', { className: 'info' }, jourFr(auj)),
-    (devis.length || (posts || []).length) && el('div', { className: 'tuiles' },
-      el('button', { className: 'tuile', onclick: () => { etat.page = 'posts'; rendu(); } }, el('span', {}, 'Posts à publier sous 7 jours'), el('b', {}, String((posts || []).length))),
-      el('div', { className: 'tuile ' + (devis.length ? 'retard' : '') }, el('span', {}, 'Devis à relancer'), el('b', {}, String(devis.length)))),
-    devis.length && bloc('Devis à relancer', luLe({ lu: R.abby.__lu }), el('div', { className: 'pile' }, devis.map((d) => el('div', { className: 'ligne-info' }, el('b', {}, d.client), el('span', { className: 'info' }, d.num + ' · expire le ' + dateFr(d.fin)))))),
-    bloc('Mes tâches', null,
-      el('div', { className: 'ligne' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
-      el('div', { className: 'pile' }, (taches || []).map(ligneTache)),
-      ((R.taches_auto && R.taches_auto.items) || []).length ? el('div', { className: 'pile' }, el('p', { className: 'info' }, 'Repérées automatiquement (site, Notion, Abby) · ' + luLe({ lu: R.taches_auto.__lu })),
-        R.taches_auto.items.map((t) => el('div', { className: 'tache auto' }, el('span', { style: 'flex:1' }, t.t), chip(t.e), t.d && el('span', { className: 'pastille ' + (t.d < auj ? 'retard' : 'froid') }, dateFr(t.d))))) : null),
-    bloc('Agenda des 14 prochains jours', luLe({ lu: R.agenda && R.agenda.__lu }),
-      Object.keys(parJour).length ? Object.keys(parJour).sort().map((d) => el('div', { className: 'jour' }, el('b', {}, d === auj ? 'Aujourd’hui' : jourFr(d)),
-        parJour[d].map((x) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, x.h || 'Journée'), el('span', { style: 'flex:1' }, x.t), chip(x.e))))) : el('p', { className: 'info' }, 'Rien dans l’agenda pour les 14 prochains jours.'))))];
+  const aFaire = (taches || []).filter((t) => !t.faite);
+  const enRetard = aFaire.filter((t) => t.echeance && t.echeance < auj).length;
+  const evtAuj = (parJour[auj] || []).length;
+  const tuile = (titre, n, classe, page) => el(page ? 'button' : 'div', { className: 'tuile ' + (classe || ''), onclick: page ? () => { etat.page = page; rendu(); } : undefined }, el('span', {}, titre), el('b', {}, String(n)));
+  const blocDevis = devis.length ? bloc('Devis à relancer', luLe({ lu: R.abby.__lu }), el('div', { className: 'pile' }, devis.map((d) => el('div', { className: 'ligne-info' }, el('b', {}, d.client), el('span', { className: 'info' }, d.num + ' · expire le ' + dateFr(d.fin)))))) : null;
+  const blocTaches = bloc('Mes tâches', aFaire.length + ' à faire',
+    el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
+    el('div', { className: 'pile' }, (taches || []).map(ligneTache)),
+    ((R.taches_auto && R.taches_auto.items) || []).length ? el('div', { className: 'pile' }, el('p', { className: 'info' }, 'Repérées automatiquement (site, Notion, Abby) · ' + luLe({ lu: R.taches_auto.__lu })),
+      R.taches_auto.items.map((t) => el('div', { className: 'tache auto' }, el('span', { style: 'flex:1' }, t.t), chip(t.e), t.d && el('span', { className: 'pastille ' + (t.d < auj ? 'retard' : 'froid') }, dateFr(t.d))))) : null);
+  const blocAgenda = bloc('Agenda · 14 jours', luLe({ lu: R.agenda && R.agenda.__lu }),
+    Object.keys(parJour).length ? Object.keys(parJour).sort().map((d) => el('div', { className: 'jour' }, el('b', {}, d === auj ? 'Aujourd’hui' : jourFr(d)),
+      parJour[d].map((x) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, x.h || 'Journée'), el('span', { style: 'flex:1' }, x.t), chip(x.e))))) : el('p', { className: 'info' }, 'Rien dans l’agenda pour les 14 prochains jours.'));
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
+    el('div', { className: 'tuiles' },
+      tuile('Tâches à faire', aFaire.length, enRetard ? 'retard' : ''),
+      tuile('Rendez-vous aujourd’hui', evtAuj),
+      tuile('Posts à publier sous 7 jours', (posts || []).length, '', 'posts'),
+      tuile('Devis à relancer', devis.length, devis.length ? 'retard' : '')),
+    el('div', { className: 'deux-col' },
+      el('div', { className: 'col' }, blocDevis, blocTaches),
+      el('div', { className: 'col' }, blocAgenda))))];
 }
 
 async function pageAnnuaire() {
@@ -435,19 +443,20 @@ async function pageRecherche() {
 }
 
 /* ---------- squelette commun ---------- */
-const PAGES = [['accueil', 'Accueil', true], ['espaces', 'Espaces', true], ['crm', 'Clients', false], ['annuaire', 'Qui est qui', true], ['posts', 'Posts', false], ['reseaux', 'Réseaux', true], ['recherche', '🔍 Chercher', false]];
+const PAGES = [['accueil', 'Accueil', true, '🏠'], ['espaces', 'Espaces', true, '🗂'], ['crm', 'Clients', false, '👥'], ['annuaire', 'Qui est qui', true, '📇'], ['posts', 'Posts', false, '📝'], ['reseaux', 'Réseaux', true, '📊'], ['recherche', 'Chercher', false, '🔍']];
 async function rendu() {
   if (!proprio() && ['accueil', 'annuaire', 'reseaux', 'espaces'].includes(etat.page)) etat.page = 'crm';
   const haut = el('header', { className: 'haut' },
     el('div', { className: 'titre' }, el('span', { className: 'logo', style: 'width:30px;height:30px;font-size:12px' }, 'QG'), 'Mon QG' + (etat.prenom ? ' · ' + etat.prenom : '')),
-    el('nav', { className: 'onglets pages', 'aria-label': 'Pages' }, PAGES.filter(([, , p]) => proprio() || !p).map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String(etat.page === k), style: etat.page === k ? 'background:#7A4A2E' : '', onclick: () => { etat.page = k; rendu(); } }, t))),
+    el('nav', { className: 'onglets pages', 'aria-label': 'Pages' }, PAGES.filter(([, , p]) => proprio() || !p).map(([k, t, , ic]) => el('button', { className: 'onglet', 'aria-pressed': String(etat.page === k), style: etat.page === k ? 'background:#7A4A2E' : '', onclick: () => { etat.page = k; rendu(); window.scrollTo(0, 0); } }, el('span', { className: 'ic', 'aria-hidden': 'true' }, ic), t))),
     el('button', { className: 'btn btn-l sortir', 'aria-label': 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, 'Se déconnecter'));
   let corps;
   try {
     corps = etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
-  app.replaceChildren(haut, ...corps.filter(Boolean));
+  app.className = 'coque';
+  app.replaceChildren(haut, el('div', { className: 'zone' }, ...corps.filter(Boolean)));
   if (focus != null) { const r = app.querySelector('input[type=search]'); if (r) { r.focus(); r.setSelectionRange(focus, focus); } }
 }
 
@@ -581,7 +590,7 @@ window.addEventListener('resize', () => { if (etat.session && estMobile() !== de
 window.addEventListener('focus', async () => { if (etat.session && !document.querySelector('.voile')) { await chargerFiches(); rendu(); } });
 
 if (URL_SUPABASE.includes('A-REMPLACER') || CLE_PUBLIQUE.includes('A-REMPLACER')) {
-  app.replaceChildren(el('div', { className: 'connexion' }, el('form', {}, el('h1', {}, 'Réglage à faire'), el('p', {}, 'Renseigne l’adresse et la clé publique de ton projet Supabase dans config.js.'))));
+  app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, el('form', {}, el('h1', {}, 'Réglage à faire'), el('p', {}, 'Renseigne l’adresse et la clé publique de ton projet Supabase dans config.js.'))));
 } else {
   const { data } = await sb.auth.getSession();
   if (data.session) entrer(data.session); else ecranConnexion();
