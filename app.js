@@ -38,7 +38,8 @@ const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : ['agence'];
 
 /* ---------- inactivité : déconnexion automatique ---------- */
 let minuteur;
-function reArmer() { clearTimeout(minuteur); if (etat.session) minuteur = setTimeout(() => deconnexion('Déconnectée après ' + MINUTES_INACTIVITE + ' minutes sans activité.'), MINUTES_INACTIVITE * 60000); }
+const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') === '1'; } catch (e) { return false; } };
+function reArmer() { clearTimeout(minuteur); if (etat.session && !confiance()) minuteur = setTimeout(() => deconnexion('Déconnectée après ' + MINUTES_INACTIVITE + ' minutes sans activité.'), MINUTES_INACTIVITE * 60000); }
 ['click', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, reArmer, { passive: true }));
 
 /* ---------- connexion par code reçu par e-mail ---------- */
@@ -341,8 +342,10 @@ async function pagePosts() {
   const { data } = await sb.from('posts').select('*').order('jour');
   const liste = (data || []).filter((p) => !etat.filtrePosts || etat.filtrePosts === 'tout' || p.espace === etat.filtrePosts);
   const espacesPosts = proprio() ? [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients']];
+  const enReserve = (p) => /^Réserve d’idées/.test(p.note || '');
+  const reserve = liste.filter(enReserve);
   const semaines = {};
-  liste.forEach((p) => { const d = new Date(p.jour + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const k = d.toISOString().slice(0, 10); (semaines[k] = semaines[k] || []).push(p); });
+  liste.filter((p) => !enReserve(p)).forEach((p) => { const d = new Date(p.jour + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const k = d.toISOString().slice(0, 10); (semaines[k] = semaines[k] || []).push(p); });
   const carteP = (p) => {
     const copie = el('button', { type: 'button', className: 'btn btn-l', onclick: async () => { try { await navigator.clipboard.writeText(p.texte || ''); copie.textContent = 'Copié ✓'; } catch (e) { copie.textContent = 'Copie impossible'; } } }, 'Copier le texte');
     return el('article', { className: 'carte post', style: p.publie ? 'opacity:.55' : '' },
@@ -352,7 +355,8 @@ async function pagePosts() {
       p.note && el('p', { className: 'note-post' }, '⚠ ' + p.note),
       el('div', { className: 'ligne' }, copie,
         el('button', { type: 'button', className: 'btn', style: p.publie ? 'background:#E5E7EB;color:#374151' : '', onclick: async () => { await sb.from('posts').update({ publie: !p.publie }).eq('id', p.id); rendu(); } }, p.publie ? '✓ Publié' : 'Marquer publié'),
-        el('button', { type: 'button', className: 'btn btn-l', onclick: () => modifierPost(p) }, 'Modifier')));
+        el('button', { type: 'button', className: 'btn btn-l', onclick: () => modifierPost(p) }, 'Modifier'),
+        proprio() && el('button', { type: 'button', className: 'btn btn-l', onclick: async () => { const a = window.prompt('Ton avis sur ce post (les agents s’en souviendront) :', ''); if (a && a.trim()) { await noterRetour(p.espace, 'Post « ' + p.sujet + ' » (' + p.reseau + (p.format ? ', ' + p.format : '') + (p.client ? ', ' + p.client : '') + ') : ' + a.trim()); alert('Retenu dans la mémoire des agents.'); } } }, 'Mon avis')));
   };
   const reste = (data || []).filter((p) => !p.publie).length;
   return [el('div', { className: 'barre' },
@@ -361,6 +365,7 @@ async function pagePosts() {
     el('nav', { className: 'onglets sous' }, espacesPosts.map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String((etat.filtrePosts || 'tout') === k), style: (etat.filtrePosts || 'tout') === k ? 'background:#374151' : '', onclick: () => { etat.filtrePosts = k; rendu(); } }, t))),
     el('main', {}, el('div', { className: 'tableau' },
       Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP)))),
+      reserve.length ? bloc('Réserve d’idées', String(reserve.length), el('p', { className: 'info', style: 'margin:0' }, 'Posts gardés de côté pour les jours sans idée. Change la date et retire la note « Réserve d’idées » pour les programmer.'), el('div', { className: 'grille-cartes' }, reserve.map(carteP))) : null,
       el('p', { className: 'info' }, 'Brasserie : mention « L’abus d’alcool est dangereux pour la santé, à consommer avec modération », pas de bière associée au sport ni aux riders, musiques de la Meta Sound Collection uniquement.')))];
 }
 function modifierPost(p) {
@@ -586,7 +591,7 @@ async function pageClaude() {
       d.reponse && el('div', { className: 'brouillon' }, d.reponse),
       el('div', { className: 'ligne' },
         d.statut === 'a_valider' && el('button', { className: 'btn', onclick: () => changer(d, 'validee') }, 'Valider'),
-        d.statut === 'a_valider' && el('button', { className: 'btn btn-l', onclick: () => changer(d, 'refusee') }, 'Refuser'),
+        d.statut === 'a_valider' && el('button', { className: 'btn btn-l', onclick: async () => { if (await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »')) changer(d, 'refusee'); } }, 'Refuser'),
         el('button', { className: 'btn btn-l', style: 'margin-left:auto', onclick: () => supprimer(d) }, 'Supprimer'))); };
   return [el('main', {}, el('div', { className: 'tableau large' },
     enTete('Demander à Claude', 'Tes demandes sont lues chaque heure de 8 h à 20 h. Claude prépare tout en brouillon : rien n’est envoyé ni publié sans ton accord.'),
@@ -612,12 +617,12 @@ async function pageValider() {
       el('div', { className: 'ligne' },
         el('button', { className: 'btn', onclick: () => choisir(r.id, 'validee') }, 'Valider'),
         el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, 'plus_tard') }, 'Plus tard'),
-        el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, 'refusee') }, 'Refuser'))); };
+        el('button', { className: 'btn btn-l', onclick: async () => { if (E[r.id] !== 'refusee' && !(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, 'Refuser'))); };
   const ordre = ['urgent', 'important', 'utile'];
   return [el('main', {}, el('div', { className: 'tableau large' },
     enTete('À valider', ouvertes.length + ' proposition' + (ouvertes.length > 1 ? 's' : '') + ' des agents attendent ta décision.'),
     (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), el('div', { className: 'pile' }, dem.map((d) => el('div', { className: 'carte' }, el('p', { style: 'margin:0;font-size:14.5px' }, d.texte), d.reponse && el('div', { className: 'brouillon' }, d.reponse),
-      el('div', { className: 'ligne' }, el('button', { className: 'btn', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, 'Valider'), el('button', { className: 'btn btn-l', onclick: async () => { await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, 'Refuser')))))) : null,
+      el('div', { className: 'ligne' }, el('button', { className: 'btn', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, 'Valider'), el('button', { className: 'btn btn-l', onclick: async () => { if (!(await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »'))) return; await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, 'Refuser')))))) : null,
     ...ordre.map((p) => { const l = ouvertes.filter((r) => r.prio === p); return l.length ? bloc((PRIO[p] || [p])[0], String(l.length), el('div', { className: 'grille-cartes' }, l.map(carte))) : null; }),
     traitees.length ? bloc('Déjà traitées', String(traitees.length), el('div', { className: 'pile' }, traitees.map((r) => el('div', { className: 'ligne', style: 'border-top:1px solid #F0F0F3;padding-top:8px' },
       el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), el('span', { style: 'flex:1' }, r.titre), el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler'))))) : null))];
@@ -664,11 +669,13 @@ async function pageVeilleuse() {
 }
 
 async function pageAgents() {
+  const bascule = el('nav', { className: 'onglets' }, [['agents', 'Les agents'], ['memoire', 'Mémoire & style']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String((etat.vueAgents || 'agents') === k), style: (etat.vueAgents || 'agents') === k ? 'background:#7A4A2E' : '', onclick: () => { etat.vueAgents = k; rendu(); } }, t)));
+  if (etat.vueAgents === 'memoire') return [bascule, ...(await pageMemoire())];
   const c = await contenuQG('agents');
   const D = c.donnees || {}, ESPA = D.ESPACES || {}, BASE = D.BASE || [];
   const filtre = etat.filtreAgents || 'tout';
   const vis = BASE.filter((a) => filtre === 'tout' || a.esp === filtre);
-  return [
+  return [bascule,
     el('nav', { className: 'onglets sous' }, [['tout', 'Tous', '#374151'], ...Object.entries(ESPA).map(([k, [t, col]]) => [k, t, col])].map(([k, t, col]) => el('button', { className: 'onglet', 'aria-pressed': String(filtre === k), style: filtre === k ? 'background:' + col : '', onclick: () => { etat.filtreAgents = k; rendu(); } }, t + ' · ' + (k === 'tout' ? BASE.length : BASE.filter((a) => a.esp === k).length)))),
     el('main', {}, el('div', { className: 'tableau large' },
       enTete('Ce que font les agents', 'Chaque agent ne fait qu’une chose et la prépare pour toi. Ils ne publient, n’envoient et ne paient jamais rien seuls.'),
@@ -680,6 +687,71 @@ async function pageAgents() {
         (a.memoire || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Ce qu’il retient'), el('ul', { style: 'margin:6px 0 0;padding-left:18px;font-size:13px;color:#374151' }, a.memoire.map((m) => el('li', {}, m)))) : null))),
       (D.MODELES || []).length ? bloc('Agents à créer ensuite', String(D.MODELES.length), el('div', { className: 'pile' }, D.MODELES.map(([t, e, m]) => el('div', { className: 'ligne-info' }, el('b', {}, t), el('span', { className: 'desc' }, m))))) : null,
       (D.REGLES || []).length ? bloc('Les règles de tous les agents', null, el('ul', { style: 'margin:0;padding-left:18px;font-size:14px;line-height:1.6' }, D.REGLES.map((r) => el('li', {}, r)))) : null))];
+}
+
+/* ---------- mémoire des agents : style, ton, règles et retours, par entité ---------- */
+const MEM_ESP = [['agence', 'Agence Origin', '#B4486E'], ['clients', 'Clients de l’agence', '#8A2F55'], ['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['veilleuse', 'Veilleuse', '#6E4B5E'], ['tous', 'Toutes les entités', '#374151']];
+const RUBRIQUES = { style: ['Style visuel', 'Couleurs, typos, mise en page, photos, ambiance'], ton: ['Ton des textes', 'Tutoiement, emojis, longueur, humour…'], rythme: ['Rythme de publication', 'Combien de posts, quels formats, quand'], toujours: ['Toujours', 'Ce qui doit être dans chaque contenu'], jamais: ['Jamais', 'Ce que les agents ne doivent jamais faire'], exemple: ['Exemples que j’aime', 'Un lien ou une capture d’un post que tu aimes, et pourquoi'], retour: ['Tes retours', 'Ce que tu as dit en refusant ou en commentant un contenu'] };
+const espaceMemoire = (e) => ['agence', 'clients', 'festival', 'brasserie', 'veilleuse'].includes(e) ? e : 'tous';
+async function noterRetour(espace, texte) {
+  const { error } = await sb.from('memoire_agents').insert({ espace: espaceMemoire(espace), rubrique: 'retour', texte: texte.slice(0, 1000) });
+  if (error) alerteErreur(error);
+}
+async function demanderMotif(espace, quoi) {
+  const m = window.prompt('Pourquoi ? (facultatif : les agents s’en souviendront pour la suite)', '');
+  if (m === null) return false;
+  if (m.trim()) await noterRetour(espace, quoi + ' : ' + m.trim());
+  return true;
+}
+async function pageMemoire() {
+  const esp = MEM_ESP.some(([k]) => k === etat.memEsp) ? etat.memEsp : 'agence';
+  const { data, error } = await sb.from('memoire_agents').select('*').in('espace', esp === 'tous' ? ['tous'] : [esp, 'tous']).order('cree_le');
+  if (error) return [el('main', {}, el('div', { className: 'tableau' }, el('p', { className: 'erreur' }, 'Mémoire illisible pour l’instant.')))];
+  const lignes = data || [];
+  const urls = {};
+  const images = lignes.filter((m) => m.image).map((m) => m.image);
+  if (images.length) { const { data: s } = await sb.storage.from('pieces').createSignedUrls(images, 3600); (s || []).forEach((x) => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
+  const basculer = async (m) => { const { error: e } = await sb.from('memoire_agents').update({ actif: !m.actif }).eq('id', m.id); if (e) return alerteErreur(e); rendu(); };
+  const supprimer = async (m) => { if (!confirm('Retirer cette ligne de la mémoire ?')) return; if (m.image) await sb.storage.from('pieces').remove([m.image]); await sb.from('memoire_agents').delete().eq('id', m.id); rendu(); };
+  const item = (m) => el('div', { className: 'ligne', style: 'align-items:flex-start;border-top:1px solid #F0F0F3;padding-top:8px;' + (m.actif ? '' : 'opacity:.5') },
+    m.image && urls[m.image] ? el('a', { href: urls[m.image], target: '_blank', rel: 'noopener' }, el('img', { src: urls[m.image], alt: 'Exemple', style: 'width:72px;height:72px;object-fit:cover;border-radius:10px' })) : null,
+    el('div', { style: 'flex:1;min-width:0' },
+      el('p', { style: 'margin:0;font-size:14.5px;white-space:pre-wrap' }, m.texte),
+      el('div', { className: 'ligne', style: 'gap:6px;margin-top:4px' },
+        m.espace === 'tous' && esp !== 'tous' ? el('span', { className: 'pastille froid' }, 'toutes les entités') : null,
+        el('span', { className: 'info' }, (m.source === 'agent' ? 'Noté par un agent · ' : '') + dateFr(m.cree_le) + (m.actif ? '' : ' · en pause')),
+        m.lien && el('a', { href: m.lien, target: '_blank', rel: 'noopener noreferrer', className: 'info' }, 'Voir l’exemple'))),
+    el('button', { className: 'btn btn-l', style: 'padding:5px 10px', onclick: () => basculer(m) }, m.actif ? 'Pause' : 'Réactiver'),
+    el('button', { className: 'btn btn-l', style: 'padding:5px 10px', 'aria-label': 'Retirer', onclick: () => supprimer(m) }, '×'));
+  // Formulaire d'ajout
+  const rub = el('select', { style: 'max-width:240px' }, Object.entries(RUBRIQUES).filter(([k]) => k !== 'retour').map(([k, [t]]) => el('option', { value: k }, t)));
+  const texte = el('textarea', { placeholder: 'Ex. : photos lumineuses et naturelles, beaucoup de blanc, une seule couleur forte ; textes courts, tutoiement, 2 emojis maximum.', maxLength: 1000, style: 'min-height:90px' });
+  const lien = el('input', { type: 'url', placeholder: 'Lien d’un post qui t’inspire (facultatif)' });
+  const fichier = el('input', { type: 'file', accept: 'image/*' });
+  const err = el('p', { className: 'erreur', role: 'status' });
+  const ajouter = async () => {
+    const t = texte.value.trim(); if (!t) { err.textContent = 'Écris au moins une phrase.'; return; }
+    const l = lien.value.trim(); if (l && !/^https:\/\//.test(l)) { err.textContent = 'Le lien doit commencer par https://'; return; }
+    let image = null; const fi = fichier.files[0];
+    if (fi) {
+      if (fi.size > 5242880) { err.textContent = 'Image trop lourde (5 Mo maximum).'; return; }
+      image = 'style/' + esp + '/' + Date.now() + '-' + fi.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
+      err.textContent = 'Envoi de l’image…';
+      const { error: e } = await sb.storage.from('pieces').upload(image, fi, { contentType: fi.type || 'image/jpeg', upsert: false });
+      if (e) { err.textContent = 'Envoi de l’image refusé.'; return; }
+    }
+    const { error: e2 } = await sb.from('memoire_agents').insert({ espace: esp, rubrique: rub.value, texte: t, lien: l || null, image });
+    if (e2) { err.textContent = 'Enregistrement refusé.'; return; }
+    rendu();
+  };
+  const actifs = lignes.filter((m) => m.actif).length;
+  return [
+    el('nav', { className: 'onglets sous' }, MEM_ESP.map(([k, t, col]) => el('button', { className: 'onglet', 'aria-pressed': String(esp === k), style: esp === k ? 'background:' + col : '', onclick: () => { etat.memEsp = k; rendu(); } }, t))),
+    el('main', {}, el('div', { className: 'tableau large' },
+      enTete('Mémoire & style · ' + MEM_ESP.find(([k]) => k === esp)[1], 'Ce que les agents relisent avant de créer un contenu pour cette entité. ' + actifs + ' consigne' + (actifs > 1 ? 's' : '') + ' active' + (actifs > 1 ? 's' : '') + '. « Pause » la met de côté sans l’effacer.'),
+      bloc('Apprendre quelque chose aux agents', null, el('div', { className: 'pile' }, rub, texte, el('div', { className: 'ligne' }, lien), el('label', { className: 'info' }, 'Capture d’un post que tu aimes (facultatif) ', fichier), err, el('div', { className: 'ligne' }, el('button', { className: 'btn', onclick: ajouter }, 'Ajouter à la mémoire')))),
+      ...Object.entries(RUBRIQUES).map(([k, [t, aide]]) => { const l = lignes.filter((m) => m.rubrique === k);
+        return bloc(t, String(l.length), el('p', { className: 'info', style: 'margin:0' }, aide), l.length ? el('div', { className: 'pile' }, l.map(item)) : el('p', { className: 'info' }, 'Rien pour l’instant.')); })))];
 }
 
 async function pageEquipes() {
@@ -752,6 +824,7 @@ async function pageReglages() {
   const actives = CHOIX_ALERTES.filter(([k]) => D[k]).length;
   return [el('main', {}, el('div', { className: 'tableau', style: 'max-width:720px' },
     enTete('Réglages des alertes', 'Tu choisis ce qui sonne sur ton téléphone. Le reste attend dans l’appli.'),
+    bloc('Cet appareil', null, ligne('Rester connectée sur cet appareil', 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, ici seulement. À activer uniquement sur ton Mac et ton téléphone, jamais sur un ordinateur partagé. « Se déconnecter » reste possible à tout moment.', confiance(), () => { try { if (confiance()) localStorage.removeItem('qg_appareil_confiance'); else localStorage.setItem('qg_appareil_confiance', '1'); } catch (e) { /* stockage indisponible */ } reArmer(); rendu(); })),
     bloc('Ce qui m’alerte', actives + ' sur ' + CHOIX_ALERTES.length, ...CHOIX_ALERTES.map(([k, t, d]) => ligne(t, d, D[k], () => { D[k] = !D[k]; enregistrer(); }))),
     bloc('Quand', null,
       ...[['8', 'Le matin', 'vers 8 h 15'], ['13', 'Le midi', 'vers 13 h 15'], ['18', 'Le soir', 'vers 18 h 15']].map(([h, t, d]) => ligne(t, d, D.creneaux[h], () => { D.creneaux[h] = !D.creneaux[h]; enregistrer(); })),
@@ -775,9 +848,9 @@ function classeurExcel(feuilles) {
 }
 async function toutCharger() {
   const lire = async (table, ordre) => { const { data, error } = await sb.from(table).select('*').order(ordre || 'id'); if (error) throw error; return data || []; };
-  const [fiches, coord, notes, rappels, taches, personnes, posts, demandes] = await Promise.all([
-    lire('fiches_vue', 'nom'), lire('coordonnees', 'fiche_id'), lire('notes', 'cree_le'), lire('rappels', 'echeance'), lire('taches', 'cree_le'), lire('personnes', 'ordre'), lire('posts', 'jour'), lire('demandes', 'cree_le')]);
-  return { fiches, coordonnees: coord, echanges: notes, rappels, taches, personnes, posts, demandes };
+  const [fiches, coord, notes, rappels, taches, personnes, posts, demandes, memoire] = await Promise.all([
+    lire('fiches_vue', 'nom'), lire('coordonnees', 'fiche_id'), lire('notes', 'cree_le'), lire('rappels', 'echeance'), lire('taches', 'cree_le'), lire('personnes', 'ordre'), lire('posts', 'jour'), lire('demandes', 'cree_le'), lire('memoire_agents', 'cree_le')]);
+  return { fiches, coordonnees: coord, echanges: notes, rappels, taches, personnes, posts, demandes, memoire_agents: memoire };
 }
 async function pageSauvegarde() {
   const etatTexte = el('p', { className: 'info', role: 'status' });
@@ -799,7 +872,8 @@ async function pageSauvegarde() {
         ['Qui est qui', ['Section', 'Groupe', 'Nom', 'Rôle', 'Sujet', 'À savoir', 'Contact', 'Fonction', 'Téléphone', 'E-mail'],
           D.personnes.flatMap((p) => { const cs = Array.isArray(p.contacts) && p.contacts.length ? p.contacts : [{}]; return cs.map((c) => [p.section, p.groupe, p.nom, p.role, p.sujet, p.savoir, c.p, c.f, c.tel, c.mail]); })],
         ['Posts', ['Jour', 'Espace', 'Client', 'Réseau', 'Format', 'Sujet', 'Texte', 'Note', 'Publié'], D.posts.map((p) => [p.jour, p.espace, p.client, p.reseau, p.format, p.sujet, p.texte, p.note, p.publie ? 'oui' : ''])],
-        ['Demandes à Claude', ['Date', 'Espace', 'Demande', 'Statut', 'Réponse'], D.demandes.map((d) => [(d.cree_le || '').slice(0, 10), d.espace, d.texte, (STATUTS[d.statut] || [d.statut])[0], d.reponse])]];
+        ['Demandes à Claude', ['Date', 'Espace', 'Demande', 'Statut', 'Réponse'], D.demandes.map((d) => [(d.cree_le || '').slice(0, 10), d.espace, d.texte, (STATUTS[d.statut] || [d.statut])[0], d.reponse])],
+        ['Mémoire des agents', ['Date', 'Entité', 'Rubrique', 'Consigne', 'Lien', 'Active'], D.memoire_agents.map((m) => [(m.cree_le || '').slice(0, 10), (MEM_ESP.find(([k]) => k === m.espace) || [0, m.espace])[1], (RUBRIQUES[m.rubrique] || [m.rubrique])[0], m.texte, m.lien, m.actif ? 'oui' : 'non'])]];
       telecharger('mon-qg-' + jour + '.xls', classeurExcel(feuilles), 'application/vnd.ms-excel');
       etatTexte.textContent = 'Tableur téléchargé : ' + feuilles.map(([n, , l]) => n + ' (' + l.length + ')').join(', ') + '.';
     } catch (e) { console.error(e); etatTexte.textContent = 'L’export a échoué. Réessaie dans un instant.'; }
