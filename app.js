@@ -437,7 +437,7 @@ function modifierPost(p) {
 /* ---------- graphiques Réseaux ---------- */
 const nombre = (v) => { if (v == null) return null; const s = String(v).replace(/[\s  ]/g, '').replace(',', '.').replace('−', '-'); const m = s.match(/^[+-]?\d+(\.\d+)?/); if (!m) return null; let n = parseFloat(m[0]); if (/k$/i.test(s)) n *= 1000; if (/m$/i.test(s)) n *= 1e6; return n; };
 const fmt = (n) => n == null ? '–' : n >= 10000 ? (n / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' k' : Math.round(n).toLocaleString('fr-FR');
-function svgEl(tag, attrs = {}, ...enfants) { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v))); enfants.flat(Infinity).filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; }
+function svgEl(tag, attrs = {}, ...enfants) { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => { if (k === 'style') n.style.cssText = v; else n.setAttribute(k, String(v)); }); enfants.flat(Infinity).filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; }
 function courbe(points, legende) {
   const W = 640, H = 220, g = 44, d = 16, h = 18, b = 30;
   if (points.length < 2) return el('p', { className: 'info' }, points.length ? 'Un seul relevé pour l’instant (' + fmt(points[0].v) + ' ' + legende + ' le ' + dateFr(points[0].jour) + '). La courbe se dessine dès le prochain relevé, demain matin.' : 'Pas encore de relevé pour ce compte.');
@@ -530,9 +530,14 @@ async function pageEspaces() {
         el('div', { className: 'tuile chaud' }, el('span', {}, 'Commissions prioritaires'), el('b', {}, String(comm.filter((x) => x.prioritaire && !faits['c:' + x.nom]).length))),
         el('div', { className: 'tuile' }, el('span', {}, 'Référents à trouver'), el('b', {}, String(comm.filter((x) => /trouver|confirmer/i.test(x.referent + ' ' + x.prochaine)).length)))),
       el('p', { className: 'info' }, (D.lieu || '') + ' · 20 et 21 août 2027 (à confirmer)'), lienCrm,
-      bloc('Rétroplanning 2027', null, el('div', { className: 'pile' }, (D.retroplanning || []).map((m, i) => el('div', { className: 'jour', style: i === Math.max(0, Math.min((D.retroplanning || []).length - 1, moisCourant)) ? 'background:#FDF3EE;border-radius:10px;padding:8px 10px' : '' },
-        el('b', {}, m.mois + (i === moisCourant ? ' · maintenant' : '')), m.etapes.map((e) => coche('r:' + m.mois + ':' + e, e)))))),
-      bloc('Commissions', comm.length + ' commissions', el('div', { className: 'grille-cartes' }, comm.map((x) => el('div', { className: 'carte', style: x.prioritaire ? 'border-color:#E9A58B' : '' },
+      (() => { const R = D.retroplanning || [], ic = Math.max(0, Math.min(R.length - 1, moisCourant));
+        const st = R.map((m, i) => ({ t: m.mois.replace(/\.? ?20\d\d$/, '').replace('.', ''), total: m.etapes.length, fait: m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length, actuel: i === ic }));
+        const tf = st.reduce((a, x) => a + x.fait, 0), tt = st.reduce((a, x) => a + x.total, 0);
+        const vis = etat.toutRetro ? R.map((m, i) => i) : [ic, ic + 1].filter((i) => i < R.length);
+        return bloc('Rétroplanning 2027', null, jauge(tf, tt, '#B5573A', 'Étapes faites'), colonnes(st, '#B5573A'),
+          el('div', { className: 'pile' }, vis.map((i) => { const m = R[i]; return el('div', { className: 'jour' + (i === ic ? ' actuel' : '') }, el('b', {}, m.mois + (i === ic ? ' · maintenant' : '')), m.etapes.map((e) => coche('r:' + m.mois + ':' + e, e))); })),
+          el('button', { className: 'lien-plus', onclick: () => { etat.toutRetro = !etat.toutRetro; rendu(); } }, etat.toutRetro ? 'Réduire' : 'Voir tous les mois (' + R.length + ')')); })(),
+      bloc('Commissions', comm.length + ' commissions', jauge(comm.filter((x) => faits['c:' + x.nom]).length, comm.length, '#B5573A', 'Prochaines étapes faites'), el('div', { className: 'grille-cartes' }, comm.map((x) => el('div', { className: 'carte' + (x.prioritaire ? ' prioritaire' : '') },
         el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, x.nom), x.prioritaire && el('span', { className: 'pastille chaud' }, 'Priorité')),
         el('span', { className: 'info' }, 'Référent : ' + x.referent), el('span', { className: 'desc' }, x.mission), coche('c:' + x.nom, '→ ' + x.prochaine))))),
       bloc('Réseaux du festival', null, resume(['oes', 'ours']))];
@@ -543,10 +548,10 @@ async function pageEspaces() {
       el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Prise de poste'), el('b', {}, D.prise_de_poste ? dateFr(D.prise_de_poste) : '–')),
         el('div', { className: 'tuile ' + (jE != null && jE <= 7 ? 'retard' : '') }, el('span', {}, 'Livraison des étiquettes'), el('b', {}, jE != null ? (jE >= 0 ? 'J-' + jE : 'passée') : '–'))),
       lienCrm,
-      bloc('Campagne étiquettes personnalisées', E.livraison ? 'livraison ' + dateFr(E.livraison) : null, (E.etapes || []).map((e, i) => coche('e:' + i, e))),
+      bloc('Campagne étiquettes personnalisées', E.livraison ? 'livraison ' + dateFr(E.livraison) : null, jauge((E.etapes || []).filter((e, i) => faits['e:' + i]).length, (E.etapes || []).length, '#B8862F', 'Avancement'), (E.etapes || []).map((e, i) => coche('e:' + i, e))),
       bloc('Chantiers', null, el('div', { className: 'grille-cartes' }, (D.chantiers || []).map((t) => el('div', { className: 'carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, t.titre), el('span', { className: 'pastille froid' }, t.chiffre)), el('span', { className: 'desc' }, t.texte), coche('t:' + t.titre, '→ ' + t.action))))),
       bloc('Plan de com 2027', null, el('div', { className: 'pile' }, (D.plan_com || []).map((p) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, p.mois), el('span', {}, p.theme))))),
-      bloc('Règles à respecter', null, el('div', { className: 'pile' }, (D.regles || []).map((r) => el('p', { className: 'note-post', style: 'color:#374151' }, '• ' + r)))),
+      bloc('Règles à respecter', null, el('div', { className: 'pile' }, (D.regles || []).map((r) => el('p', { className: 'note-post regle' }, '• ' + r)))),
       bloc('Gamme', null, el('div', { className: 'ligne' }, (D.gamme || []).map((g) => el('span', { className: 'pastille tiede' }, g)))),
       bloc('Réseaux de la brasserie', null, resume(['bc']))];
   } else {
@@ -556,6 +561,9 @@ async function pageEspaces() {
         el('div', { className: 'tuile' }, el('span', {}, 'Devis signés'), el('b', {}, String(cpt.signes ?? '–'))),
         el('div', { className: 'tuile' }, el('span', {}, 'Visiteurs du site (30 j)'), el('b', {}, String((S.enDirect || {}).visiteurs30 ?? '–'))),
         el('div', { className: 'tuile' }, el('span', {}, 'Note SEO'), el('b', {}, (S.seo || {}).note || '–'))),
+      (() => { const dv = A.devis || []; const st = {}; dv.forEach((d) => { st[d.statut] = (st[d.statut] || 0) + 1; }); const e = Object.entries(st); const mx = Math.max(1, ...e.map(([, n]) => n));
+        const col = { 'Envoyé': '#B8862F', 'Signé': '#7A4A2E', 'Accepté': '#7A4A2E', 'Refusé': '#9CA3AF', 'Brouillon': '#D1D5DB' };
+        return e.length ? bloc('Devis récents par statut', String(dv.length), el('div', { className: 'pile', style: 'gap:9px' }, e.map(([t, n]) => el('div', { className: 'barre-h' }, el('span', {}, t), el('div', {}, el('i', { style: 'width:' + Math.round(n / mx * 100) + '%;background:' + (col[t] || '#B4486E') })), el('b', {}, String(n)))))) : null; })(),
       el('div', { className: 'ligne' }, lienCrm, el('a', { className: 'btn btn-l', href: D.admin || 'https://agence-origin.fr/admin', target: '_blank', rel: 'noopener' }, 'Administration du site ↗')),
       (S.aFaire || []).length ? bloc('À faire sur le site', luLe({ lu: S.__lu }), el('div', { className: 'pile' }, S.aFaire.map((x) => el('a', { className: 'ligne-info', href: x.lien, target: '_blank', rel: 'noopener' }, el('b', {}, x.n + ' · ' + x.texte), el('span', { className: 'info' }, x.ou))))) : null,
       bloc('Devis et factures récents (Abby)', luLe({ lu: A.__lu }), el('div', { className: 'pile' }, [...(A.devis || []).map((d) => ['Devis', d]), ...(A.factures || []).map((d) => ['Facture', d])].map(([t, d]) =>
@@ -565,6 +573,19 @@ async function pageEspaces() {
   return [el('nav', { className: 'onglets sous' }, [['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['agence', 'Agence Origin', '#B4486E']].map(([cle, t, col]) =>
       el('button', { className: 'onglet', 'aria-pressed': String(k === cle), style: k === cle ? 'background:' + col : '', onclick: () => { etat.espacePage = cle; rendu(); } }, t))),
     el('main', {}, el('div', { className: 'tableau' }, ...corps.filter(Boolean)))];
+}
+
+/* ---------- petits graphiques réutilisables ---------- */
+function jauge(fait, total, couleur, texte) {
+  const pc = total ? Math.round(fait / total * 100) : 0;
+  return el('div', { className: 'progres' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', { className: 'info' }, texte || ''), el('b', {}, fait + '/' + total + ' · ' + pc + ' %')),
+    el('div', { className: 'jauge-fond' }, el('i', { style: 'width:' + pc + '%;background:' + (couleur || '#7A4A2E') })));
+}
+function colonnes(items, couleur) { // items : [{ t, fait, total, actuel }]
+  const max = Math.max(1, ...items.map((x) => x.total));
+  return el('div', { className: 'histo' }, items.map((x) => el('div', { className: 'histo-col' + (x.actuel ? ' actuelle' : ''), title: x.t + ' : ' + x.fait + '/' + x.total },
+    el('div', { className: 'histo-barre', style: 'height:' + Math.round(x.total / max * 100) + '%' }, el('i', { style: 'height:' + (x.total ? Math.round(x.fait / x.total * 100) : 0) + '%;background:' + couleur })),
+    el('span', {}, x.t))));
 }
 
 /* ---------- recherche partout ---------- */
@@ -647,7 +668,7 @@ async function pageValider() {
       el('b', { style: 'font-size:15.5px' }, r.titre),
       el('p', { className: 'desc', style: 'margin:0' }, el('b', {}, r.chiffre + ' '), r.constat),
       el('p', { className: 'action', style: 'margin:0' }, '→ Pour ' + r.impact),
-      el('ol', { style: 'margin:0;padding-left:18px;font-size:13.5px;color:#374151' }, (r.etapes || []).map((e) => el('li', {}, e))),
+      el('ol', { style: 'margin:0;padding-left:18px;font-size:13.5px;color:inherit' }, (r.etapes || []).map((e) => el('li', {}, e))),
       el('p', { className: 'info', style: 'margin:0' }, 'Proposé par ' + r.agent + ' · sources : ' + r.sources),
       el('div', { className: 'ligne' },
         el('button', { className: 'btn', onclick: () => choisir(r.id, 'validee') }, 'Valider'),
@@ -667,16 +688,19 @@ async function pageCR() {
   await chargerReleves();
   const c = await contenuQG('cr');
   const D = (c.donnees && c.donnees.DATA) || {}, COLS = (c.donnees && c.donnees.COLS) || [], E = Object.assign({}, c.etat || {});
-  const cles = Object.keys(D); if (!cles.includes(etat.crEspace)) etat.crEspace = cles[0];
+  const cles = Object.keys(D).sort((a, b) => (a === 'brasserie' ? -1 : b === 'brasserie' ? 1 : 0)); if (!cles.includes(etat.crEspace)) etat.crEspace = cles[0];
+  const RYTHME = { brasserie: ['Compte rendu du lundi', 'Chaque lundi'], festival: ['Compte rendu de l’AG', 'Tous les 2 mois'] };
   const k = etat.crEspace, R = D[k] || {};
   const SUIV = { afaire: 'encours', encours: 'fait', fait: 'afaire' };
   const statut = (i, a) => E[k + ':' + i] || a[5];
   const avancer = async (i, a) => { E[k + ':' + i] = SUIV[statut(i, a)]; await majEtatQG('cr', E); rendu(); };
   const bilan = etat.releves.bilan;
   return [
-    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.crEspace = x; rendu(); } }, D[x].lieu || x))),
+    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.crEspace = x; rendu(); } }, (D[x].lieu || x) + (RYTHME[x] ? ' · ' + RYTHME[x][1].toLowerCase() : '')))),
     el('main', {}, el('div', { className: 'tableau large' },
-      enTete('Compte rendu du lundi · ' + (R.lieu || ''), (R.salle || '') + (R.destinataires ? ' · pour : ' + R.destinataires : '')),
+      enTete((RYTHME[k] || ['Compte rendu'])[0] + ' · ' + (R.lieu || ''), [(RYTHME[k] || [])[1], R.salle, R.destinataires && 'pour : ' + R.destinataires].filter(Boolean).join(' · ')),
+      (() => { const A = R.actions || []; const n = (ck) => A.filter((a, i) => statut(i, a) === ck).length;
+        return el('div', { className: 'tuiles' }, COLS.map(([ck, t, col]) => el('div', { className: 'tuile' }, el('span', {}, t), el('b', { style: 'color:' + col }, String(n(ck))))), el('div', { className: 'tuile', style: 'grid-column:1/-1' }, jauge(n('fait'), A.length, D[k] && D[k].accent, 'Actions terminées'))); })(),
       bilan && Object.keys(bilan).length > 1 ? bloc('Bilan de la semaine', luLe({ lu: bilan.__lu }), rendreLibre(bilan)) : null,
       el('div', { className: 'deux-col' },
         el('div', { className: 'col' },
@@ -719,7 +743,7 @@ async function pageAgents() {
         el('p', { className: 'desc', style: 'margin:0' }, a.mission),
         a.referent && el('p', { className: 'info', style: 'margin:0' }, 'Référent : ' + a.referent),
         (a.equipe || []).length ? el('div', { className: 'ligne' }, a.equipe.map((t) => el('span', { className: 'pastille froid' }, t))) : null,
-        (a.memoire || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Ce qu’il retient'), el('ul', { style: 'margin:6px 0 0;padding-left:18px;font-size:13px;color:#374151' }, a.memoire.map((m) => el('li', {}, m)))) : null))),
+        (a.memoire || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Ce qu’il retient'), el('ul', { style: 'margin:6px 0 0;padding-left:18px;font-size:13px;color:inherit' }, a.memoire.map((m) => el('li', {}, m)))) : null))),
       (D.MODELES || []).length ? bloc('Agents à créer ensuite', String(D.MODELES.length), el('div', { className: 'pile' }, D.MODELES.map(([t, e, m]) => el('div', { className: 'ligne-info' }, el('b', {}, t), el('span', { className: 'desc' }, m))))) : null,
       (D.REGLES || []).length ? bloc('Les règles de tous les agents', null, el('ul', { style: 'margin:0;padding-left:18px;font-size:14px;line-height:1.6' }, D.REGLES.map((r) => el('li', {}, r)))) : null))];
 }
