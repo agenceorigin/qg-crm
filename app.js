@@ -291,27 +291,62 @@ async function pageAccueil() {
   const enRetard = aFaire.filter((t) => t.echeance && t.echeance < auj).length;
   const evtAuj = (parJour[auj] || []).length;
   const tuile = (titre, n, classe, page) => el(page ? 'button' : 'div', { className: 'tuile ' + (classe || ''), onclick: page ? () => { etat.page = page; rendu(); } : undefined }, el('span', {}, titre), el('b', {}, String(n)));
-  const blocDevis = devis.length ? bloc('Devis à relancer', luLe({ lu: R.abby.__lu }), el('div', { className: 'pile' }, devis.map((d) => el('div', { className: 'ligne-info' }, el('b', {}, d.client), el('span', { className: 'info' }, d.num + ' · expire le ' + dateFr(d.fin)))))) : null;
+  // --- graphiques ---
+  const COUL = { rdv: '#7A4A2E', tache: '#B4486E', post: '#B8862F' };
+  const auto = (R.taches_auto && R.taches_auto.items) || [];
+  const jours7 = [...Array(7)].map((_, i) => ajouterJours(i));
+  const semaine = jours7.map((d) => ({ d, rdv: (parJour[d] || []).length, tache: aFaire.filter((t) => t.echeance === d).length + auto.filter((t) => t.d === d).length, post: (posts || []).filter((p) => p.jour === d).length }));
+  const W = 300, H = 150, maxJ = Math.max(1, ...semaine.map((j) => j.rdv + j.tache + j.post)), lb = (W - 20) / 7;
+  const grapheSemaine = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'graphe', role: 'img', 'aria-label': 'Ma semaine : rendez-vous, tâches et posts par jour' },
+    semaine.map((j, i) => { let y = H - 22; const x = 10 + i * lb + lb * 0.2, w = lb * 0.6;
+      return [...['rdv', 'tache', 'post'].map((k) => { if (!j[k]) return null; const h = j[k] / maxJ * (H - 40); y -= h; return svgEl('rect', { x, y, width: w, height: Math.max(h - 1, 1), rx: 3, fill: COUL[k] }, svgEl('title', {}, jourFr(j.d) + ' : ' + j[k] + ' ' + ({ rdv: 'rendez-vous', tache: 'tâche(s)', post: 'post(s)' })[k])); }),
+        j.rdv + j.tache + j.post ? svgEl('text', { x: x + w / 2, y: y - 4, 'text-anchor': 'middle', class: 'graphe-texte' }, String(j.rdv + j.tache + j.post)) : null,
+        svgEl('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle', class: 'graphe-texte', 'font-weight': i ? 400 : 700 }, i ? new Date(j.d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '') : 'auj.')]; }));
+  const legende = (paires) => el('div', { className: 'legende' }, paires.map(([t, c]) => el('span', {}, el('i', { style: 'background:' + c }), t)));
+  const parEnt = {};
+  aFaire.forEach((t) => { const k = t.espace || 'perso'; parEnt[k] = (parEnt[k] || 0) + 1; });
+  auto.forEach((t) => { const k = t.e || 'perso'; parEnt[k] = (parEnt[k] || 0) + 1; });
+  const ents = Object.entries(parEnt).sort((a, b) => b[1] - a[1]).slice(0, 6), maxE = Math.max(1, ...ents.map(([, n]) => n));
+  const grapheEntites = ents.length ? el('div', { className: 'pile', style: 'gap:9px' }, ents.map(([k, n]) => { const e = ENT[k] || ENT.perso;
+    return el('div', { className: 'barre-h' }, el('span', {}, e[0]), el('div', {}, el('i', { style: 'width:' + Math.round(n / maxE * 100) + '%;background:' + e[2] })), el('b', {}, String(n))); })) : el('p', { className: 'info' }, 'Aucune tâche ouverte 🎉');
+  const { data: postsMois } = await sb.from('posts').select('publie').gte('jour', auj.slice(0, 8) + '01').lte('jour', auj.slice(0, 8) + '31');
+  const pub = (postsMois || []).filter((p) => p.publie).length, tot = (postsMois || []).length;
+  const r = 46, circ = 2 * Math.PI * r, part = tot ? pub / tot : 0;
+  const anneau = svgEl('svg', { viewBox: '0 0 120 120', class: 'graphe', style: 'max-width:150px;margin:6px auto 0', role: 'img', 'aria-label': pub + ' posts publiés sur ' + tot + ' ce mois-ci' },
+    svgEl('circle', { cx: 60, cy: 60, r, fill: 'none', class: 'anneau-fond', 'stroke-width': 14 }),
+    part > 0 && svgEl('circle', { cx: 60, cy: 60, r, fill: 'none', stroke: '#B8862F', 'stroke-width': 14, 'stroke-linecap': 'round', 'stroke-dasharray': (circ * part).toFixed(1) + ' ' + circ.toFixed(1), transform: 'rotate(-90 60 60)' }),
+    svgEl('text', { x: 60, y: 60, 'text-anchor': 'middle', class: 'anneau-chiffre' }, pub + '/' + tot),
+    svgEl('text', { x: 60, y: 78, 'text-anchor': 'middle', class: 'graphe-texte' }, 'publiés'));
+  const graphes = el('div', { className: 'graphes' },
+    bloc('Ma semaine', null, grapheSemaine, legende([['Rendez-vous', COUL.rdv], ['Tâches', COUL.tache], ['Posts', COUL.post]])),
+    bloc('Tâches par entité', String(aFaire.length + auto.length), grapheEntites),
+    el('button', { className: 'bloc blanc carte-clic', onclick: () => { etat.page = 'posts'; rendu(); } }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Posts du mois'), el('span', { className: 'info' }, 'voir →')), anneau));
+  // --- listes courtes ---
+  const plus = (cle, n, total) => total > n ? el('button', { className: 'lien-plus', onclick: () => { etat[cle] = !etat[cle]; rendu(); } }, etat[cle] ? 'Réduire' : 'Voir tout (' + total + ')') : null;
+  const blocDevis = devis.length ? bloc('Devis à relancer', String(devis.length), el('div', { className: 'pile', style: 'gap:6px' }, devis.map((d) => el('div', { className: 'ligne' }, el('b', { style: 'flex:1' }, d.client), el('span', { className: 'pastille retard' }, d.num + ' · ' + dateFr(d.fin)))))) : null;
+  const listeT = aFaire.slice().sort((a, b) => (a.echeance || '9') < (b.echeance || '9') ? -1 : 1);
   const blocTaches = bloc('Mes tâches', aFaire.length + ' à faire',
     el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
-    el('div', { className: 'pile' }, (taches || []).map(ligneTache)),
-    ((R.taches_auto && R.taches_auto.items) || []).length ? el('div', { className: 'pile' }, el('p', { className: 'info' }, 'Repérées automatiquement (site, Notion, Abby) · ' + luLe({ lu: R.taches_auto.__lu })),
-      R.taches_auto.items.map((t) => el('div', { className: 'tache auto' }, el('span', { style: 'flex:1' }, t.t), chip(t.e), t.d && el('span', { className: 'pastille ' + (t.d < auj ? 'retard' : 'froid') }, dateFr(t.d))))) : null);
-  const blocAgenda = bloc('Agenda · 14 jours', luLe({ lu: R.agenda && R.agenda.__lu }),
-    Object.keys(parJour).length ? Object.keys(parJour).sort().map((d) => el('div', { className: 'jour' }, el('b', {}, d === auj ? 'Aujourd’hui' : jourFr(d)),
-      parJour[d].map((x) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, x.h || 'Journée'), el('span', { style: 'flex:1' }, x.t), chip(x.e))))) : el('p', { className: 'info' }, 'Rien dans l’agenda pour les 14 prochains jours.'));
+    el('div', { className: 'pile' }, (etat.toutesTaches ? listeT : listeT.slice(0, 5)).map(ligneTache)), plus('toutesTaches', 5, listeT.length),
+    auto.length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, auto.length + ' tâches repérées automatiquement (site, Notion, Abby)'),
+      el('div', { className: 'pile' }, auto.map((t) => el('div', { className: 'tache auto' }, el('span', { style: 'flex:1' }, t.t), chip(t.e), t.d && el('span', { className: 'pastille ' + (t.d < auj ? 'retard' : 'froid') }, dateFr(t.d)))))) : null);
+  const joursAgenda = Object.keys(parJour).sort();
+  const blocAgenda = bloc('Agenda', '14 jours',
+    joursAgenda.length ? [...(etat.toutAgenda ? joursAgenda : joursAgenda.slice(0, 4)).map((d) => el('div', { className: 'jour' }, el('b', {}, d === auj ? 'Aujourd’hui' : jourFr(d)),
+      parJour[d].map((x) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, x.h || '·'), el('span', { style: 'flex:1' }, x.t), el('i', { className: 'point', title: (ENT[x.e] || ENT.perso)[0], style: 'background:' + (ENT[x.e] || ENT.perso)[2] }))))), plus('toutAgenda', 4, joursAgenda.length)] : el('p', { className: 'info' }, 'Rien dans les 14 prochains jours.'));
   const ouvrirDepuis = async (id) => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } };
-  const blocRappels = (rappels || []).length ? bloc('Rappels clients', (rappels || []).length + ' cette semaine', el('div', { className: 'pile', style: 'gap:0' }, rappels.map((r) => el('div', { className: 'tache' },
+  const blocRappels = (rappels || []).length ? bloc('Rappels clients', String(rappels.length), el('div', { className: 'pile', style: 'gap:0' }, rappels.map((r) => el('div', { className: 'tache' },
     el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); } }),
-    el('button', { className: 'lien', style: 'flex:1;text-align:left;background:none;border:0;padding:0;font-size:14.5px;color:#1F2937;text-decoration:none', onclick: () => ouvrirDepuis(r.fiche_id) }, el('b', {}, (r.fiches && r.fiches.nom) || 'Fiche'), ' · ' + r.texte),
+    el('button', { className: 'lien', style: 'flex:1;text-align:left;background:none;border:0;padding:0;font-size:14.5px;color:inherit;text-decoration:none', onclick: () => ouvrirDepuis(r.fiche_id) }, el('b', {}, (r.fiches && r.fiches.nom) || 'Fiche'), ' · ' + r.texte),
     el('span', { className: 'pastille ' + (r.echeance < auj ? 'retard' : 'froid') }, r.echeance === auj ? 'Aujourd’hui' : dateFr(r.echeance)))))) : null;
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
     el('div', { className: 'tuiles' },
-      tuile('Tâches à faire', aFaire.length, enRetard ? 'retard' : ''),
-      tuile('Rendez-vous aujourd’hui', evtAuj),
-      tuile('Posts à publier sous 7 jours', (posts || []).length, '', 'posts'),
+      tuile('Tâches', aFaire.length, enRetard ? 'retard' : ''),
+      tuile('RDV aujourd’hui', evtAuj),
+      tuile('Posts 7 jours', (posts || []).length, '', 'posts'),
       tuile('Devis à relancer', devis.length, devis.length ? 'retard' : '')),
+    graphes,
     el('div', { className: 'deux-col' },
       el('div', { className: 'col' }, blocRappels, blocDevis, blocTaches),
       el('div', { className: 'col' }, blocAgenda))))];
@@ -402,7 +437,7 @@ function modifierPost(p) {
 /* ---------- graphiques Réseaux ---------- */
 const nombre = (v) => { if (v == null) return null; const s = String(v).replace(/[\s  ]/g, '').replace(',', '.').replace('−', '-'); const m = s.match(/^[+-]?\d+(\.\d+)?/); if (!m) return null; let n = parseFloat(m[0]); if (/k$/i.test(s)) n *= 1000; if (/m$/i.test(s)) n *= 1e6; return n; };
 const fmt = (n) => n == null ? '–' : n >= 10000 ? (n / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' k' : Math.round(n).toLocaleString('fr-FR');
-function svgEl(tag, attrs = {}, ...enfants) { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v))); enfants.flat().filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; }
+function svgEl(tag, attrs = {}, ...enfants) { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v))); enfants.flat(Infinity).filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; }
 function courbe(points, legende) {
   const W = 640, H = 220, g = 44, d = 16, h = 18, b = 30;
   if (points.length < 2) return el('p', { className: 'info' }, points.length ? 'Un seul relevé pour l’instant (' + fmt(points[0].v) + ' ' + legende + ' le ' + dateFr(points[0].jour) + '). La courbe se dessine dès le prochain relevé, demain matin.' : 'Pas encore de relevé pour ce compte.');
