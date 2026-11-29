@@ -15,7 +15,7 @@ const ESPACES = {
 };
 const CHALEUR = { chaud: 'Chaud', tiede: 'Tiède', froid: 'Froid' };
 
-const etat = { session: null, role: null, prenom: '', espace: 'agence', vue: 'pipeline', recherche: '', fiches: [], ouverte: null, archives: false };
+const etat = { session: null, role: null, prenom: '', espace: 'agence', vue: 'tableau', recherche: '', fiches: [], ouverte: null, archives: false, etapeMobile: null };
 const app = document.getElementById('app');
 
 /* ---------- petits outils (le texte est toujours inséré comme texte, jamais comme HTML) ---------- */
@@ -122,45 +122,82 @@ function pastilles(f) {
     f.montant != null && el('span', { className: 'pastille froid' }, Number(f.montant).toLocaleString('fr-FR') + ' €'),
     f.archivee && el('span', { className: 'pastille froid' }, 'Archivée'));
 }
+const estMobile = () => window.matchMedia('(max-width: 700px)').matches;
+function carte(f) {
+  return el('button', { className: 'carte', onclick: () => ouvrirFiche(f) },
+    el('b', {}, f.nom), f.description && el('span', { className: 'desc' }, f.description),
+    pastilles(f), f.prochaine_action && el('span', { className: 'action' }, '→ ' + f.prochaine_action));
+}
 function vuePipeline() {
   const E = ESPACES[etat.espace];
   const liste = filtrees();
+  if (estMobile()) {
+    // Téléphone : une étape à la fois, choisie dans une barre qui défile.
+    const nb = E.etapes.map((_, i) => liste.filter((f) => f.etape === i).length);
+    if (etat.etapeMobile == null || etat.etapeMobile >= E.etapes.length) etat.etapeMobile = Math.max(0, nb.findIndex((n) => n > 0));
+    const cartes = liste.filter((f) => f.etape === etat.etapeMobile);
+    return el('div', {},
+      el('div', { className: 'etapes', role: 'tablist' }, E.etapes.map((t, i) => el('button', { className: 'etape', role: 'tab', 'aria-selected': String(i === etat.etapeMobile),
+        style: i === etat.etapeMobile ? 'background:' + E.couleur + ';color:#FFF;border-color:transparent' : '',
+        onclick: () => { etat.etapeMobile = i; document.querySelector('main').replaceChildren(vuePipeline()); } }, t + ' · ' + nb[i]))),
+      el('div', { className: 'pile' }, cartes.length ? cartes.map(carte) : el('p', { className: 'vide' }, 'Aucune fiche à cette étape.')));
+  }
   return el('div', { className: 'pipeline' }, E.etapes.map((nomEtape, i) => {
     const cartes = liste.filter((f) => f.etape === i);
     return el('section', { className: 'colonne', 'aria-label': nomEtape },
       el('h2', {}, el('span', {}, nomEtape), el('span', {}, String(cartes.length))),
-      cartes.map((f) => el('button', { className: 'carte', onclick: () => ouvrirFiche(f) },
-        el('b', {}, f.nom), f.description && el('span', { className: 'desc' }, f.description),
-        pastilles(f), f.prochaine_action && el('span', { className: 'action' }, '→ ' + f.prochaine_action))));
+      cartes.map(carte));
   }));
 }
 function vueListe() {
   const E = ESPACES[etat.espace];
   const liste = filtrees();
   if (!liste.length) return el('p', { className: 'vide' }, 'Aucune fiche.');
+  if (estMobile()) return el('div', { className: 'pile' }, liste.map((f) => { const c = carte(f); c.prepend(el('span', { className: 'info' }, E.etapes[f.etape] || '')); return c; }));
   return el('table', {},
     el('thead', {}, el('tr', {}, ['Nom', 'Étape', 'Prochaine action', 'Échéance'].map((t) => el('th', {}, t)))),
     el('tbody', {}, liste.map((f) => el('tr', { className: 'cliquable', tabIndex: 0, onclick: () => ouvrirFiche(f), onkeydown: (e) => e.key === 'Enter' && ouvrirFiche(f) },
       el('td', {}, el('b', {}, f.nom), el('br'), el('span', { className: 'info' }, f.description || '')),
       el('td', {}, E.etapes[f.etape] || ''), el('td', {}, f.prochaine_action || ''), el('td', {}, dateFr(f.echeance))))));
 }
+function vueTableau() {
+  const E = ESPACES[etat.espace];
+  const liste = filtrees();
+  const auj = aujourdhui();
+  const dans7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const retard = liste.filter((f) => f.echeance && f.echeance < auj);
+  const bientot = liste.filter((f) => f.echeance && f.echeance >= auj && f.echeance <= dans7);
+  const chaudes = liste.filter((f) => f.chaleur === 'chaud');
+  const priorites = [...retard, ...bientot].sort((a, b) => a.echeance.localeCompare(b.echeance))
+    .concat(chaudes.filter((f) => !f.echeance && f.prochaine_action)).slice(0, 8);
+  const tuile = (nom, n, ton) => el('div', { className: 'tuile ' + (ton || '') }, el('span', {}, nom), el('b', {}, String(n)));
+  const max = Math.max(1, ...E.etapes.map((_, i) => liste.filter((f) => f.etape === i).length));
+  return el('div', { className: 'tableau' },
+    el('div', { className: 'tuiles' }, tuile('Fiches', liste.length), tuile('Chaudes', chaudes.length, 'chaud'), tuile('En retard', retard.length, retard.length ? 'retard' : ''), tuile('Échéance sous 7 jours', bientot.length)),
+    el('section', { className: 'bloc blanc' }, el('h3', {}, 'À faire en priorité'),
+      priorites.length ? el('div', { className: 'pile' }, priorites.map(carte)) : el('p', { className: 'info' }, 'Rien d’urgent : aucune échéance dépassée ni dans les 7 jours.')),
+    el('section', { className: 'bloc blanc' }, el('h3', {}, 'Où en sont tes fiches'),
+      E.etapes.map((t, i) => { const n = liste.filter((f) => f.etape === i).length;
+        return el('button', { className: 'barreEtape', onclick: () => { etat.vue = 'pipeline'; etat.etapeMobile = i; rendu(); } },
+          el('span', { className: 'nomEtape' }, t), el('span', { className: 'jauge' }, el('span', { style: 'width:' + Math.round(n / max * 100) + '%;background:' + E.couleur })), el('b', {}, String(n))); })));
+}
+const vueCourante = () => etat.vue === 'pipeline' ? vuePipeline() : etat.vue === 'liste' ? vueListe() : vueTableau();
 function rendu() {
   const E = ESPACES[etat.espace];
   const haut = el('header', { className: 'haut' },
     el('div', { className: 'titre' }, el('span', { className: 'logo', style: 'width:30px;height:30px;font-size:12px' }, 'QG'), 'CRM' + (etat.prenom ? ' · ' + etat.prenom : '')),
     el('nav', { className: 'onglets', 'aria-label': 'Espaces' }, espacesVisibles().map((k) => {
       const on = k === etat.espace;
-      return el('button', { className: 'onglet', 'aria-pressed': String(on), style: on ? 'background:' + ESPACES[k].couleur : '', onclick: async () => { etat.espace = k; await chargerFiches(); rendu(); } }, ESPACES[k].nom);
+      return el('button', { className: 'onglet', 'aria-pressed': String(on), style: on ? 'background:' + ESPACES[k].couleur : '', onclick: async () => { etat.espace = k; etat.etapeMobile = null; await chargerFiches(); rendu(); } }, ESPACES[k].nom);
     })),
-    el('button', { className: 'btn btn-l', onclick: () => deconnexion('Tu es déconnectée.') }, 'Se déconnecter'));
-  const rech = el('input', { type: 'search', placeholder: 'Rechercher…', value: etat.recherche, 'aria-label': 'Rechercher', oninput: (e) => { etat.recherche = e.target.value; const m = document.querySelector('main'); m.replaceChildren(etat.vue === 'pipeline' ? vuePipeline() : vueListe()); } });
+    el('button', { className: 'btn btn-l sortir', 'aria-label': 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, 'Se déconnecter'));
+  const rech = el('input', { type: 'search', placeholder: 'Rechercher…', value: etat.recherche, 'aria-label': 'Rechercher', oninput: (e) => { etat.recherche = e.target.value; const m = document.querySelector('main'); m.replaceChildren(vueCourante()); } });
   const barre = el('div', { className: 'barre' },
-    el('button', { className: 'btn', style: 'background:' + E.couleur, onclick: () => ouvrirFiche(null) }, '+ ' + E.ajout),
+    el('button', { className: 'btn ajout', style: 'background:' + E.couleur, onclick: () => ouvrirFiche(null) }, '+ ' + E.ajout),
     rech,
-    el('button', { className: 'onglet', 'aria-pressed': String(etat.vue === 'pipeline'), style: etat.vue === 'pipeline' ? 'background:#374151' : '', onclick: () => { etat.vue = 'pipeline'; rendu(); } }, 'Pipeline'),
-    el('button', { className: 'onglet', 'aria-pressed': String(etat.vue === 'liste'), style: etat.vue === 'liste' ? 'background:#374151' : '', onclick: () => { etat.vue = 'liste'; rendu(); } }, 'Liste'),
-    el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, el('input', { type: 'checkbox', checked: etat.archives, style: 'width:auto', onchange: async (e) => { etat.archives = e.target.checked; await chargerFiches(); rendu(); } }), 'Voir les archivées'));
-  app.replaceChildren(haut, barre, el('main', {}, etat.vue === 'pipeline' ? vuePipeline() : vueListe()));
+    el('div', { className: 'vues' }, [['tableau', 'Tableau de bord'], ['pipeline', 'Par étape'], ['liste', 'Liste']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String(etat.vue === k), style: etat.vue === k ? 'background:#374151' : '', onclick: () => { etat.vue = k; rendu(); } }, t))),
+    el('label', { className: 'archives', style: 'flex-direction:row;align-items:center;gap:6px' }, el('input', { type: 'checkbox', checked: etat.archives, style: 'width:auto', onchange: async (e) => { etat.archives = e.target.checked; await chargerFiches(); rendu(); } }), 'Voir les archivées'));
+  app.replaceChildren(haut, barre, el('main', {}, vueCourante()));
 }
 
 /* ---------- fiche : lecture, modification, notes ---------- */
@@ -247,7 +284,7 @@ async function ouvrirFiche(f) {
   } else blocNotes.append(el('p', { className: 'info' }, 'Enregistre la fiche pour ajouter des notes.'));
 
   const form = el('form', { className: 'panneau', onsubmit: enregistrer, role: 'dialog', 'aria-label': nouveau ? E.ajout : v.nom },
-    el('div', { className: 'actions' }, el('h2', {}, nouveau ? E.ajout : v.nom), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
+    el('div', { className: 'actions entete' }, el('h2', {}, nouveau ? E.ajout : v.nom), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
     el('div', { className: 'grille' },
       el('label', { className: 'large' }, 'Nom', champs.nom),
       el('label', { className: 'large' }, 'Description', champs.description),
@@ -259,7 +296,7 @@ async function ouvrirFiche(f) {
     coord && el('div', { className: 'bloc' }, el('h3', {}, 'Coordonnées · visibles par toi seule'),
       el('label', {}, 'E-mail', coord.email), el('label', {}, 'Téléphone', coord.telephone), el('label', {}, 'Adresse', coord.adresse)),
     err,
-    el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'submit', style: 'background:' + E.couleur }, 'Enregistrer'),
+    el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit', style: 'background:' + E.couleur }, 'Enregistrer'),
       !nouveau && proprio() && el('button', { type: 'button', className: 'btn btn-danger', onclick: supprimer }, 'Supprimer')),
     blocNotes);
   const voile = el('div', { className: 'voile', onclick: (e) => { if (e.target === voile) fermer(); } }, form);
@@ -281,6 +318,8 @@ sb.auth.onAuthStateChange((evt, session) => {
   if (evt === 'SIGNED_IN' && session && !etat.session) entrer(session);
   if (evt === 'SIGNED_OUT') etat.session = null;
 });
+let dernierMobile = estMobile();
+window.addEventListener('resize', () => { if (etat.session && estMobile() !== dernierMobile) { dernierMobile = estMobile(); rendu(); } });
 window.addEventListener('focus', async () => { if (etat.session && !document.querySelector('.voile')) { await chargerFiches(); rendu(); } });
 
 if (URL_SUPABASE.includes('A-REMPLACER') || CLE_PUBLIQUE.includes('A-REMPLACER')) {
