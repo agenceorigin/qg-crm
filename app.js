@@ -429,6 +429,34 @@ async function pageAnnuaire() {
     el('main', {}, el('div', { className: 'tableau' }, groupes.length ? groupes.map((g) => bloc(g, String(vis.filter((p) => p.groupe === g).length), el('div', { className: 'grille-cartes' }, vis.filter((p) => p.groupe === g).map(carteP)))) : el('p', { className: 'vide' }, 'Personne ne correspond.')))];
 }
 
+/* ---------- visuels des posts (stockage privé « visuels », un dossier par post) ---------- */
+const estVideo = (n) => /\.(mp4|mov)$/i.test(n);
+async function listerVisuels(p) {
+  const { data } = await sb.storage.from('visuels').list(p.id, { limit: 20, sortBy: { column: 'name', order: 'asc' } });
+  const f = (data || []).filter((x) => x.name && x.id);
+  if (!f.length) return [];
+  const { data: u } = await sb.storage.from('visuels').createSignedUrls(f.map((x) => p.id + '/' + x.name), 3600);
+  return f.map((x, i) => ({ nom: x.name, chemin: p.id + '/' + x.name, url: u && u[i] && u[i].signedUrl }));
+}
+function miniatures(p, opts = {}) {
+  const boite = el('div', { className: 'miniatures' }, el('span', { className: 'info' }, 'Chargement des visuels…'));
+  listerVisuels(p).then((l) => {
+    if (!l.length) { boite.replaceChildren(el('span', { className: 'info' }, opts.vide || '')); return; }
+    boite.replaceChildren(...l.map((v) => el('div', { className: 'miniature' },
+      v.url && !estVideo(v.nom) ? el('a', { href: v.url, target: '_blank', rel: 'noopener' }, el('img', { src: v.url, alt: 'Visuel', loading: 'lazy' })) : el('a', { href: v.url || '#', target: '_blank', rel: 'noopener', className: 'miniature-video' }, '🎬'),
+      opts.supprimer ? el('button', { type: 'button', className: 'miniature-x', 'aria-label': 'Retirer ce visuel', onclick: async () => { if (!confirm('Retirer ce visuel ?')) return; await sb.storage.from('visuels').remove([v.chemin]); await sb.from('posts').update({ nb_visuels: Math.max(0, l.length - 1) }).eq('id', p.id); opts.supprimer(); } }, '×') : null)));
+  });
+  return boite;
+}
+async function telechargerVisuels(p) {
+  const l = await listerVisuels(p);
+  for (const v of l) {
+    const { data } = await sb.storage.from('visuels').createSignedUrl(v.chemin, 600, { download: v.nom.replace(/^\d+-/, '') });
+    if (data && data.signedUrl) { const a = el('a', { href: data.signedUrl, download: v.nom.replace(/^\d+-/, '') }); document.body.append(a); a.click(); a.remove(); await new Promise((r) => setTimeout(r, 400)); }
+  }
+  return l.length;
+}
+
 async function pagePosts() {
   const { data } = await sb.from('posts').select('*').order('jour');
   const liste = (data || []).filter((p) => !etat.filtrePosts || etat.filtrePosts === 'tout' || p.espace === etat.filtrePosts);
@@ -442,12 +470,14 @@ async function pagePosts() {
     return el('article', { className: 'carte post', style: p.publie ? 'opacity:.55' : '' },
       el('div', { className: 'ligne' }, el('b', {}, dateFr(p.jour)), chip(p.espace, p.client || null), el('span', { className: 'pastille froid' }, p.reseau + (p.format ? ' · ' + p.format : ''))),
       el('b', {}, p.sujet),
+      p.nb_visuels ? miniatures(p) : el('p', { className: 'info sans-visuel' }, '🖼 Pas encore de visuel'),
+      p.canva && el('a', { href: p.canva, target: '_blank', rel: 'noopener noreferrer', className: 'info' }, 'Ouvrir le visuel dans Canva ↗'),
       p.texte && el('p', { className: 'brouillon' }, p.texte),
       p.note && el('p', { className: 'note-post' }, '⚠ ' + p.note),
       el('div', { className: 'ligne' }, copie,
         el('button', { type: 'button', className: 'btn', style: p.publie ? 'background:#E5E7EB;color:#374151' : '', onclick: async () => { await sb.from('posts').update({ publie: !p.publie }).eq('id', p.id); rendu(); } }, p.publie ? '✓ Publié' : 'Marquer publié'),
         el('button', { type: 'button', className: 'btn btn-l', onclick: () => modifierPost(p) }, 'Modifier'),
-        !p.publie && ['Instagram', 'Facebook', 'LinkedIn'].includes(p.reseau) && el('button', { type: 'button', className: 'btn btn-l', title: 'Copie le texte et ouvre l’outil de programmation gratuit du réseau', onclick: async () => { try { await navigator.clipboard.writeText(p.texte || ''); } catch (e) { /* copie impossible */ } window.open(p.reseau === 'LinkedIn' ? 'https://www.linkedin.com/feed/?shareActive=true' : 'https://business.facebook.com/latest/composer', '_blank', 'noopener'); } }, 'Programmer ↗'),
+        !p.publie && ['Instagram', 'Facebook', 'LinkedIn'].includes(p.reseau) && el('button', { type: 'button', className: 'btn btn-l', title: 'Copie le texte et ouvre l’outil de programmation gratuit du réseau', onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(p.texte || ''); } catch (er) { /* copie impossible */ } const fenetre = window.open(p.reseau === 'LinkedIn' ? 'https://www.linkedin.com/feed/?shareActive=true' : 'https://business.facebook.com/latest/composer', '_blank', 'noopener'); const n = p.nb_visuels ? await telechargerVisuels(p) : 0; b.textContent = 'Texte copié' + (n ? ' · ' + n + ' visuel' + (n > 1 ? 's' : '') + ' téléchargé' + (n > 1 ? 's' : '') : '') + ' ✓'; if (!fenetre) alert('Ouvre Meta Business Suite ou LinkedIn : le texte est copié.'); } }, 'Programmer ↗'),
         proprio() && el('button', { type: 'button', className: 'btn btn-l', onclick: async () => { const a = window.prompt('Ton avis sur ce post (les agents s’en souviendront) :', ''); if (a && a.trim()) { await noterRetour(p.espace, 'Post « ' + p.sujet + ' » (' + p.reseau + (p.format ? ', ' + p.format : '') + (p.client ? ', ' + p.client : '') + ') : ' + a.trim()); alert('Retenu dans la mémoire des agents.'); } } }, 'Mon avis')));
   };
   const reste = (data || []).filter((p) => !p.publie).length;
@@ -464,9 +494,9 @@ async function pagePosts() {
       const recapP = el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Ce mois-ci'), el('b', {}, String(pubM.length))), el('div', { className: 'tuile' }, el('span', {}, 'Publiés'), el('b', {}, String(pubM.filter((p) => p.publie).length))),
         el('div', { className: 'tuile' + (prog.some((p) => !p.publie && p.jour < aujourdhui()) ? ' retard' : '') }, el('span', {}, 'En retard'), el('b', {}, String(prog.filter((p) => !p.publie && p.jour < aujourdhui()).length))), el('div', { className: 'tuile' }, el('span', {}, 'En réserve'), el('b', {}, String(reserve.length))));
       let corps;
-      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, ok: p.publie, clic: () => modifierPost(p) }))));
-      else if (vue === 'tableau') corps = bloc('Tous les posts', String(prog.length), tableauNotion([['Date', '80px'], ['Sujet'], ['Entité', '120px'], ['Réseau', '130px'], ['Statut', '100px']],
-        prog.map((p) => ({ cellules: [dateCourte(p.jour), el('b', {}, p.sujet), chip(p.espace, p.client || null), el('span', { className: 'info' }, p.reseau + (p.format ? ' · ' + p.format : '')), p.publie ? el('span', { className: 'pastille froid' }, '✓ Publié') : badgePrio(niveauPrio(p.jour)).cloneNode(true)], detail: carteP(p) }))));
+      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.nb_visuels ? '🖼 ' : '') + (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, ok: p.publie, clic: () => modifierPost(p) }))));
+      else if (vue === 'tableau') corps = bloc('Tous les posts', String(prog.length), tableauNotion([['Date', '80px'], ['Sujet'], ['Entité', '120px'], ['Réseau', '130px'], ['Visuel', '70px'], ['Statut', '100px']],
+        prog.map((p) => ({ cellules: [dateCourte(p.jour), el('b', {}, p.sujet), chip(p.espace, p.client || null), el('span', { className: 'info' }, p.reseau + (p.format ? ' · ' + p.format : '')), p.nb_visuels ? '🖼 ' + p.nb_visuels : el('span', { className: 'prio p-semaine' }, 'à faire'), p.publie ? el('span', { className: 'pastille froid' }, '✓ Publié') : badgePrio(niveauPrio(p.jour)).cloneNode(true)], detail: carteP(p) }))));
       else corps = Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP))));
       return el('main', {}, el('div', { className: 'tableau large' }, recapP, nav, corps,
       reserve.length ? bloc('Réserve d’idées', String(reserve.length), el('p', { className: 'info', style: 'margin:0' }, 'Posts gardés de côté pour les jours sans idée. Change la date et retire la note « Réserve d’idées » pour les programmer.'), el('div', { className: 'grille-cartes' }, reserve.map(carteP))) : null,
@@ -482,19 +512,37 @@ function modifierPost(p) {
     format: el('input', { value: v.format || '' }),
     sujet: el('input', { value: v.sujet || '', required: true, maxLength: 300 }),
     texte: el('textarea', { value: v.texte || '', maxLength: 5000, style: 'min-height:180px' }),
-    note: el('input', { value: v.note || '' })
+    note: el('input', { value: v.note || '' }),
+    canva: el('input', { type: 'url', value: v.canva || '', placeholder: 'https://www.canva.com/design/…' })
   };
   const err = el('p', { className: 'erreur' });
   const form = el('form', { className: 'panneau', role: 'dialog', 'aria-label': p ? 'Modifier le post' : 'Nouveau post', onsubmit: async (e) => {
     e.preventDefault();
-    const val = { jour: f.jour.value, espace: f.espace.value, client: f.client.value.trim() || null, reseau: f.reseau.value, format: f.format.value.trim() || null, sujet: f.sujet.value.trim(), texte: f.texte.value, note: f.note.value.trim() || null };
+    const cv = f.canva.value.trim(); if (cv && !/^https:\/\//.test(cv)) { err.textContent = 'Le lien Canva doit commencer par https://'; return; }
+    const val = { jour: f.jour.value, espace: f.espace.value, client: f.client.value.trim() || null, reseau: f.reseau.value, format: f.format.value.trim() || null, sujet: f.sujet.value.trim(), texte: f.texte.value, note: f.note.value.trim() || null, canva: cv || null };
     const { error } = p ? await sb.from('posts').update(val).eq('id', p.id) : await sb.from('posts').insert(val);
     if (error) { err.textContent = 'Enregistrement refusé.'; return; }
     fermer(); rendu();
   } },
     el('div', { className: 'actions entete' }, el('h2', {}, p ? 'Modifier le post' : 'Nouveau post'), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
     el('div', { className: 'grille' }, el('label', {}, 'Date', f.jour), el('label', {}, 'Espace', f.espace), el('label', {}, 'Réseau', f.reseau), el('label', {}, 'Format', f.format),
-      el('label', { className: 'large' }, 'Client', f.client), el('label', { className: 'large' }, 'Sujet', f.sujet), el('label', { className: 'large' }, 'Texte', f.texte), el('label', { className: 'large' }, 'À vérifier', f.note)),
+      el('label', { className: 'large' }, 'Client', f.client), el('label', { className: 'large' }, 'Sujet', f.sujet), el('label', { className: 'large' }, 'Texte', f.texte), el('label', { className: 'large' }, 'À vérifier', f.note), el('label', { className: 'large' }, 'Lien Canva (facultatif)', f.canva)),
+    p && proprio() ? (() => { const zone = el('div', { className: 'pile' }); const etatV = el('span', { className: 'info', role: 'status' });
+      const choix = el('input', { type: 'file', multiple: true, accept: 'image/*,video/mp4,video/quicktime' });
+      const recharger = () => zone.replaceChildren(miniatures(p, { vide: 'Aucun visuel pour l’instant.', supprimer: recharger }));
+      choix.addEventListener('change', async () => {
+        for (const fi of [...choix.files]) {
+          if (fi.size > 52428800) { etatV.textContent = '« ' + fi.name + ' » dépasse 50 Mo.'; continue; }
+          etatV.textContent = 'Envoi de « ' + fi.name + ' »…';
+          const nom = Date.now() + '-' + fi.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-100);
+          const { error } = await sb.storage.from('visuels').upload(p.id + '/' + nom, fi, { contentType: fi.type || 'application/octet-stream', upsert: false });
+          if (error) { etatV.textContent = 'Envoi refusé pour « ' + fi.name + ' ».'; console.error(error); continue; }
+        }
+        const l = await listerVisuels(p); await sb.from('posts').update({ nb_visuels: l.length }).eq('id', p.id); p.nb_visuels = l.length;
+        if (!/refusé|dépasse/.test(etatV.textContent)) etatV.textContent = ''; choix.value = ''; recharger();
+      });
+      recharger();
+      return el('div', { className: 'pile', style: 'margin-top:12px' }, el('b', {}, 'Visuels (images ou vidéos, 50 Mo max.)'), zone, el('div', { className: 'ligne' }, choix, etatV)); })() : el('p', { className: 'info' }, p ? '' : 'Enregistre le post pour ajouter ses visuels.'),
     err,
     el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit' }, 'Enregistrer'),
       p && proprio() && el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => { if (!window.confirm('Supprimer ce post ?')) return; await sb.from('posts').delete().eq('id', p.id); fermer(); rendu(); } }, 'Supprimer')));

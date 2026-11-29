@@ -240,6 +240,10 @@ button.lien-prio:hover{text-decoration:underline}
 .prio{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
 .p-urgent{background:#FCE7E4;color:#9B2C1F}.p-semaine{background:#FBF0D5;color:#7A5A10}.p-tard{background:#F3F4F6;color:#6B7280}
 .filtres{display:flex;gap:6px;flex-wrap:wrap}.filtre{border:1px solid #E5E7EB;background:none;border-radius:99px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer;color:inherit}
+.miniatures{display:flex;gap:6px;flex-wrap:wrap}.miniature{position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;background:#F3F4F6}
+.miniature img{width:100%;height:100%;object-fit:cover;display:block}.miniature-video{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:28px;text-decoration:none}
+.miniature-x{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#FFF;cursor:pointer;line-height:1}
+.sans-visuel{margin:0}
 .btn.mini{padding:5px 10px;font-size:13px;min-height:0}
 .filtre.actif{background:#7A4A2E;border-color:#7A4A2E;color:#FFF}
 .tab-notion-boite{overflow-x:auto;border:1px solid #ECECF1;border-radius:12px}
