@@ -272,6 +272,58 @@ async function chargerReleves() {
 }
 function bloc(titre, info, ...contenu) { return el('section', { className: 'bloc blanc' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, titre), info && el('span', { className: 'info' }, info)), ...contenu); }
 
+/* ---------- mise en page commune : récap, priorités, tableaux façon Notion, calendriers ---------- */
+const dateCourte = (d) => d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+function niveauPrio(date, force) { // urgent : en retard ou sous 2 jours ; semaine : sous 7 jours
+  if (force) return force;
+  if (!date) return 'plus_tard';
+  const auj = aujourdhui();
+  if (date < auj || date <= ajouterJours(2)) return 'urgent';
+  return date <= ajouterJours(7) ? 'semaine' : 'plus_tard';
+}
+const PRIOS = { urgent: ['Urgent', 'p-urgent'], semaine: ['Cette semaine', 'p-semaine'], plus_tard: ['Plus tard', 'p-tard'] };
+const badgePrio = (n) => el('span', { className: 'prio ' + (PRIOS[n] || PRIOS.plus_tard)[1] }, (PRIOS[n] || PRIOS.plus_tard)[0]);
+function encadrePriorites(items) { // items : [{ texte, ent, quand, action }]
+  if (!items.length) return el('div', { className: 'priorites ok' }, el('b', {}, '✓ Rien d’urgent'), el('span', { className: 'info' }, 'Tu peux avancer sur le reste.'));
+  return el('div', { className: 'priorites' }, el('b', {}, '🔥 Priorités'),
+    el('ol', {}, items.slice(0, 3).map((x) => el('li', {}, el('button', { className: 'lien-prio', onclick: x.action || null }, x.texte), x.ent ? chip(x.ent) : null, x.quand ? el('span', { className: 'info' }, x.quand) : null))));
+}
+function tableauNotion(colonnes, lignes, vide) { // colonnes : [titre, largeur?] ; lignes : { cellules: [...], detail?: Node, classe? }
+  if (!lignes.length) return el('p', { className: 'info' }, vide || 'Rien pour l’instant.');
+  const corps = [];
+  lignes.forEach((l) => {
+    const tr = el('tr', { className: (l.classe || '') + (l.detail ? ' a-detail' : '') }, l.cellules.map((c, i) => el('td', { 'data-col': colonnes[i][0] }, c == null ? '' : c)));
+    corps.push(tr);
+    if (l.detail) {
+      const td = el('td', { colSpan: colonnes.length }, l.detail); const det = el('tr', { className: 'detail', hidden: true }, td);
+      tr.addEventListener('click', (e) => { if (e.target.closest('button, input, a, select')) return; det.hidden = !det.hidden; tr.classList.toggle('ouvert', !det.hidden); });
+      corps.push(det);
+    }
+  });
+  return el('div', { className: 'tab-notion-boite' }, el('table', { className: 'tab-notion' },
+    el('thead', {}, el('tr', {}, colonnes.map(([t, w]) => el('th', { style: w ? 'width:' + w : '' }, t)))), el('tbody', {}, corps)));
+}
+function semaineCalendrier(items, debut) { // items : [{ d, h?, t, ent, type }]
+  const jours = [...Array(7)].map((_, i) => { const x = new Date((debut || aujourdhui()) + 'T12:00:00'); x.setDate(x.getDate() + i); return x.toISOString().slice(0, 10); });
+  const auj = aujourdhui();
+  return el('div', { className: 'semaine' }, jours.map((d) => { const l = items.filter((x) => x.d === d).sort((a, b) => (a.h || '00') < (b.h || '00') ? -1 : 1);
+    const dt = new Date(d + 'T12:00:00');
+    return el('div', { className: 'sem-jour' + (d === auj ? ' auj' : '') + (dt.getDay() % 6 === 0 ? ' we' : '') },
+      el('div', { className: 'sem-tete' }, el('span', {}, dt.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')), el('b', {}, String(dt.getDate()))),
+      ...l.slice(0, 5).map((x) => el('div', { className: 'sem-evt', title: (x.h ? x.h + ' · ' : '') + x.t, style: 'border-left-color:' + (ENT[x.ent] || ENT.perso)[2] }, x.h ? el('i', {}, x.h) : null, x.type ? x.type + ' ' : '', x.t)),
+      l.length > 5 ? el('span', { className: 'info' }, '+' + (l.length - 5)) : null); }));
+}
+function calendrierMois(mois, items, onJour) { // mois : 'AAAA-MM' ; items : [{ d, t, ent, ok?, clic? }]
+  const [a, m] = mois.split('-').map(Number), prem = new Date(a, m - 1, 1, 12), nbJ = new Date(a, m, 0).getDate(), dec = (prem.getDay() + 6) % 7, auj = aujourdhui();
+  const cases = [...Array(dec)].map(() => el('div', { className: 'mois-case vide' }));
+  for (let j = 1; j <= nbJ; j++) { const d = mois + '-' + String(j).padStart(2, '0'); const l = items.filter((x) => x.d === d);
+    cases.push(el('div', { className: 'mois-case' + (d === auj ? ' auj' : ''), onclick: onJour ? (e) => { if (e.target === e.currentTarget || e.target.classList.contains('mois-num')) onJour(d); } : null },
+      el('span', { className: 'mois-num' }, String(j)),
+      ...l.slice(0, 3).map((x) => el('button', { className: 'mois-evt' + (x.ok ? ' ok' : ''), title: x.t, style: 'background:' + (ENT[x.ent] || ENT.perso)[1] + ';color:' + (ENT[x.ent] || ENT.perso)[2], onclick: x.clic || null }, (x.ok ? '✓ ' : '') + x.t)),
+      l.length > 3 ? el('span', { className: 'info', style: 'font-size:11px' }, '+' + (l.length - 3)) : null)); }
+  return el('div', { className: 'mois' }, ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((x) => el('div', { className: 'mois-tete' }, x)), cases);
+}
+
 async function pageAccueil() {
   await chargerReleves();
   const R = etat.releves, auj = aujourdhui(), fin = ajouterJours(14);
@@ -318,38 +370,42 @@ async function pageAccueil() {
     svgEl('text', { x: 60, y: 60, 'text-anchor': 'middle', class: 'anneau-chiffre' }, pub + '/' + tot),
     svgEl('text', { x: 60, y: 78, 'text-anchor': 'middle', class: 'graphe-texte' }, 'publiés'));
   const graphes = el('div', { className: 'graphes' },
-    bloc('Ma semaine', null, grapheSemaine, legende([['Rendez-vous', COUL.rdv], ['Tâches', COUL.tache], ['Posts', COUL.post]])),
+    bloc('Charge des 7 jours', null, grapheSemaine, legende([['Rendez-vous', COUL.rdv], ['Tâches', COUL.tache], ['Posts', COUL.post]])),
     bloc('Tâches par entité', String(aFaire.length + auto.length), grapheEntites),
     el('button', { className: 'bloc blanc carte-clic', onclick: () => { etat.page = 'posts'; rendu(); } }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Posts du mois'), el('span', { className: 'info' }, 'voir →')), anneau));
-  // --- listes courtes ---
-  const plus = (cle, n, total) => total > n ? el('button', { className: 'lien-plus', onclick: () => { etat[cle] = !etat[cle]; rendu(); } }, etat[cle] ? 'Réduire' : 'Voir tout (' + total + ')') : null;
-  const blocDevis = devis.length ? bloc('Devis à relancer', String(devis.length), el('div', { className: 'pile', style: 'gap:6px' }, devis.map((d) => el('div', { className: 'ligne' }, el('b', { style: 'flex:1' }, d.client), el('span', { className: 'pastille retard' }, d.num + ' · ' + dateFr(d.fin)))))) : null;
-  const listeT = aFaire.slice().sort((a, b) => (a.echeance || '9') < (b.echeance || '9') ? -1 : 1);
-  const blocTaches = bloc('Mes tâches', aFaire.length + ' à faire',
-    el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
-    el('div', { className: 'pile' }, (etat.toutesTaches ? listeT : listeT.slice(0, 5)).map(ligneTache)), plus('toutesTaches', 5, listeT.length),
-    auto.length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, auto.length + ' tâches repérées automatiquement (site, Notion, Abby)'),
-      el('div', { className: 'pile' }, auto.map((t) => el('div', { className: 'tache auto' }, el('span', { style: 'flex:1' }, t.t), chip(t.e), t.d && el('span', { className: 'pastille ' + (t.d < auj ? 'retard' : 'froid') }, dateFr(t.d)))))) : null);
-  const joursAgenda = Object.keys(parJour).sort();
-  const blocAgenda = bloc('Agenda', '14 jours',
-    joursAgenda.length ? [...(etat.toutAgenda ? joursAgenda : joursAgenda.slice(0, 4)).map((d) => el('div', { className: 'jour' }, el('b', {}, d === auj ? 'Aujourd’hui' : jourFr(d)),
-      parJour[d].map((x) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, x.h || '·'), el('span', { style: 'flex:1' }, x.t), el('i', { className: 'point', title: (ENT[x.e] || ENT.perso)[0], style: 'background:' + (ENT[x.e] || ENT.perso)[2] }))))), plus('toutAgenda', 4, joursAgenda.length)] : el('p', { className: 'info' }, 'Rien dans les 14 prochains jours.'));
+  // --- une seule liste « À faire », triée par priorité ---
   const ouvrirDepuis = async (id) => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } };
-  const blocRappels = (rappels || []).length ? bloc('Rappels clients', String(rappels.length), el('div', { className: 'pile', style: 'gap:0' }, rappels.map((r) => el('div', { className: 'tache' },
-    el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); } }),
-    el('button', { className: 'lien', style: 'flex:1;text-align:left;background:none;border:0;padding:0;font-size:14.5px;color:inherit;text-decoration:none', onclick: () => ouvrirDepuis(r.fiche_id) }, el('b', {}, (r.fiches && r.fiches.nom) || 'Fiche'), ' · ' + r.texte),
-    el('span', { className: 'pastille ' + (r.echeance < auj ? 'retard' : 'froid') }, r.echeance === auj ? 'Aujourd’hui' : dateFr(r.echeance)))))) : null;
+  const cocher = (fn) => el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: fn });
+  const elems = [
+    ...aFaire.map((t) => ({ type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher(async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); }) })),
+    ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
+    ...devis.map((d) => ({ type: 'Devis', texte: 'Relancer ' + d.num + ' · ' + d.client, ent: 'ao', d: d.fin })),
+    ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d }))];
+  const ordreP = { urgent: 0, semaine: 1, plus_tard: 2 };
+  elems.forEach((x) => { x.p = niveauPrio(x.d); });
+  elems.sort((x, y) => ordreP[x.p] - ordreP[y.p] || (x.d || '9') .localeCompare(y.d || '9'));
+  const filtreP = etat.filtrePrio || 'tout';
+  const visibles = elems.filter((x) => filtreP === 'tout' || x.p === filtreP);
+  const blocAFaire = bloc('À faire', elems.length + ' au total',
+    el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
+    el('div', { className: 'filtres' }, [['tout', 'Tout'], ['urgent', 'Urgent'], ['semaine', 'Cette semaine'], ['plus_tard', 'Plus tard']].map(([k, t]) => el('button', { className: 'filtre' + (filtreP === k ? ' actif' : ''), onclick: () => { etat.filtrePrio = k; rendu(); } }, t + ' · ' + (k === 'tout' ? elems.length : elems.filter((x) => x.p === k).length)))),
+    tableauNotion([['', '34px'], ['Quoi'], ['Type', '90px'], ['Entité', '110px'], ['Échéance', '100px'], ['Priorité', '120px']],
+      (etat.toutAFaire ? visibles : visibles.slice(0, 8)).map((x) => ({ cellules: [x.case || '', x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : x.texte, el('span', { className: 'info' }, x.type), x.ent ? chip(x.ent) : '', dateCourte(x.d), badgePrio(x.p)] })), 'Rien à faire ici 🎉'),
+    visibles.length > 8 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + visibles.length + ')') : null);
+  const calItems = [...agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e })), ...(posts || []).map((p) => ({ d: p.jour, t: p.sujet, ent: p.espace, type: '📣' })), ...aFaire.filter((t) => t.echeance).map((t) => ({ d: t.echeance, t: t.texte, ent: t.espace, type: '☐' }))];
+  const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
+  (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
-    el('div', { className: 'tuiles' },
-      tuile('Tâches', aFaire.length, enRetard ? 'retard' : ''),
-      tuile('RDV aujourd’hui', evtAuj),
-      tuile('Posts 7 jours', (posts || []).length, '', 'posts'),
-      tuile('Devis à relancer', devis.length, devis.length ? 'retard' : '')),
-    graphes,
-    el('div', { className: 'deux-col' },
-      el('div', { className: 'col' }, blocRappels, blocDevis, blocTaches),
-      el('div', { className: 'col' }, blocAgenda))))];
+    el('div', { className: 'recap' }, encadrePriorites(prios),
+      el('div', { className: 'tuiles' },
+        tuile('Urgent', elems.filter((x) => x.p === 'urgent').length, elems.some((x) => x.p === 'urgent') ? 'retard' : ''),
+        tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length),
+        tuile('RDV aujourd’hui', evtAuj),
+        tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
+    bloc('Ma semaine', null, semaineCalendrier(calItems)),
+    blocAFaire,
+    graphes))];
 }
 
 async function pageAnnuaire() {
@@ -398,10 +454,22 @@ async function pagePosts() {
       el('button', { className: 'btn ajout', onclick: () => modifierPost(null) }, '+ Nouveau post'),
       el('span', { className: 'info' }, reste + ' post' + (reste > 1 ? 's' : '') + ' à publier · rien n’est publié automatiquement')),
     el('nav', { className: 'onglets sous' }, espacesPosts.map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String((etat.filtrePosts || 'tout') === k), style: (etat.filtrePosts || 'tout') === k ? 'background:#374151' : '', onclick: () => { etat.filtrePosts = k; rendu(); } }, t))),
-    el('main', {}, el('div', { className: 'tableau' },
-      Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP)))),
+    (() => { const vue = etat.vuePosts || 'calendrier', mois = etat.moisPosts || aujourdhui().slice(0, 7);
+      const decaler = (n) => { const [y, m] = mois.split('-').map(Number); const d = new Date(y, m - 1 + n, 15); etat.moisPosts = d.toISOString().slice(0, 7); rendu(); };
+      const nav = el('div', { className: 'ligne', style: 'justify-content:space-between' },
+        el('div', { className: 'filtres' }, [['calendrier', '📅 Calendrier'], ['tableau', '☰ Tableau'], ['cartes', '▦ Cartes']].map(([k, t]) => el('button', { className: 'filtre' + (vue === k ? ' actif' : ''), onclick: () => { etat.vuePosts = k; rendu(); } }, t))),
+        vue === 'calendrier' ? el('div', { className: 'ligne', style: 'gap:6px' }, el('button', { className: 'btn btn-l mini', onclick: () => decaler(-1) }, '‹'), el('b', {}, new Date(mois + '-15').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })), el('button', { className: 'btn btn-l mini', onclick: () => decaler(1) }, '›')) : null);
+      const prog = liste.filter((p) => !enReserve(p)), pubM = prog.filter((p) => p.jour.startsWith(mois));
+      const recapP = el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Ce mois-ci'), el('b', {}, String(pubM.length))), el('div', { className: 'tuile' }, el('span', {}, 'Publiés'), el('b', {}, String(pubM.filter((p) => p.publie).length))),
+        el('div', { className: 'tuile' + (prog.some((p) => !p.publie && p.jour < aujourdhui()) ? ' retard' : '') }, el('span', {}, 'En retard'), el('b', {}, String(prog.filter((p) => !p.publie && p.jour < aujourdhui()).length))), el('div', { className: 'tuile' }, el('span', {}, 'En réserve'), el('b', {}, String(reserve.length))));
+      let corps;
+      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, ok: p.publie, clic: () => modifierPost(p) }))));
+      else if (vue === 'tableau') corps = bloc('Tous les posts', String(prog.length), tableauNotion([['Date', '80px'], ['Sujet'], ['Entité', '120px'], ['Réseau', '130px'], ['Statut', '100px']],
+        prog.map((p) => ({ cellules: [dateCourte(p.jour), el('b', {}, p.sujet), chip(p.espace, p.client || null), el('span', { className: 'info' }, p.reseau + (p.format ? ' · ' + p.format : '')), p.publie ? el('span', { className: 'pastille froid' }, '✓ Publié') : badgePrio(niveauPrio(p.jour)).cloneNode(true)], detail: carteP(p) }))));
+      else corps = Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP))));
+      return el('main', {}, el('div', { className: 'tableau large' }, recapP, nav, corps,
       reserve.length ? bloc('Réserve d’idées', String(reserve.length), el('p', { className: 'info', style: 'margin:0' }, 'Posts gardés de côté pour les jours sans idée. Change la date et retire la note « Réserve d’idées » pour les programmer.'), el('div', { className: 'grille-cartes' }, reserve.map(carteP))) : null,
-      el('p', { className: 'info' }, 'Brasserie : mention « L’abus d’alcool est dangereux pour la santé, à consommer avec modération », pas de bière associée au sport ni aux riders, musiques de la Meta Sound Collection uniquement.')))];
+      el('details', { className: 'info' }, el('summary', { style: 'cursor:pointer' }, 'Règles brasserie'), 'Mention « L’abus d’alcool est dangereux pour la santé, à consommer avec modération », pas de bière associée au sport ni aux riders, musiques de la Meta Sound Collection uniquement.'))); })()];
 }
 function modifierPost(p) {
   const v = p || { jour: aujourdhui(), espace: proprio() ? 'agence' : 'agence', client: '', reseau: 'Instagram', format: 'Post', sujet: '', texte: '', note: '' };
@@ -640,19 +708,19 @@ async function pageClaude() {
   const envoyer = async () => { const t = champ.value.trim(); if (!t) return; const { error } = await sb.from('demandes').insert({ texte: t, espace: espace.value || null }); if (error) return alerteErreur(error); rendu(); };
   const changer = async (d, statut) => { const { error } = await sb.from('demandes').update({ statut }).eq('id', d.id); if (error) return alerteErreur(error); rendu(); };
   const supprimer = async (d) => { if (!confirm('Supprimer cette demande ?')) return; await sb.from('demandes').delete().eq('id', d.id); rendu(); };
-  const carte = (d) => { const s = STATUTS[d.statut] || STATUTS.envoyee;
-    return el('div', { className: 'carte' },
-      el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', { className: 'pastille ' + s[1] }, s[0]), el('span', { className: 'info' }, dateFr(d.cree_le))),
-      el('p', { style: 'margin:0;white-space:pre-wrap;font-size:14.5px' }, d.texte), d.espace && el('div', {}, chip(d.espace === 'veilleuse' ? 've' : d.espace)),
-      d.reponse && el('div', { className: 'brouillon' }, d.reponse),
-      el('div', { className: 'ligne' },
-        d.statut === 'a_valider' && el('button', { className: 'btn', onclick: () => changer(d, 'validee') }, 'Valider'),
-        d.statut === 'a_valider' && el('button', { className: 'btn btn-l', onclick: async () => { if (await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »')) changer(d, 'refusee'); } }, 'Refuser'),
-        el('button', { className: 'btn btn-l', style: 'margin-left:auto', onclick: () => supprimer(d) }, 'Supprimer'))); };
+  const ligneD = (d) => { const st = STATUTS[d.statut] || STATUTS.envoyee;
+    return { cellules: [dateCourte(d.cree_le), d.texte.length > 80 ? d.texte.slice(0, 80) + '…' : d.texte, d.espace ? chip(d.espace === 'veilleuse' ? 've' : d.espace) : '', el('span', { className: 'pastille ' + st[1] }, st[0]),
+      el('div', { className: 'ligne', style: 'gap:4px;flex-wrap:nowrap' },
+        d.statut === 'a_valider' && el('button', { className: 'btn mini', title: 'Valider', onclick: () => changer(d, 'validee') }, '✓'),
+        d.statut === 'a_valider' && el('button', { className: 'btn btn-l mini', title: 'Refuser', onclick: async () => { if (await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »')) changer(d, 'refusee'); } }, '✕'),
+        el('button', { className: 'btn btn-l mini', title: 'Supprimer', onclick: () => supprimer(d) }, '🗑'))],
+      detail: el('div', { className: 'pile', style: 'gap:6px' }, el('p', { style: 'margin:0;white-space:pre-wrap' }, d.texte), d.reponse ? el('div', { className: 'brouillon' }, d.reponse) : el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de réponse.')) }; };
+  const L = data || [], nb = (st) => L.filter((d) => d.statut === st).length;
   return [el('main', {}, el('div', { className: 'tableau large' },
-    enTete('Demander à Claude', 'Tes demandes sont lues chaque heure de 8 h à 20 h. Claude prépare tout en brouillon : rien n’est envoyé ni publié sans ton accord.'),
+    enTete('Demander à Claude', 'Lu chaque heure de 8 h à 20 h · tout reste en brouillon'),
+    el('div', { className: 'tuiles' }, [['envoyee', 'En attente'], ['en_cours', 'En cours'], ['a_valider', 'À valider'], ['repondue', 'Répondues']].map(([k, t]) => el('div', { className: 'tuile' + (k === 'a_valider' && nb(k) ? ' retard' : '') }, el('span', {}, t), el('b', {}, String(nb(k)))))),
     bloc('Nouvelle demande', null, champ, el('div', { className: 'ligne' }, espace, el('button', { className: 'btn', onclick: envoyer }, 'Envoyer à Claude'))),
-    bloc('Mes demandes', String((data || []).length), (data || []).length ? el('div', { className: 'pile' }, data.map(carte)) : el('p', { className: 'info' }, 'Aucune demande pour l’instant.'))))];
+    bloc('Mes demandes', 'clique une ligne pour lire la réponse', tableauNotion([['Date', '80px'], ['Demande'], ['Entité', '110px'], ['Statut', '110px'], ['', '120px']], L.map(ligneD), 'Aucune demande pour l’instant.'))))];
 }
 
 async function pageValider() {
@@ -675,13 +743,31 @@ async function pageValider() {
         el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, 'plus_tard') }, 'Plus tard'),
         el('button', { className: 'btn btn-l', onclick: async () => { if (E[r.id] !== 'refusee' && !(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, 'Refuser'))); };
   const ordre = ['urgent', 'important', 'utile'];
+  const triees = ouvertes.slice().sort((x, y) => ordre.indexOf(x.prio) - ordre.indexOf(y.prio));
+  const pill = (map, k) => { const v = map[k] || [k, '#F3F4F6', '#374151']; return el('span', { className: 'pastille', style: 'background:' + v[1] + ';color:' + v[2] }, v[0]); };
+  const actions = (r) => el('div', { className: 'ligne', style: 'gap:4px;flex-wrap:nowrap' },
+    el('button', { className: 'btn mini', title: 'Valider', onclick: () => choisir(r.id, 'validee') }, '✓'),
+    el('button', { className: 'btn btn-l mini', title: 'Plus tard', onclick: () => choisir(r.id, 'plus_tard') }, '⏸'),
+    el('button', { className: 'btn btn-l mini', title: 'Refuser', onclick: async () => { if (E[r.id] !== 'refusee' && !(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, '✕'));
+  const detail = (r) => el('div', { className: 'pile', style: 'gap:6px' },
+    el('p', { style: 'margin:0' }, el('b', {}, r.chiffre + ' '), r.constat),
+    el('p', { className: 'action', style: 'margin:0' }, '→ Pour ' + r.impact),
+    el('ol', { style: 'margin:0;padding-left:18px' }, (r.etapes || []).map((e) => el('li', {}, e))),
+    el('p', { className: 'info', style: 'margin:0' }, 'Proposé par ' + r.agent + ' · sources : ' + r.sources));
+  const prem = triees.filter((r) => r.prio === 'urgent').map((r) => ({ texte: r.titre, ent: { festival: 'oes', brasserie: 'bc', agence: 'ao' }[r.esp] || 'perso' }));
   return [el('main', {}, el('div', { className: 'tableau large' },
-    enTete('À valider', ouvertes.length + ' proposition' + (ouvertes.length > 1 ? 's' : '') + ' des agents attendent ta décision.'),
-    (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), el('div', { className: 'pile' }, dem.map((d) => el('div', { className: 'carte' }, el('p', { style: 'margin:0;font-size:14.5px' }, d.texte), d.reponse && el('div', { className: 'brouillon' }, d.reponse),
-      el('div', { className: 'ligne' }, el('button', { className: 'btn', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, 'Valider'), el('button', { className: 'btn btn-l', onclick: async () => { if (!(await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »'))) return; await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, 'Refuser')))))) : null,
-    ...ordre.map((p) => { const l = ouvertes.filter((r) => r.prio === p); return l.length ? bloc((PRIO[p] || [p])[0], String(l.length), el('div', { className: 'grille-cartes' }, l.map(carte))) : null; }),
-    traitees.length ? bloc('Déjà traitées', String(traitees.length), el('div', { className: 'pile' }, traitees.map((r) => el('div', { className: 'ligne', style: 'border-top:1px solid #F0F0F3;padding-top:8px' },
-      el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), el('span', { style: 'flex:1' }, r.titre), el('button', { className: 'btn btn-l', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler'))))) : null))];
+    enTete('À valider', null),
+    el('div', { className: 'recap' }, encadrePriorites(prem),
+      el('div', { className: 'tuiles' }, ordre.map((p) => el('div', { className: 'tuile' + (p === 'urgent' && ouvertes.some((r) => r.prio === p) ? ' retard' : '') }, el('span', {}, (PRIO[p] || [p])[0]), el('b', {}, String(ouvertes.filter((r) => r.prio === p).length)))),
+        el('div', { className: 'tuile' }, el('span', {}, 'Demandes prêtes'), el('b', {}, String((dem || []).length))))),
+    (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), tableauNotion([['Demande'], ['Entité', '120px'], ['Décision', '170px']], dem.map((d) => ({
+      cellules: [d.texte.length > 90 ? d.texte.slice(0, 90) + '…' : d.texte, d.espace ? chip(d.espace === 'veilleuse' ? 've' : d.espace) : '',
+        el('div', { className: 'ligne', style: 'gap:4px' }, el('button', { className: 'btn mini', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, '✓ Valider'), el('button', { className: 'btn btn-l mini', onclick: async () => { if (!(await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »'))) return; await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, '✕'))],
+      detail: el('div', { className: 'brouillon' }, d.reponse || '') })))) : null,
+    bloc('Propositions des agents', ouvertes.length + ' à décider · clique une ligne pour le détail', tableauNotion([['Priorité', '110px'], ['Proposition'], ['Entité', '130px'], ['Gain', '120px'], ['', '130px']],
+      triees.map((r) => ({ cellules: [pill(PRIO, r.prio), el('span', {}, el('b', {}, r.titre), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid', style: 'margin-left:6px' }, 'plus tard') : null), pill(ESP, r.esp), el('span', { className: 'info' }, r.temps || ''), actions(r)], detail: detail(r) })), 'Tout est décidé 🎉')),
+    traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),
+      tableauNotion([['Décision', '110px'], ['Proposition'], ['', '90px']], traitees.map((r) => ({ cellules: [el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), r.titre, el('button', { className: 'btn btn-l mini', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler')] })))) : null))];
 }
 
 async function pageCR() {

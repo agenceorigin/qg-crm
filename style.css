@@ -229,6 +229,48 @@ button.tuile{cursor:pointer}
 .point{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .lien-plus{background:none;border:0;color:#7A4A2E;font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:4px 0;text-align:left}
 @media (max-width:900px){.graphes{grid-template-columns:1fr}}
+.recap{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:12px;align-items:stretch}
+.recap .tuiles{grid-template-columns:repeat(2,1fr)}
+.priorites{background:#FFF4EF;border:1px solid #F3C9B6;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.priorites.ok{background:#F6F3EF;border-color:#E7DED4}
+.priorites ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:14.5px}
+.priorites li{line-height:1.35}.priorites li .pastille{margin-left:6px}.priorites li .info{margin-left:6px}
+.lien-prio{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+button.lien-prio:hover{text-decoration:underline}
+.prio{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.p-urgent{background:#FCE7E4;color:#9B2C1F}.p-semaine{background:#FBF0D5;color:#7A5A10}.p-tard{background:#F3F4F6;color:#6B7280}
+.filtres{display:flex;gap:6px;flex-wrap:wrap}.filtre{border:1px solid #E5E7EB;background:none;border-radius:99px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer;color:inherit}
+.btn.mini{padding:5px 10px;font-size:13px;min-height:0}
+.filtre.actif{background:#7A4A2E;border-color:#7A4A2E;color:#FFF}
+.tab-notion-boite{overflow-x:auto;border:1px solid #ECECF1;border-radius:12px}
+.tab-notion{width:100%;border-collapse:collapse;font-size:14px}
+.tab-notion th{text-align:left;font-weight:600;font-size:12px;color:#6B7280;padding:9px 10px;border-bottom:1px solid #ECECF1;background:#FAFAFB;white-space:nowrap}
+.tab-notion td{padding:9px 10px;border-bottom:1px solid #F0F0F3;vertical-align:middle}
+.tab-notion tr:last-child td{border-bottom:0}
+.tab-notion tr.a-detail{cursor:pointer}.tab-notion tr.a-detail td:nth-child(2)::before{content:'▸ ';color:#9CA3AF}.tab-notion tr.a-detail.ouvert td:nth-child(2)::before{content:'▾ '}
+.tab-notion tr:hover td{background:#FAFAFB}.tab-notion tr.detail td{background:#FBF9F7;font-size:13.5px}
+.semaine{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.sem-jour{border:1px solid #ECECF1;border-radius:10px;padding:6px;min-height:110px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.sem-jour.auj{border-color:#7A4A2E;box-shadow:0 0 0 1px #7A4A2E}.sem-jour.we{background:#FAFAFB}
+.sem-tete{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:#6B7280}.sem-tete b{font-size:16px;color:#1F2937}
+.sem-evt{font-size:12px;line-height:1.3;border-left:3px solid #999;padding:2px 5px;background:#F7F7F9;border-radius:4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sem-evt i{font-style:normal;font-weight:600;margin-right:3px}
+.mois{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.mois-tete{font-size:12px;color:#6B7280;text-align:center;padding:4px 0}
+.mois-case{border:1px solid #ECECF1;border-radius:8px;min-height:92px;padding:4px;display:flex;flex-direction:column;gap:3px;min-width:0;cursor:default}
+.mois-case.vide{border:0}.mois-case.auj{border-color:#7A4A2E;box-shadow:0 0 0 1px #7A4A2E}
+.mois-num{font-size:12px;color:#6B7280}
+.mois-evt{border:0;border-radius:5px;padding:2px 5px;font:inherit;font-size:11.5px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mois-evt.ok{opacity:.5;text-decoration:line-through}
+@media (max-width:900px){
+  .recap{grid-template-columns:1fr}
+  .semaine{grid-template-columns:1fr}.sem-jour{min-height:0}.sem-jour:not(.auj):has(> .sem-tete:only-child){display:none}
+  .tab-notion thead{display:none}.tab-notion,.tab-notion tbody,.tab-notion tr,.tab-notion td{display:block;width:100%}
+  .tab-notion tr{border-bottom:1px solid #ECECF1;padding:8px 4px}.tab-notion td{border:0;padding:2px 6px}
+  .tab-notion td:empty{display:none}
+  .mois{gap:2px}.mois-case{min-height:56px;padding:2px}.mois-evt{font-size:0;height:6px;padding:0}
+}
+
 .progres{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}.jauge-fond{background:#F3F4F6;border-radius:8px;height:10px;overflow:hidden}.jauge-fond i{display:block;height:100%;border-radius:8px}
 .histo{display:flex;gap:6px;align-items:flex-end;height:110px;padding:6px 0 0;margin-bottom:4px}
 .histo-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;min-width:0}
@@ -276,7 +318,7 @@ button.tuile{cursor:pointer}
   .echange-ic{background:#2A2A30}
   .interrupteur{background:#3F3F46}
   .graphe-grille{stroke:#2F2F35}
-  .barre-h div,.anneau-fond{background:#2A2A30;stroke:#2A2A30}.anneau-chiffre{fill:#F4F4F5}.jauge-fond,.histo-barre{background:#2A2A30}.histo-col.actuelle span{color:#F4F4F5}.jour.actuel{background:#2E2420}.carte.prioritaire{border-color:#7A3E2A}.note-post.regle{color:#D4D4D8}.burger{background:#2A2A30;color:#F4F4F5;border-color:#3A3A40}.legende{color:#A1A1AA}.lien-plus{color:#F0C9A8}
+  .barre-h div,.anneau-fond{background:#2A2A30;stroke:#2A2A30}.anneau-chiffre{fill:#F4F4F5}.priorites{background:#2E2420;border-color:#5A3A2C}.priorites.ok{background:#232327;border-color:#34343A}.p-urgent{background:#3B2220;color:#F2A69B}.p-semaine{background:#3A3020;color:#E8C77E}.p-tard{background:#2A2A30;color:#A1A1AA}.filtre{border-color:#3A3A40}.tab-notion-boite{border-color:#2F2F35}.tab-notion th{background:#1E1E22;color:#A1A1AA;border-color:#2F2F35}.tab-notion td{border-color:#2A2A30}.tab-notion tr:hover td{background:#232327}.tab-notion tr.detail td{background:#1E1E22}.sem-jour,.mois-case{border-color:#2F2F35}.sem-jour.we{background:#1C1C20}.sem-tete b{color:#F4F4F5}.sem-evt{background:#26262B}.jauge-fond,.histo-barre{background:#2A2A30}.histo-col.actuelle span{color:#F4F4F5}.jour.actuel{background:#2E2420}.carte.prioritaire{border-color:#7A3E2A}.note-post.regle{color:#D4D4D8}.burger{background:#2A2A30;color:#F4F4F5;border-color:#3A3A40}.legende{color:#A1A1AA}.lien-plus{color:#F0C9A8}
   .graphe-point{fill:#202024}
   .graphe-ligne{stroke:#D9A27E}.graphe-aire{fill:#D9A27E}.graphe-point{stroke:#D9A27E}
   .lien{color:#E0B08F}
