@@ -442,14 +442,45 @@ async function pageRecherche() {
   return [el('div', { className: 'barre' }, champ), el('main', {}, el('div', { className: 'tableau' }, ...res))];
 }
 
-/* ---------- squelette commun ---------- */
-const PAGES = [['accueil', 'Accueil', true, '🏠'], ['espaces', 'Espaces', true, '🗂'], ['crm', 'Clients', false, '👥'], ['annuaire', 'Qui est qui', true, '📇'], ['posts', 'Posts', false, '📝'], ['reseaux', 'Réseaux', true, '📊'], ['recherche', 'Chercher', false, '🔍']];
+/* ---------- squelette commun : même menu que le QG ---------- */
+const ICO = { home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
+  menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
+const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E' };
+const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['posts', 'Calendrier de posts', 'cal', false], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
+  ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true]]],
+  ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]]];
+function icone(nom, couleur, taille = 17) {
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
+  [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
+  const pth = document.createElementNS(ns, 'path'); pth.setAttribute('d', ICO[nom]); s.appendChild(pth);
+  if (couleur) s.style.color = couleur;
+  return s;
+}
+const lienActif = (id) => ['festival', 'brasserie', 'agence'].includes(id) ? etat.page === 'espaces' && (etat.espacePage || 'festival') === id : etat.page === id;
+function aller(id) {
+  if (['festival', 'brasserie', 'agence'].includes(id)) { etat.page = 'espaces'; etat.espacePage = id; } else etat.page = id;
+  etat.menuOuvert = false; rendu(); window.scrollTo(0, 0);
+}
 async function rendu() {
   if (!proprio() && ['accueil', 'annuaire', 'reseaux', 'espaces'].includes(etat.page)) etat.page = 'crm';
-  const haut = el('header', { className: 'haut' },
-    el('div', { className: 'titre' }, el('span', { className: 'logo', style: 'width:30px;height:30px;font-size:12px' }, 'QG'), 'Mon QG' + (etat.prenom ? ' · ' + etat.prenom : '')),
-    el('nav', { className: 'onglets pages', 'aria-label': 'Pages' }, PAGES.filter(([, , p]) => proprio() || !p).map(([k, t, , ic]) => el('button', { className: 'onglet', 'aria-pressed': String(etat.page === k), style: etat.page === k ? 'background:#7A4A2E' : '', onclick: () => { etat.page = k; rendu(); window.scrollTo(0, 0); } }, el('span', { className: 'ic', 'aria-hidden': 'true' }, ic), t))),
-    el('button', { className: 'btn btn-l sortir', 'aria-label': 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, 'Se déconnecter'));
+  const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
+  const acc = ACC[actifId] || ACC.accueil;
+  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([, , , p]) => proprio() || !p)]).filter(([, l]) => l.length);
+  const haut = el('header', { className: 'haut' + (etat.menuOuvert ? ' ouvert' : '') },
+    el('div', { className: 'titre' },
+      el('span', { className: 'logo', style: 'width:34px;height:34px' }, icone('home', '#FFFFFF', 18)),
+      el('span', { style: 'flex:1' }, 'Mon QG'),
+      el('button', { className: 'burger', 'aria-label': etat.menuOuvert ? 'Fermer le menu' : 'Ouvrir le menu', 'aria-expanded': String(!!etat.menuOuvert), onclick: () => { etat.menuOuvert = !etat.menuOuvert; document.querySelector('.haut').classList.toggle('ouvert', etat.menuOuvert); } }, icone('menu', null, 20))),
+    el('nav', { className: 'menu', 'aria-label': 'Menu' },
+      groupes.map(([titre, liens]) => [el('p', { className: 'sec' }, titre),
+        ...liens.map(([id, nom, ic]) => { const on = lienActif(id);
+          return el('button', { className: 'lien-menu' + (on ? ' on' : ''), 'aria-current': on ? 'page' : 'false', style: on ? 'color:' + acc : '', onclick: () => aller(id) },
+            icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]).flat(),
+      el('div', { className: 'pied-menu' },
+        el('span', { className: 'avatar' }, 'CA'), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : ''), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
+        el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
     corps = etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
