@@ -392,7 +392,7 @@ async function pageAccueil() {
     tableauNotion([['', '34px'], ['Quoi'], ['Type', '90px'], ['Entité', '110px'], ['Échéance', '100px'], ['Priorité', '120px']],
       (etat.toutAFaire ? visibles : visibles.slice(0, 8)).map((x) => ({ cellules: [x.case || '', x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : x.texte, el('span', { className: 'info' }, x.type), x.ent ? chip(x.ent) : '', dateCourte(x.d), badgePrio(x.p)] })), 'Rien à faire ici 🎉'),
     visibles.length > 8 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + visibles.length + ')') : null);
-  const calItems = [...agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e })), ...(posts || []).map((p) => ({ d: p.jour, t: p.sujet, ent: p.espace, type: '📣' })), ...aFaire.filter((t) => t.echeance).map((t) => ({ d: t.echeance, t: t.texte, ent: t.espace, type: '☐' }))];
+  const calItems = agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e }));
   const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
   (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
   return [el('main', {}, el('div', { className: 'tableau large' },
@@ -403,7 +403,7 @@ async function pageAccueil() {
         tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length),
         tuile('RDV aujourd’hui', evtAuj),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
-    bloc('Ma semaine', null, semaineCalendrier(calItems)),
+    bloc('Mes rendez-vous', (R.agenda && R.agenda.source === 'Google Agenda' ? 'Google Agenda · ' : '') + luLe({ lu: R.agenda && R.agenda.__lu }), semaineCalendrier(calItems)),
     blocAFaire,
     graphes))];
 }
@@ -447,6 +447,7 @@ async function pagePosts() {
       el('div', { className: 'ligne' }, copie,
         el('button', { type: 'button', className: 'btn', style: p.publie ? 'background:#E5E7EB;color:#374151' : '', onclick: async () => { await sb.from('posts').update({ publie: !p.publie }).eq('id', p.id); rendu(); } }, p.publie ? '✓ Publié' : 'Marquer publié'),
         el('button', { type: 'button', className: 'btn btn-l', onclick: () => modifierPost(p) }, 'Modifier'),
+        !p.publie && ['Instagram', 'Facebook', 'LinkedIn'].includes(p.reseau) && el('button', { type: 'button', className: 'btn btn-l', title: 'Copie le texte et ouvre l’outil de programmation gratuit du réseau', onclick: async () => { try { await navigator.clipboard.writeText(p.texte || ''); } catch (e) { /* copie impossible */ } window.open(p.reseau === 'LinkedIn' ? 'https://www.linkedin.com/feed/?shareActive=true' : 'https://business.facebook.com/latest/composer', '_blank', 'noopener'); } }, 'Programmer ↗'),
         proprio() && el('button', { type: 'button', className: 'btn btn-l', onclick: async () => { const a = window.prompt('Ton avis sur ce post (les agents s’en souviendront) :', ''); if (a && a.trim()) { await noterRetour(p.espace, 'Post « ' + p.sujet + ' » (' + p.reseau + (p.format ? ', ' + p.format : '') + (p.client ? ', ' + p.client : '') + ') : ' + a.trim()); alert('Retenu dans la mémoire des agents.'); } } }, 'Mon avis')));
   };
   const reste = (data || []).filter((p) => !p.publie).length;
