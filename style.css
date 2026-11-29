@@ -63,4 +63,32 @@ tr.cliquable{cursor:pointer}tr.cliquable:hover td{background:#FAF7F5}
 .note{border-top:1px solid #F0F0F3;padding-top:8px;font-size:14px;white-space:pre-wrap}
 .note small{display:block;color:#6B7280;font-size:12px;margin-top:3px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
-@media (max-width:640px){.grille{grid-template-columns:1fr}.haut .titre{width:100%}.pipeline{grid-auto-columns:85%}}
+
+/* Téléphone */
+.etapes{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.etapes::-webkit-scrollbar{display:none}
+.etape{flex:none;border:1px solid #E5E7EB;background:#FFF;border-radius:999px;padding:8px 12px;font-size:13.5px;white-space:nowrap}
+.pile{display:flex;flex-direction:column;gap:8px}
+.entete{position:sticky;top:-20px;background:#FFF;padding:8px 0;z-index:1;align-items:center}
+.pied{position:sticky;bottom:-20px;background:#FFF;padding:10px 0;border-top:1px solid #F0F0F3}
+@media (max-width:700px){
+  input,select,textarea{font-size:16px}
+  .haut{padding:10px 12px calc(10px) 12px;padding-top:max(10px,env(safe-area-inset-top));gap:8px;flex-wrap:nowrap;flex-direction:column;align-items:stretch}
+  .haut .titre{font-size:16px;margin:0;justify-content:flex-start;width:100%;padding-right:130px}
+  .onglets{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .onglets::-webkit-scrollbar{display:none}
+  .onglet{flex:none}
+  .sortir{position:absolute;top:max(8px,env(safe-area-inset-top));right:12px;padding:6px 10px;font-size:13px}
+  .barre{padding:10px 12px;gap:8px}
+  .barre .ajout{flex:1 1 100%;padding:12px}
+  .barre input[type=search]{max-width:none;flex:1 1 100%}
+  .archives{font-size:12.5px}
+  main{padding:0 12px calc(30px + env(safe-area-inset-bottom))}
+  .carte{padding:12px 14px}
+  .carte b{font-size:15px}
+  .panneau{padding:20px 16px;padding-top:max(20px,env(safe-area-inset-top))}
+  .entete{top:max(-20px,calc(-1 * env(safe-area-inset-top)))}
+  .grille{grid-template-columns:1fr}
+  .pied{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  .pied .btn[type=submit]{flex:1;padding:13px}
+}
