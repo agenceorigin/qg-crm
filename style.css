@@ -329,3 +329,11 @@ button.lien-prio:hover{text-decoration:underline}
   .voile{background:#0009}
   .erreur{color:#F2A69B}
 }
+
+/* récap par entité (accueil) */
+.recap-ent{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.recap-carte.actif{box-shadow:0 0 0 2px #7A4A2E}
+.recap-chiffres{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:13px;color:#4B5563}
+.recap-chiffres b{color:#111827;font-size:15px}
+.recap-chiffres .retard b{color:#B42318}
+.recap-liste{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:3px}

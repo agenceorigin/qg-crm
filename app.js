@@ -331,7 +331,10 @@ async function pageAccueil() {
   const parJour = {}; agenda.forEach((x) => (parJour[x.d] = parJour[x.d] || []).push(x));
   const { data: taches } = await sb.from('taches').select('*').order('faite').order('echeance', { nullsFirst: false });
   const { data: posts } = await sb.from('posts').select('id, jour, espace, client, reseau, sujet, publie').eq('publie', false).lte('jour', ajouterJours(7)).order('jour');
-  const devis = ((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= ajouterJours(10));
+  // éléments venus des relevés (devis, tâches auto) : cochés = une tâche « faite » au même texte, pour qu'ils restent cochés
+  const faitesTxt = new Set((taches || []).filter((t) => t.faite).map((t) => (t.texte || '').trim()));
+  const texteDevis = (d) => 'Relancer ' + d.num + ' · ' + d.client;
+  const devis = ((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= ajouterJours(10) && !faitesTxt.has(texteDevis(d)));
   const { data: rappels } = await sb.from('rappels').select('id, texte, echeance, fiche_id, fiches(nom, espace)').eq('fait', false).lte('echeance', ajouterJours(7)).order('echeance');
   const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500 });
   const date = el('input', { type: 'date', style: 'max-width:170px' });
@@ -345,7 +348,8 @@ async function pageAccueil() {
   const tuile = (titre, n, classe, page) => el(page ? 'button' : 'div', { className: 'tuile ' + (classe || ''), onclick: page ? () => { etat.page = page; rendu(); } : undefined }, el('span', {}, titre), el('b', {}, String(n)));
   // --- graphiques ---
   const COUL = { rdv: '#7A4A2E', tache: '#B4486E', post: '#B8862F' };
-  const auto = (R.taches_auto && R.taches_auto.items) || [];
+  const numsDevis = devis.map((d) => d.num).filter(Boolean);
+  const auto = ((R.taches_auto && R.taches_auto.items) || []).filter((t) => !faitesTxt.has((t.t || '').trim()) && !numsDevis.some((n) => (t.t || '').includes(n)));
   const jours7 = [...Array(7)].map((_, i) => ajouterJours(i));
   const semaine = jours7.map((d) => ({ d, rdv: (parJour[d] || []).length, tache: aFaire.filter((t) => t.echeance === d).length + auto.filter((t) => t.d === d).length, post: (posts || []).filter((p) => p.jour === d).length }));
   const W = 300, H = 150, maxJ = Math.max(1, ...semaine.map((j) => j.rdv + j.tache + j.post)), lb = (W - 20) / 7;
@@ -376,19 +380,50 @@ async function pageAccueil() {
   // --- une seule liste « À faire », triée par priorité ---
   const ouvrirDepuis = async (id) => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } };
   const cocher = (fn) => el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: fn });
+  const cocherReleve = (texte, ent, d) => cocher(async (e) => { e.target.disabled = true;
+    let { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: ent || null, faite: true });
+    if (error) ({ error } = await sb.from('taches').insert({ texte, echeance: d || null, faite: true }));
+    if (error) { e.target.checked = false; e.target.disabled = false; return alerteErreur(error); } rendu(); });
   const elems = [
     ...aFaire.map((t) => ({ type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher(async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); }) })),
     ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
-    ...devis.map((d) => ({ type: 'Devis', texte: 'Relancer ' + d.num + ' · ' + d.client, ent: 'ao', d: d.fin })),
-    ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d }))];
+    ...devis.map((d) => ({ type: 'Devis', texte: texteDevis(d), ent: 'ao', d: d.fin, case: cocherReleve(texteDevis(d), 'ao', d.fin) })),
+    ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d, case: cocherReleve(t.t, t.e, t.d) }))];
   const ordreP = { urgent: 0, semaine: 1, plus_tard: 2 };
   elems.forEach((x) => { x.p = niveauPrio(x.d); });
   elems.sort((x, y) => ordreP[x.p] - ordreP[y.p] || (x.d || '9') .localeCompare(y.d || '9'));
   const filtreP = etat.filtrePrio || 'tout';
-  const visibles = elems.filter((x) => filtreP === 'tout' || x.p === filtreP);
+  // --- entités : une même clé pour Festival, Brasserie, Agence… ---
+  const CANON = { festival: 'oes', ours: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao' };
+  const canon = (k) => CANON[k] || (ENT[k] ? k : 'perso');
+  const filtreE = etat.filtreEnt || 'tout';
+  const visibles = elems.filter((x) => (filtreP === 'tout' || x.p === filtreP) && (filtreE === 'tout' || canon(x.ent) === filtreE));
+  const ORDRE_ENT = ['oes', 'bc', 'ao', 'cn', 've', 'perso'];
+  const recapEntites = ORDRE_ENT.map((k) => {
+    const its = elems.filter((x) => canon(x.ent) === k);
+    const rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
+    const pst = (posts || []).filter((p) => canon(p.espace) === k).length;
+    return { k, its, rdv, pst, urg: its.filter((x) => x.p === 'urgent').length, sem: its.filter((x) => x.p === 'semaine').length };
+  }).filter((r) => r.its.length || r.rdv || r.pst);
+  const ESPACE_DE = { oes: 'festival', bc: 'brasserie', ao: 'agence' };
+  const blocRecap = bloc('Récap par entité', filtreE !== 'tout' ? 'filtre : ' + ENT[filtreE][0] : 'clique pour filtrer',
+    recapEntites.length ? el('div', { className: 'recap-ent' }, recapEntites.map((r) => { const e = ENT[r.k];
+      return el('div', { className: 'carte recap-carte' + (filtreE === r.k ? ' actif' : ''), style: 'border-top:4px solid ' + e[2] },
+        el('div', { className: 'ligne', style: 'justify-content:space-between' }, chip(r.k), el('b', {}, r.its.length + ' à faire')),
+        el('div', { className: 'recap-chiffres' },
+          el('span', { className: r.urg ? 'retard' : '' }, el('b', {}, String(r.urg)), ' urgent'),
+          el('span', {}, el('b', {}, String(r.sem)), ' cette sem.'),
+          el('span', {}, el('b', {}, String(r.rdv)), ' RDV 7 j'),
+          el('span', {}, el('b', {}, String(r.pst)), ' posts 7 j')),
+        r.its.length ? el('ul', { className: 'recap-liste' }, r.its.slice(0, 3).map((x) => el('li', {}, x.texte, x.d ? el('span', { className: 'info' }, ' · ' + (x.d < auj ? 'en retard' : dateCourte(x.d))) : null))) : el('span', { className: 'info' }, 'Rien à faire 🎉'),
+        el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' },
+          el('button', { className: 'btn btn-l mini', onclick: () => { etat.filtreEnt = filtreE === r.k ? 'tout' : r.k; etat.toutAFaire = true; rendu(); } }, filtreE === r.k ? 'Retirer le filtre' : 'Voir ses tâches'),
+          ESPACE_DE[r.k] ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.page = 'espaces'; etat.espacePage = ESPACE_DE[r.k]; rendu(); } }, 'Ouvrir l’espace →') : null)); }))
+      : el('p', { className: 'info' }, 'Rien en cours pour l’instant.'));
   const blocAFaire = bloc('À faire', elems.length + ' au total',
     el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
     el('div', { className: 'filtres' }, [['tout', 'Tout'], ['urgent', 'Urgent'], ['semaine', 'Cette semaine'], ['plus_tard', 'Plus tard']].map(([k, t]) => el('button', { className: 'filtre' + (filtreP === k ? ' actif' : ''), onclick: () => { etat.filtrePrio = k; rendu(); } }, t + ' · ' + (k === 'tout' ? elems.length : elems.filter((x) => x.p === k).length)))),
+    el('div', { className: 'filtres' }, [['tout', 'Toutes les entités'], ...ORDRE_ENT.filter((k) => elems.some((x) => canon(x.ent) === k)).map((k) => [k, ENT[k][0]])].map(([k, t]) => el('button', { className: 'filtre' + (filtreE === k ? ' actif' : ''), onclick: () => { etat.filtreEnt = k; rendu(); } }, t + ' · ' + (k === 'tout' ? elems.length : elems.filter((x) => canon(x.ent) === k).length)))),
     tableauNotion([['', '34px'], ['Quoi'], ['Type', '90px'], ['Entité', '110px'], ['Échéance', '100px'], ['Priorité', '120px']],
       (etat.toutAFaire ? visibles : visibles.slice(0, 8)).map((x) => ({ cellules: [x.case || '', x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : x.texte, el('span', { className: 'info' }, x.type), x.ent ? chip(x.ent) : '', dateCourte(x.d), badgePrio(x.p)] })), 'Rien à faire ici 🎉'),
     visibles.length > 8 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + visibles.length + ')') : null);
@@ -404,6 +439,7 @@ async function pageAccueil() {
         tuile('RDV aujourd’hui', evtAuj),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
     bloc('Mes rendez-vous', (R.agenda && R.agenda.source === 'Google Agenda' ? 'Google Agenda · ' : '') + luLe({ lu: R.agenda && R.agenda.__lu }), semaineCalendrier(calItems)),
+    blocRecap,
     blocAFaire,
     graphes))];
 }
