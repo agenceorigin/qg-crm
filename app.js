@@ -124,9 +124,67 @@ function pastilles(f) {
 }
 const estMobile = () => window.matchMedia('(max-width: 700px)').matches;
 function carte(f) {
-  return el('button', { className: 'carte', onclick: () => ouvrirFiche(f) },
+  return el('button', { className: 'carte', onclick: (e) => { if (e.currentTarget.dataset.glisse) return; ouvrirFiche(f); } },
     el('b', {}, f.nom), f.description && el('span', { className: 'desc' }, f.description),
     pastilles(f), f.prochaine_action && el('span', { className: 'action' }, '→ ' + f.prochaine_action));
+}
+/* ---------- glisser-déposer des fiches entre étapes (souris et doigt) ---------- */
+const G = { depart: null, actif: false, fantome: null, cible: null, minuteur: null, node: null, f: null };
+function glisserCommencer(x, y) {
+  G.actif = true;
+  const r = G.node.getBoundingClientRect();
+  G.fantome = G.node.cloneNode(true);
+  G.fantome.className = 'carte fantome';
+  G.fantome.style.cssText = 'position:fixed;left:0;top:0;width:' + r.width + 'px;pointer-events:none;z-index:50';
+  G.fantome.style.transform = 'translate(' + (x - r.width / 2) + 'px,' + (y - 24) + 'px) rotate(2deg)';
+  document.body.append(G.fantome);
+  G.node.classList.add('en-deplacement');
+  document.body.classList.add('glisse-en-cours');
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+async function glisserFinir() {
+  clearTimeout(G.minuteur);
+  const c = G.cible, node = G.node, f = G.f, etaitActif = G.actif;
+  if (c) c.classList.remove('survol');
+  if (G.fantome) G.fantome.remove();
+  if (node) node.classList.remove('en-deplacement');
+  document.body.classList.remove('glisse-en-cours');
+  Object.assign(G, { depart: null, actif: false, fantome: null, cible: null, minuteur: null, node: null, f: null });
+  if (!etaitActif || !node) return;
+  node.dataset.glisse = '1'; setTimeout(() => { delete node.dataset.glisse; }, 300);
+  if (!c) return;
+  const { error } = await sb.from('fiches').update({ etape: Number(c.dataset.etape) }).eq('id', f.id);
+  if (error) return alerteErreur(error);
+  await chargerFiches();
+  const m = document.querySelector('main'); if (m) m.replaceChildren(vueCourante());
+}
+window.addEventListener('pointermove', (e) => {
+  if (!G.depart) return;
+  const d = Math.hypot(e.clientX - G.depart.x, e.clientY - G.depart.y);
+  if (!G.actif) {
+    if (e.pointerType === 'mouse' && d > 6) glisserCommencer(e.clientX, e.clientY);
+    else if (e.pointerType !== 'mouse' && d > 10) { clearTimeout(G.minuteur); G.depart = null; }
+    return;
+  }
+  const w = G.fantome.offsetWidth;
+  G.fantome.style.transform = 'translate(' + (e.clientX - w / 2) + 'px,' + (e.clientY - 24) + 'px) rotate(2deg)';
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  const c = t && t.closest('[data-etape]');
+  if (G.cible && G.cible !== c) G.cible.classList.remove('survol');
+  G.cible = c && Number(c.dataset.etape) !== G.f.etape ? c : null;
+  if (G.cible) G.cible.classList.add('survol');
+});
+window.addEventListener('pointerup', () => { if (G.depart || G.actif) glisserFinir(); });
+window.addEventListener('pointercancel', () => { if (G.depart || G.actif) glisserFinir(); });
+window.addEventListener('touchmove', (e) => { if (G.actif) e.preventDefault(); }, { passive: false });
+function rendreDeplacable(node, f) {
+  node.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    Object.assign(G, { depart: { x: e.clientX, y: e.clientY }, node, f });
+    if (e.pointerType !== 'mouse') G.minuteur = setTimeout(() => { if (G.depart && G.node === node) glisserCommencer(G.depart.x, G.depart.y); }, 350);
+  });
+  node.addEventListener('contextmenu', (e) => { if (G.node === node) e.preventDefault(); });
+  return node;
 }
 function vuePipeline() {
   const E = ESPACES[etat.espace];
@@ -137,16 +195,17 @@ function vuePipeline() {
     if (etat.etapeMobile == null || etat.etapeMobile >= E.etapes.length) etat.etapeMobile = Math.max(0, nb.findIndex((n) => n > 0));
     const cartes = liste.filter((f) => f.etape === etat.etapeMobile);
     return el('div', {},
-      el('div', { className: 'etapes', role: 'tablist' }, E.etapes.map((t, i) => el('button', { className: 'etape', role: 'tab', 'aria-selected': String(i === etat.etapeMobile),
+      el('p', { className: 'info', style: 'margin:0 0 6px' }, 'Appui long sur une fiche, puis glisse-la sur une étape pour la déplacer.'),
+      el('div', { className: 'etapes', role: 'tablist' }, E.etapes.map((t, i) => el('button', { className: 'etape', role: 'tab', 'data-etape': String(i), 'aria-selected': String(i === etat.etapeMobile),
         style: i === etat.etapeMobile ? 'background:' + E.couleur + ';color:#FFF;border-color:transparent' : '',
         onclick: () => { etat.etapeMobile = i; document.querySelector('main').replaceChildren(vuePipeline()); } }, t + ' · ' + nb[i]))),
-      el('div', { className: 'pile' }, cartes.length ? cartes.map(carte) : el('p', { className: 'vide' }, 'Aucune fiche à cette étape.')));
+      el('div', { className: 'pile' }, cartes.length ? cartes.map((f) => rendreDeplacable(carte(f), f)) : el('p', { className: 'vide' }, 'Aucune fiche à cette étape.')));
   }
   return el('div', { className: 'pipeline' }, E.etapes.map((nomEtape, i) => {
     const cartes = liste.filter((f) => f.etape === i);
-    return el('section', { className: 'colonne', 'aria-label': nomEtape },
+    return el('section', { className: 'colonne', 'aria-label': nomEtape, 'data-etape': String(i) },
       el('h2', {}, el('span', {}, nomEtape), el('span', {}, String(cartes.length))),
-      cartes.map(carte));
+      cartes.map((f) => rendreDeplacable(carte(f), f)));
   }));
 }
 function vueListe() {
@@ -335,6 +394,47 @@ function modifierPost(p) {
   document.body.append(voile);
 }
 
+/* ---------- graphiques Réseaux ---------- */
+const nombre = (v) => { if (v == null) return null; const s = String(v).replace(/[\s  ]/g, '').replace(',', '.').replace('−', '-'); const m = s.match(/^[+-]?\d+(\.\d+)?/); if (!m) return null; let n = parseFloat(m[0]); if (/k$/i.test(s)) n *= 1000; if (/m$/i.test(s)) n *= 1e6; return n; };
+const fmt = (n) => n == null ? '–' : n >= 10000 ? (n / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' k' : Math.round(n).toLocaleString('fr-FR');
+function svgEl(tag, attrs = {}, ...enfants) { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v))); enfants.flat().filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; }
+function courbe(points, legende) {
+  const W = 640, H = 220, g = 44, d = 16, h = 18, b = 30;
+  if (points.length < 2) return el('p', { className: 'info' }, points.length ? 'Un seul relevé pour l’instant (' + fmt(points[0].v) + ' ' + legende + ' le ' + dateFr(points[0].jour) + '). La courbe se dessine dès le prochain relevé, demain matin.' : 'Pas encore de relevé pour ce compte.');
+  const vs = points.map((p) => p.v), min = Math.min(...vs), max = Math.max(...vs), ecart = max - min || Math.max(1, max * 0.1);
+  const t0 = new Date(points[0].jour).getTime(), t1 = new Date(points[points.length - 1].jour).getTime(), dt = t1 - t0 || 1;
+  const X = (j) => g + (new Date(j).getTime() - t0) / dt * (W - g - d), Y = (v) => h + (1 - (v - (min - ecart * 0.1)) / (ecart * 1.2)) * (H - h - b);
+  const chemin = points.map((p, i) => (i ? 'L' : 'M') + X(p.jour).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
+  const aire = chemin + ' L' + X(points[points.length - 1].jour).toFixed(1) + ' ' + (H - b) + ' L' + X(points[0].jour).toFixed(1) + ' ' + (H - b) + ' Z';
+  const premier = points[0].v, dernier = points[points.length - 1].v, diff = dernier - premier;
+  const s = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'graphe', role: 'img', 'aria-label': legende + ' : de ' + fmt(premier) + ' à ' + fmt(dernier) },
+    [max, (max + min) / 2, min].map((v) => [svgEl('line', { x1: g, x2: W - d, y1: Y(v), y2: Y(v), class: 'graphe-grille' }), svgEl('text', { x: g - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'graphe-texte' }, fmt(v))]),
+    svgEl('path', { d: aire, class: 'graphe-aire' }), svgEl('path', { d: chemin, class: 'graphe-ligne' }),
+    points.map((p) => svgEl('circle', { cx: X(p.jour), cy: Y(p.v), r: 3.5, class: 'graphe-point' }, svgEl('title', {}, dateFr(p.jour) + ' : ' + fmt(p.v)))),
+    svgEl('text', { x: g, y: H - 8, class: 'graphe-texte' }, dateFr(points[0].jour)), svgEl('text', { x: W - d, y: H - 8, 'text-anchor': 'end', class: 'graphe-texte' }, dateFr(points[points.length - 1].jour)));
+  return el('div', {}, el('div', { className: 'ligne', style: 'gap:14px;margin-bottom:6px' }, el('b', { style: 'font-size:22px' }, fmt(dernier)), el('span', { className: 'info' }, legende),
+    el('span', { className: 'pastille ' + (diff < 0 ? 'retard' : 'chaud') }, (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmt(Math.abs(diff)) + ' depuis le ' + dateFr(points[0].jour))), s);
+}
+async function blocEvolution(M) {
+  const { data } = await sb.from('releves_historique').select('jour, donnees').eq('cle', 'meta').order('jour');
+  const photos = (data || []).map((r) => ({ jour: r.jour, comptes: (r.donnees && r.donnees.comptes) || {} }));
+  const bilan = etat.releves.bilan;
+  const anciens = Array.isArray(bilan) ? bilan : Array.isArray(bilan && bilan.instantanes) ? bilan.instantanes : [];
+  anciens.forEach((x) => { if (x && x.semaine && x.meta && !photos.some((p) => p.jour === x.semaine)) photos.push({ jour: x.semaine, comptes: x.meta.comptes || x.meta }); });
+  photos.sort((a, b) => a.jour < b.jour ? -1 : 1);
+  const NOMS = { ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', tt: 'TikTok' };
+  const choix = [];
+  Object.entries(M).forEach(([k, c]) => ['ig', 'fb', 'li', 'tt'].forEach((r) => { if (c[r]) { choix.push([k + '.' + r + '.vues', c.nom + ' · ' + NOMS[r] + ' · vues']); if (r === 'li' || r === 'tt') choix.push([k + '.' + r + '.total', c.nom + ' · ' + NOMS[r] + ' · abonnés']); } }));
+  if (!choix.length) return null;
+  const pointsDe = (cle) => { const [a, r2, m2] = cle.split('.'); return photos.filter((p) => nombre(((p.comptes[a] || {})[r2] || {})[m2]) != null).length; };
+  if (!choix.some(([v]) => v === etat.serie)) etat.serie = choix.reduce((best, [v]) => pointsDe(v) > pointsDe(best) ? v : best, choix[0][0]);
+  const [k, r, mesure] = etat.serie.split('.');
+  const points = photos.map((p) => ({ jour: p.jour, v: nombre(((p.comptes[k] || {})[r] || {})[mesure]) })).filter((p) => p.v != null);
+  const zone = el('div', {}, courbe(points, mesure === 'total' ? 'abonnés' : 'vues sur 30 jours'));
+  const select = el('select', { style: 'max-width:420px', 'aria-label': 'Compte à afficher', onchange: (e) => { etat.serie = e.target.value; rendu(); } }, choix.map(([v, t]) => el('option', { value: v, selected: v === etat.serie }, t)));
+  return bloc('Évolution', photos.length + ' relevé' + (photos.length > 1 ? 's' : ''), select, zone);
+}
+
 async function pageReseaux() {
   await chargerReleves();
   const R = etat.releves, M = (R.meta && R.meta.comptes) || {}, G = R.google || {}, S = R.site || {}, V = R.veilleuse || {};
@@ -343,9 +443,11 @@ async function pageReseaux() {
     el('b', {}, k === 'li' || k === 'tt' ? (m.total || '–') + ' abonnés' : (m.vues || '–') + ' vues'),
     el('span', { className: 'info' }, [m.evol && m.evol + ' de vues', m.abonnes && m.abonnes + ' abonnés', k === 'li' && m.vues && m.vues + ' vues', k === 'tt' && m.jaime && m.jaime + ' j’aime'].filter(Boolean).join(' · ')));
   const ordre = ['bc', 'oes', 'ours', 'ao', 'cosette', 'banche', 'pharma', 'cn'];
+  const evolution = await blocEvolution(M);
   return [el('main', {}, el('div', { className: 'tableau' },
     el('h1', { className: 'bonjour' }, 'Réseaux, site et Google'),
     el('p', { className: 'info' }, 'Statistiques gratuites relevées chaque matin, sur 30 jours' + (R.meta && R.meta.periode ? ' (' + R.meta.periode + ')' : '') + '. ' + luLe({ lu: R.meta && R.meta.__lu })),
+    evolution,
     el('div', { className: 'grille-cartes' }, ordre.filter((k) => M[k]).map((k) => el('div', { className: 'carte' }, el('b', {}, M[k].nom),
       ['ig', 'fb', 'li', 'tt'].filter((r) => M[k][r]).map((r) => ligneReseau(r, M[k][r]))))),
     bloc('Google', luLe({ lu: G.__lu }),
@@ -657,8 +759,63 @@ async function pageReglages() {
     el('p', { className: 'info' }, 'Les alertes arrivent par l’app Claude sur ton téléphone. Tes choix sont pris en compte au prochain passage.')))];
 }
 
+/* ---------- sauvegarde et export ---------- */
+function telecharger(nom, contenu, type) {
+  const url = URL.createObjectURL(new Blob([contenu], { type }));
+  const a = el('a', { href: url, download: nom, style: 'display:none' }); document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+function classeurExcel(feuilles) {
+  const x = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const cellule = (v) => typeof v === 'number' && isFinite(v) ? '<Cell><Data ss:Type="Number">' + v + '</Data></Cell>' : '<Cell><Data ss:Type="String">' + x(v) + '</Data></Cell>';
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
+    '<Styles><Style ss:ID="t"><Font ss:Bold="1"/><Interior ss:Color="#F2EBE6" ss:Pattern="Solid"/></Style></Styles>\n' +
+    feuilles.map(([nom, entetes, lignes]) => '<Worksheet ss:Name="' + x(nom).slice(0, 31) + '"><Table>\n<Row>' + entetes.map((h) => '<Cell ss:StyleID="t"><Data ss:Type="String">' + x(h) + '</Data></Cell>').join('') + '</Row>\n' +
+      lignes.map((l) => '<Row>' + l.map(cellule).join('') + '</Row>').join('\n') + '\n</Table></Worksheet>').join('\n') + '\n</Workbook>';
+}
+async function toutCharger() {
+  const lire = async (table, ordre) => { const { data, error } = await sb.from(table).select('*').order(ordre || 'id'); if (error) throw error; return data || []; };
+  const [fiches, coord, notes, rappels, taches, personnes, posts, demandes] = await Promise.all([
+    lire('fiches_vue', 'nom'), lire('coordonnees', 'fiche_id'), lire('notes', 'cree_le'), lire('rappels', 'echeance'), lire('taches', 'cree_le'), lire('personnes', 'ordre'), lire('posts', 'jour'), lire('demandes', 'cree_le')]);
+  return { fiches, coordonnees: coord, echanges: notes, rappels, taches, personnes, posts, demandes };
+}
+async function pageSauvegarde() {
+  const etatTexte = el('p', { className: 'info', role: 'status' });
+  const jour = aujourdhui();
+  const exporter = async (format) => {
+    etatTexte.textContent = 'Préparation du fichier…';
+    try {
+      const D = await toutCharger();
+      if (format === 'json') { telecharger('mon-qg-sauvegarde-' + jour + '.json', JSON.stringify({ exporte_le: new Date().toISOString(), ...D }, null, 2), 'application/json'); etatTexte.textContent = 'Sauvegarde téléchargée.'; return; }
+      const nomFiche = Object.fromEntries(D.fiches.map((f) => [f.id, f.nom]));
+      const co = Object.fromEntries(D.coordonnees.map((c) => [c.fiche_id, c]));
+      const esp = (k) => (ESPACES[k] && ESPACES[k].nom) || k;
+      const feuilles = [
+        ['Clients et partenaires', ['Espace', 'Nom', 'Description', 'Étape', 'Température', 'Prochaine action', 'Échéance', 'Source', 'Montant (€)', 'E-mail', 'Téléphone', 'Adresse', 'Archivée'],
+          D.fiches.map((f) => [esp(f.espace), f.nom, f.description, (ESPACES[f.espace] && ESPACES[f.espace].etapes[f.etape]) || f.etape, CHALEUR[f.chaleur] || f.chaleur, f.prochaine_action, f.echeance, f.source, f.montant == null ? '' : Number(f.montant), (co[f.id] || {}).email, (co[f.id] || {}).telephone, (co[f.id] || {}).adresse, f.archivee ? 'oui' : ''])],
+        ['Échanges', ['Fiche', 'Date', 'Type', 'Texte', 'Privé'], D.echanges.map((n) => [nomFiche[n.fiche_id] || '', n.date_echange || (n.cree_le || '').slice(0, 10), n.type, n.texte, n.privee ? 'oui' : ''])],
+        ['Rappels', ['Fiche', 'Échéance', 'Rappel', 'Fait'], D.rappels.map((r) => [nomFiche[r.fiche_id] || '', r.echeance, r.texte, r.fait ? 'oui' : ''])],
+        ['Tâches', ['Tâche', 'Échéance', 'Espace', 'Faite'], D.taches.map((t) => [t.texte, t.echeance, t.espace, t.faite ? 'oui' : ''])],
+        ['Qui est qui', ['Section', 'Groupe', 'Nom', 'Rôle', 'Sujet', 'À savoir', 'Contact', 'Fonction', 'Téléphone', 'E-mail'],
+          D.personnes.flatMap((p) => { const cs = Array.isArray(p.contacts) && p.contacts.length ? p.contacts : [{}]; return cs.map((c) => [p.section, p.groupe, p.nom, p.role, p.sujet, p.savoir, c.p, c.f, c.tel, c.mail]); })],
+        ['Posts', ['Jour', 'Espace', 'Client', 'Réseau', 'Format', 'Sujet', 'Texte', 'Note', 'Publié'], D.posts.map((p) => [p.jour, p.espace, p.client, p.reseau, p.format, p.sujet, p.texte, p.note, p.publie ? 'oui' : ''])],
+        ['Demandes à Claude', ['Date', 'Espace', 'Demande', 'Statut', 'Réponse'], D.demandes.map((d) => [(d.cree_le || '').slice(0, 10), d.espace, d.texte, (STATUTS[d.statut] || [d.statut])[0], d.reponse])]];
+      telecharger('mon-qg-' + jour + '.xls', classeurExcel(feuilles), 'application/vnd.ms-excel');
+      etatTexte.textContent = 'Tableur téléchargé : ' + feuilles.map(([n, , l]) => n + ' (' + l.length + ')').join(', ') + '.';
+    } catch (e) { console.error(e); etatTexte.textContent = 'L’export a échoué. Réessaie dans un instant.'; }
+  };
+  return [el('main', {}, el('div', { className: 'tableau', style: 'max-width:720px' },
+    enTete('Sauvegarde et export', 'Tout ton QG dans un fichier, en un clic.'),
+    bloc('Tableur', null, el('p', { className: 'desc', style: 'margin:0' }, 'Un classeur avec un onglet par sujet : clients et partenaires (avec coordonnées et montants), échanges, rappels, tâches, qui est qui, posts et demandes à Claude. Il s’ouvre dans Excel, Numbers ou Google Sheets.'),
+      el('div', {}, el('button', { className: 'btn', onclick: () => exporter('xls') }, 'Télécharger le tableur'))),
+    bloc('Sauvegarde complète', null, el('p', { className: 'desc', style: 'margin:0' }, 'Un fichier technique (JSON) avec toutes les données, pour garder une copie de secours ou les recharger un jour.'),
+      el('div', {}, el('button', { className: 'btn btn-l', onclick: () => exporter('json') }, 'Télécharger la sauvegarde'))),
+    etatTexte,
+    el('p', { className: 'info' }, 'Ces fichiers contiennent des coordonnées et des montants : range-les dans un dossier privé et ne les envoie pas. Les pièces jointes restent dans l’appli (ouvre-les depuis chaque fiche).')))];
+}
+
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
+const ICO = { download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
@@ -668,7 +825,8 @@ const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['claude',
   ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]],
   ['Mes agents', [['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true]]],
-  ['Sur mon téléphone', [['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true]]]];
+  ['Sur mon téléphone', [['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true]]],
+  ['Mon compte', [['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -701,7 +859,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;

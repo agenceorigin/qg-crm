@@ -198,3 +198,66 @@ button.tuile{cursor:pointer}
 .interrupteur span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFF;box-shadow:0 1px 2px #0003;transition:left .15s}
 .interrupteur.on{background:#7A4A2E}
 .interrupteur.on span{left:21px}
+
+/* Glisser-déposer */
+.carte.en-deplacement{opacity:.35}
+.carte.fantome{box-shadow:0 12px 30px #0003;opacity:.95}
+.colonne.survol{outline:2px dashed #7A4A2E;outline-offset:-4px;background:#F2E9E3}
+.etape.survol{outline:2px dashed #7A4A2E;outline-offset:2px}
+.pipeline .carte,.pile .carte{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* Graphiques */
+.graphe{width:100%;height:auto;max-height:240px;display:block}
+.glisse-en-cours .etapes{flex-wrap:wrap;overflow:visible}
+.glisse-en-cours{-webkit-user-select:none;user-select:none}
+.graphe-grille{stroke:#ECECF1;stroke-width:1}
+.graphe-texte{fill:#6B7280;font-size:11px}
+.graphe-ligne{fill:none;stroke:#7A4A2E;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.graphe-aire{fill:#7A4A2E;opacity:.08}
+.graphe-point{fill:#FFF;stroke:#7A4A2E;stroke-width:2}
+
+/* Mode sombre : suit le réglage du Mac ou du téléphone */
+@media (prefers-color-scheme:dark){
+  :root{color-scheme:dark}
+  html,body{background:#151518;color:#E7E7EA}
+  .connexion form,.bloc.blanc,.tuile,.carte,.panneau,table,.bureau,.piece,.entete,.pied,.panneau .bloc{background:#202024 !important;border-color:#2F2F35 !important;color:#E7E7EA}
+  .piece{background-image:none}
+  .bloc{border-color:#2F2F35}
+  .coque > .haut{background:#1B1B1F;border-color:#2A2A30}
+  .lien-menu{color:#D4D4D8}
+  .lien-menu:hover,.coque > .haut .sortir:hover{background:#26262B}
+  .lien-menu.on{background:#2A2A30;box-shadow:none;color:#F0C9A8 !important}
+  .lien-menu.on svg{color:#F0C9A8 !important}
+  .pied-menu span span{color:#8A8A94 !important}
+  .menu .sec{color:#7C7C86}
+  .haut{background:#1B1B1FF2;border-color:#2A2A30}
+  input,select,textarea{background:#18181B;border-color:#34343A;color:#E7E7EA}
+  input::placeholder,textarea::placeholder{color:#71717A}
+  .btn-l,.onglet,.etape{background:#202024;border-color:#34343A;color:#D4D4D8}
+  .btn-danger{background:#202024;border-color:#5B2A24;color:#F2A69B}
+  .info,.carte .desc,.tuile span,th,.heure,.graphe-texte{color:#A1A1AA;fill:#A1A1AA}
+  .carte .action,.tache.auto,.desc{color:#C4C4CC}
+  .tache,.jour,.evt,.ligne-info,.stat,.contact,.reglage,.echange,.note,td,th{border-color:#2A2A30 !important;color:#E7E7EA}
+  .tache button.lien,.carte b,.bonjour,h1,h2,h3,.tuile b{color:#F4F4F5 !important}
+  th{background:#1B1B1F}
+  tr.cliquable:hover td{background:#26262B}
+  .colonne{background:#1B1B1F}
+  .colonne.survol{background:#2A221E}
+  .colonne h2{color:#A1A1AA}
+  .carte:hover{border-color:#5A4638 !important}
+  .brouillon{background:#18181B;color:#D4D4D8}
+  .froid{background:#2A2D33;color:#C9CED6}
+  .chaud{background:#3A2620;color:#F0B9A3}
+  .tiede{background:#3A3120;color:#E8CF97}
+  .retard,.tuile.retard{background:#3B2220 !important;color:#F2A69B}
+  .tuile.retard b{color:#F2A69B !important}
+  .bureau.attend{background:#2A241C !important;border-color:#6B4A2A !important}
+  .echange-ic{background:#2A2A30}
+  .interrupteur{background:#3F3F46}
+  .graphe-grille{stroke:#2F2F35}
+  .graphe-point{fill:#202024}
+  .graphe-ligne{stroke:#D9A27E}.graphe-aire{fill:#D9A27E}.graphe-point{stroke:#D9A27E}
+  .lien{color:#E0B08F}
+  .voile{background:#0009}
+  .erreur{color:#F2A69B}
+}
