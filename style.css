@@ -139,3 +139,26 @@ button.tuile{cursor:pointer}
   .pied{padding-bottom:max(10px,env(safe-area-inset-bottom))}
   .pied .btn[type=submit]{flex:1;padding:13px}
 }
+
+/* Menu latéral (ordinateur) et accueil en deux colonnes */
+.onglet .ic{margin-right:6px}
+.deux-col{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;align-items:start}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ajout-tache input:not([type=checkbox]){flex:1 1 220px;width:auto}
+.ajout-tache input[type=date]{flex:0 0 170px}
+@media (min-width:701px){
+  .coque{padding-left:236px;min-height:100vh}
+  .coque > .haut{position:fixed;left:0;top:0;bottom:0;width:236px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;border-bottom:0;border-right:1px solid #ECECF1;padding:20px 14px;background:#FFF;overflow-y:auto}
+  .coque > .haut .titre{margin:0 4px 18px;font-size:16px}
+  .coque > .haut .onglets.pages{flex-direction:column;gap:2px}
+  .coque > .haut .onglet{border:0;border-radius:10px;text-align:left;padding:10px 12px;font-size:14.5px;background:transparent;display:flex;align-items:center}
+  .coque > .haut .onglet:hover{background:#F5F1EE}
+  .coque > .haut .onglet .ic{width:22px;margin-right:10px;text-align:center}
+  .coque > .haut .sortir{margin-top:auto}
+  .zone{max-width:1280px;margin:0 auto}
+  .zone main{padding:24px 32px 48px}
+  .zone .barre,.zone .onglets.sous{padding-left:32px;padding-right:32px}
+  .zone .tableau{max-width:none}
+  .zone > .onglets.sous:first-child{padding-top:24px}
+}
+@media (max-width:1000px){.deux-col{grid-template-columns:1fr}}
