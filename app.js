@@ -505,17 +505,47 @@ function blocJournal(J) {
 
 function blocBilan(B, auj) {
   const liste = Array.isArray(B) ? B : Array.isArray(B && B.instantanes) ? B.instantanes : [];
-  const d = liste.filter((x) => x && x.message).sort((a, b) => (a.semaine < b.semaine ? -1 : 1)).pop();
+  const tri = liste.filter((x) => x && (x.message || x.meta)).sort((a, b) => (a.semaine < b.semaine ? -1 : 1));
+  const d = tri[tri.length - 1], avant = tri[tri.length - 2];
   if (!d) return null;
   if (auj && d.semaine && (new Date(auj) - new Date(d.semaine)) / 86400000 > 6) return null;
-  const lignes = String(d.message).split('\n').map((l) => l.trim()).filter(Boolean);
-  const titre = lignes[0] && /^bilan/i.test(lignes[0]) ? lignes.shift() : 'Bilan du lundi';
-  const ICO = (l) => /^↗/.test(l) ? ['📈', 'hausse'] : /^↘/.test(l) ? ['📉', 'baisse'] : /^devis/i.test(l) ? ['🧾', ''] : /^site/i.test(l) ? ['🌐', ''] : /^\d\./.test(l) ? ['✅', 'point-cle'] : /^3 actions/i.test(l) ? ['🎯', 'titre'] : ['•', 'note'];
-  return el('section', { className: 'bloc blanc carte-maquette tri-matin', id: 'bilan-lundi' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, titre), el('span', { className: 'info' }, d.semaine ? 'semaine du ' + dateCourte(d.semaine) : '')),
-    el('div', { className: 'pile', style: 'gap:8px' }, lignes.map((l) => { const [ic, cl] = ICO(l); const t = l.replace(/^[↗↘]\s*/, '');
-      const m = t.match(/^([^:]{2,40}) : (.*)$/);
-      return el('div', { className: 'tri-ligne ' + cl }, el('span', { className: 'tri-ico' }, ic), el('div', { style: 'flex:1;min-width:0' }, m ? [el('b', {}, m[1] + ' '), el('span', {}, m[2])] : el('span', {}, t))); })));
+  const RS = { ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', tt: 'TikTok' };
+  const C = (d.meta && d.meta.comptes) || {};
+  const lignes = [];
+  Object.entries(C).forEach(([k, c]) => ['ig', 'fb', 'li', 'tt'].forEach((r) => { const x = c[r]; if (!x) return; const nom = (c.nom || k).replace(/\s*\(.*\)$/, '');
+    lignes.push({ nom, r, vues: nbStat(x.vues), evol: nbStat(x.evol), gain: nbStat(x.abonnes), perdus: nbStat(x.perdus), texteVues: x.vues }); }));
+  // 1. évolution des vues (diverging)
+  const evo = lignes.filter((l) => l.evol != null).sort((a, b) => b.evol - a.evol);
+  const mxE = Math.max(1, ...evo.map((l) => Math.min(300, Math.abs(l.evol))));
+  const grEvo = evo.length ? el('div', { className: 'pile', style: 'gap:6px' }, evo.map((l) => { const w = Math.round(Math.min(300, Math.abs(l.evol)) / mxE * 100);
+    return el('div', { className: 'div-ligne' }, el('span', { className: 'div-nom' }, l.nom + ' · ' + RS[l.r]),
+      el('div', { className: 'div-axe' }, el('div', { className: 'div-g' }, l.evol < 0 ? el('i', { className: 'baisse', style: 'width:' + w + '%' }) : null), el('div', { className: 'div-d' }, l.evol >= 0 ? el('i', { className: 'hausse', style: 'width:' + w + '%' }) : null)),
+      el('b', { className: 'div-val ' + (l.evol < 0 ? 'baisse' : 'hausse') }, (l.evol > 0 ? '+' : '') + l.evol + ' %')); })) : el('p', { className: 'info' }, 'Pas encore d’évolution relevée.');
+  // 2. vues par compte
+  const vues = lignes.filter((l) => l.vues).sort((a, b) => b.vues - a.vues).slice(0, 10);
+  const mxV = Math.max(1, ...vues.map((l) => l.vues));
+  const grVues = el('div', { className: 'pile', style: 'gap:6px' }, vues.map((l) => el('div', { className: 'barre-h compacte' }, el('span', {}, l.nom + ' · ' + RS[l.r]), el('div', {}, el('i', { style: 'width:' + Math.max(2, Math.round(l.vues / mxV * 100)) + '%;background:#B4536F' })), el('b', {}, l.texteVues))));
+  // 3. tuiles devis, avis, Google
+  const co = (d.abby && d.abby.compteurs) || {}, sg = +co.signes || 0, rf = +co.refuses || 0, at = +co.attente || 0, dec = sg + rf;
+  const relancer = ((d.abby && d.abby.devis) || []).filter((x) => x.statut === 'Envoyé' && x.fin && (new Date(x.fin) - new Date(d.semaine)) / 86400000 <= 7).map((x) => x.num);
+  const G = d.google || {}, av = G.avis || {}, sc = G.sc || {};
+  const comp = (cle, f) => { if (!avant) return null; const v1 = f(d), v0 = f(avant); if (v1 == null || v0 == null || v1 === v0) return null; return el('span', { className: 'evo ' + (v1 > v0 ? 'hausse' : 'baisse') }, (v1 > v0 ? '▲ ' : '▼ ') + Math.abs(Math.round((v1 - v0) * 10) / 10)); };
+  const tuiles = el('section', { className: 'stats-esp' },
+    carteStat('Devis signés', el('span', { style: 'font-size:14px' }, sg + ' sur ' + dec + ' tranchés'), { anneau: anneau(dec ? sg / dec : 0, '#B4536F', '#F4DEE4', (dec ? Math.round(sg / dec * 100) : 0) + ' %', 80) }),
+    carteStat('Devis en attente', el('div', {}, el('b', { className: 'gros-chiffre' }, String(at)), el('div', { style: 'font-size:13px;color:#8A2A12;font-weight:500' }, relancer.length ? 'à relancer : ' + relancer.join(', ') : 'rien à relancer cette semaine')), { accent: '#B4486E' }),
+    carteStat('Avis Google', el('div', { className: 'pile', style: 'gap:6px;margin-top:6px' }, Object.values(av).map((x) => el('div', { className: 'ligne', style: 'gap:8px;justify-content:space-between' }, el('span', {}, x.nom), el('b', {}, '★ ' + x.note), el('span', { className: 'info' }, x.n + ' avis')))), { accent: '#B8862F' }),
+    carteStat('Google · clics (28 j)', el('div', { className: 'pile', style: 'gap:6px;margin-top:6px' }, Object.values(sc).map((x) => el('div', { className: 'ligne', style: 'gap:8px;justify-content:space-between' }, el('span', {}, x.site), el('b', {}, x.clics + ' clics'), el('span', { className: 'info' }, 'pos. ' + x.position)))), { accent: '#5B6B8A' }));
+  // 4. actions
+  const acts = Array.isArray(d.actions) && d.actions.length ? d.actions : String(d.message || '').split('\n').map((l) => l.trim()).filter((l) => /^\d\.\s/.test(l)).map((l) => l.replace(/^\d\.\s*/, ''));
+  const notes = String(d.message || '').split(/\n| · /).map((l) => l.trim()).filter((l) => /reconnexion|premier bilan/i.test(l));
+  return el('section', { className: 'bloc blanc carte-maquette', id: 'bilan-lundi' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Bilan du lundi'), el('span', { className: 'info' }, (d.semaine ? 'semaine du ' + dateCourte(d.semaine) : '') + (d.meta && d.meta.periode ? ' · réseaux ' + d.meta.periode : ''))),
+    tuiles,
+    el('div', { className: 'deux-col' },
+      el('div', { className: 'col' }, bloc('Évolution des vues sur 30 jours', '▲ hausse · ▼ baisse', grEvo)),
+      el('div', { className: 'col' }, bloc('Vues par compte (30 j)', null, grVues))),
+    acts.length ? bloc('3 actions conseillées', null, el('div', { className: 'pile', style: 'gap:8px' }, acts.slice(0, 3).map((t, i) => el('div', { className: 'tri-ligne point-cle' }, el('span', { className: 'num-action' }, String(i + 1)), el('span', {}, t))))) : null,
+    notes.length ? el('p', { className: 'info', style: 'margin:0' }, notes.join(' · ')) : null);
 }
 
 /* ---------- photo : choisir, zoomer et recentrer ---------- */
@@ -998,12 +1028,17 @@ const nbStat = (v) => { if (v == null || v === '') return null; const t = String
 function tableauStatsCM(M, cles) {
   const RS = { ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', tt: 'TikTok' };
   const lignes = [];
-  cles.filter((k) => M[k]).forEach((k) => ['ig', 'fb', 'li', 'tt'].filter((r) => M[k][r]).forEach((r) => lignes.push({ k, r, nom: M[k].nom, d: M[k][r] })));
-  const mxV = Math.max(1, ...lignes.map((l) => nbStat(l.d.vues) || 0));
+  const ATTENDUS = { ao: ['li', 'tt', 'fb', 'ig'], cosette: ['ig', 'fb'], banche: ['fb', 'ig'], pharma: ['fb', 'ig'], cn: ['li', 'fb', 'ig'] };
+  const NOMS = { ao: 'Agence Origin', cosette: 'Un brin de Cosette', banche: 'Restaurant La Banche', pharma: 'Pharmacie Les Grands Moulins', cn: 'Charcutier du Nivolet' };
+  cles.forEach((k) => { const c = M[k] || {}; const rs = [...new Set([...(ATTENDUS[k] || []), ...['ig', 'fb', 'li', 'tt'].filter((r) => c[r])])];
+    rs.forEach((r) => lignes.push({ k, r, nom: c.nom || NOMS[k] || k, d: c[r] || null })); });
+  const mxV = Math.max(1, ...lignes.map((l) => (l.d && nbStat(l.d.vues)) || 0));
   const evo = (v) => { const n = nbStat(v); return v ? el('span', { className: 'evo ' + (n > 0 ? 'hausse' : n < 0 ? 'baisse' : '') }, (n > 0 ? '▲ ' : n < 0 ? '▼ ' : '') + String(v).replace(/^[+−-]/, '')) : el('span', { className: 'info' }, '–'); };
   let prec = '';
   return tableauNotion([['Client'], ['Réseau'], ['Vues (30 j)'], ['Évolution'], ['Abonnés gagnés'], ['Perdus'], ['Total abonnés']], lignes.map((l) => {
-    const premier = l.nom !== prec; prec = l.nom; const v = nbStat(l.d.vues);
+    const premier = l.nom !== prec; prec = l.nom;
+    if (!l.d) return { classe: premier ? 'groupe-debut' : '', cellules: [premier ? el('b', {}, l.nom) : '', RS[l.r], el('span', { className: 'info', style: 'font-style:italic' }, 'arrive avec le relevé du lundi'), '', '', '', ''] };
+    const v = nbStat(l.d.vues);
     return { classe: premier ? 'groupe-debut' : '', cellules: [premier ? el('b', {}, l.nom) : '', RS[l.r],
       l.d.vues != null && l.d.vues !== '' ? el('div', { className: 'cellule-barre' }, el('span', {}, l.d.vues), el('i', { style: 'width:' + Math.max(3, Math.round((v || 0) / mxV * 100)) + '%' })) : el('span', { className: 'info' }, '–'),
       evo(l.d.evol), l.d.abonnes || '–', l.d.perdus != null && l.d.perdus !== '' ? (nbStat(l.d.perdus) ? '−' + String(l.d.perdus).replace(/^[−-]/, '') : '0') : '–', l.d.total || '–'] };
