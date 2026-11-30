@@ -466,6 +466,7 @@ async function pageAccueil() {
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
     blocTri(R.tri, auj),
     blocBilan(R.bilan, auj),
+    blocJournal(R.journal),
     el('div', { className: 'deux-col' }, el('div', { className: 'col' }, bloc7), el('div', { className: 'col' }, blocAFaire)),
     blocRecap,
     graphes))];
@@ -488,6 +489,20 @@ function blocTri(T, auj) {
       ENTT[l.type] ? chip(ENTT[l.type]) : null))));
 }
 
+function blocJournal(J) {
+  const items = (J && Array.isArray(J.items)) ? J.items : [];
+  if (!items.length) return null;
+  const derniers = {}; items.forEach((x) => { if (x && x.tache && !derniers[x.tache]) derniers[x.tache] = x; });
+  const lignes = Object.values(derniers).sort((a, b) => String(b.quand).localeCompare(String(a.quand)));
+  const heure = (q) => { const d = new Date(q); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };
+  const ok = (x) => x.etat === 'probleme' ? el('span', { className: 'pastille', style: 'background:#FDECEC;color:#B42318' }, 'À regarder') : x.etat === 'rien' ? el('span', { className: 'pastille', style: 'background:#F3F4F6;color:#6B7280' }, 'Rien à signaler') : el('span', { className: 'pastille', style: 'background:#F6E1EA;color:#8A2F55' }, 'Fait');
+  return bloc('Ce que tes tâches automatiques ont fait', items.length + ' passages', tableauNotion([['Tâche'], ['Quand'], ['État'], ['Résultat']], lignes.map((x) => {
+    const hist = items.filter((y) => y.tache === x.tache).slice(0, 8);
+    return { cellules: [el('b', {}, x.tache), heure(x.quand), ok(x), el('span', { className: 'journal-resume' }, String(x.resultat || '').split('\n')[0])],
+      detail: el('div', { className: 'pile', style: 'gap:10px' }, hist.map((y) => el('div', {}, el('div', { className: 'info' }, heure(y.quand)), el('div', { className: 'journal-texte' }, String(y.resultat || ''))))) };
+  }), 'Aucun passage enregistré pour l’instant.'));
+}
+
 function blocBilan(B, auj) {
   const liste = Array.isArray(B) ? B : Array.isArray(B && B.instantanes) ? B.instantanes : [];
   const d = liste.filter((x) => x && x.message).sort((a, b) => (a.semaine < b.semaine ? -1 : 1)).pop();
@@ -501,6 +516,57 @@ function blocBilan(B, auj) {
     el('div', { className: 'pile', style: 'gap:8px' }, lignes.map((l) => { const [ic, cl] = ICO(l); const t = l.replace(/^[↗↘]\s*/, '');
       const m = t.match(/^([^:]{2,40}) : (.*)$/);
       return el('div', { className: 'tri-ligne ' + cl }, el('span', { className: 'tri-ico' }, ic), el('div', { style: 'flex:1;min-width:0' }, m ? [el('b', {}, m[1] + ' '), el('span', {}, m[2])] : el('span', {}, t))); })));
+}
+
+/* ---------- photo : choisir, zoomer et recentrer ---------- */
+const lireDataUrl = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(blob); });
+function champPhoto({ nom, url, chemin, taille, err, change }) {
+  const zone = el('div', { className: 'photo-zone' }, avatarPersonne({ nom }, url, taille));
+  const montrer = (src) => zone.replaceChildren(el('img', { className: 'avatar-photo', src, alt: '', style: 'width:' + taille + 'px;height:' + taille + 'px' }));
+  const ouvrir = async (src) => { const blob = await recadrerPhoto(src); if (!blob) return; change(new File([blob], 'photo.jpg', { type: 'image/jpeg' })); montrer(await lireDataUrl(blob)); };
+  const choix = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { const fi = choix.files[0]; choix.value = ''; if (!fi) return;
+    if (fi.size > 15728640) { err().textContent = 'Photo trop lourde (15 Mo maximum).'; return; } await ouvrir(await lireDataUrl(fi)); } });
+  const recadrer = el('button', { type: 'button', className: 'btn btn-l', hidden: !chemin, onclick: async () => {
+    const { data, error } = await sb.storage.from('pieces').download(chemin); if (error || !data) { err().textContent = 'Photo illisible, choisis-la à nouveau.'; return; } await ouvrir(await lireDataUrl(data)); } }, 'Recadrer');
+  return el('div', { className: 'ligne', style: 'gap:16px;align-items:center' }, zone,
+    el('div', { className: 'pile', style: 'gap:8px' }, el('span', { className: 'info' }, 'Photo du contact'),
+      el('div', { className: 'ligne', style: 'gap:8px' }, el('button', { type: 'button', className: 'btn btn-l', onclick: () => choix.click() }, chemin || url ? 'Changer la photo' : 'Choisir une photo'), recadrer), choix));
+}
+function recadrerPhoto(src) {
+  return new Promise((fini) => {
+    const T = 280; const img = new Image();
+    let z = 1, x = 0, y = 0, base = 1;
+    const vue = el('div', { className: 'recadre-vue', style: 'width:' + T + 'px;height:' + T + 'px' });
+    const zoom = el('input', { type: 'range', min: '1', max: '4', step: '0.01', value: '1', 'aria-label': 'Zoom' });
+    const borner = () => { const w = img.naturalWidth * base * z, h = img.naturalHeight * base * z; x = Math.min(0, Math.max(T - w, x)); y = Math.min(0, Math.max(T - h, y)); };
+    const peindre = () => { borner(); img.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;pointer-events:none;transform:translate(' + x + 'px,' + y + 'px) scale(' + base * z + ')'; };
+    const zoomer = (nz, cx = T / 2, cy = T / 2) => { nz = Math.min(4, Math.max(1, nz)); const k = nz / z; x = cx - (cx - x) * k; y = cy - (cy - y) * k; z = nz; zoom.value = String(z); peindre(); };
+    zoom.oninput = () => zoomer(Number(zoom.value));
+    const doigts = new Map(); let dist0 = 0, z0 = 1;
+    vue.addEventListener('pointerdown', (e) => { vue.setPointerCapture(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]); if (doigts.size === 2) { const [a, b] = [...doigts.values()]; dist0 = Math.hypot(a[0] - b[0], a[1] - b[1]); z0 = z; } });
+    vue.addEventListener('pointermove', (e) => { const p = doigts.get(e.pointerId); if (!p) return;
+      if (doigts.size === 1) { x += e.clientX - p[0]; y += e.clientY - p[1]; doigts.set(e.pointerId, [e.clientX, e.clientY]); peindre(); }
+      else { doigts.set(e.pointerId, [e.clientX, e.clientY]); const [a, b] = [...doigts.values()]; const r = vue.getBoundingClientRect(); zoomer(z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (dist0 || 1), (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); } });
+    const lacher = (e) => doigts.delete(e.pointerId);
+    vue.addEventListener('pointerup', lacher); vue.addEventListener('pointercancel', lacher);
+    vue.addEventListener('wheel', (e) => { e.preventDefault(); const r = vue.getBoundingClientRect(); zoomer(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    const fermer = (res) => { voile.remove(); document.removeEventListener('keydown', echap); fini(res); };
+    const echap = (e) => { if (e.key === 'Escape') fermer(null); };
+    const valider = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const s2 = 512 / T; const ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 512, 512); ctx.drawImage(img, x * s2, y * s2, img.naturalWidth * base * z * s2, img.naturalHeight * base * z * s2);
+      c.toBlob((b) => fermer(b), 'image/jpeg', 0.9); };
+    const boite = el('div', { className: 'panneau recadre', role: 'dialog', 'aria-label': 'Recadrer la photo' },
+      el('div', { className: 'actions entete' }, el('h2', {}, 'Recadrer la photo'), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer(null) }, 'Annuler')),
+      el('p', { className: 'info', style: 'margin:0' }, 'Fais glisser la photo pour la recentrer, et zoome avec le curseur (ou la molette, ou deux doigts).'),
+      el('div', { className: 'recadre-cadre' }, vue),
+      el('div', { className: 'ligne', style: 'gap:10px;align-items:center' }, el('span', {}, '−'), zoom, el('span', {}, '+')),
+      el('div', { className: 'actions pied' }, el('button', { type: 'button', className: 'btn', onclick: valider }, 'Valider le cadrage')));
+    const voile = el('div', { className: 'voile voile-haut', onclick: (e) => { if (e.target === voile) fermer(null); } }, boite);
+    img.onload = () => { base = Math.max(T / img.naturalWidth, T / img.naturalHeight); x = (T - img.naturalWidth * base) / 2; y = (T - img.naturalHeight * base) / 2; vue.append(img); peindre(); };
+    img.onerror = () => fermer(null);
+    img.alt = ''; img.src = src;
+    document.addEventListener('keydown', echap); document.body.append(voile);
+  });
 }
 
 async function pageAnnuaire() {
@@ -543,8 +609,8 @@ async function fichePersonne(p, sections) {
     section: el('input', { value: v.section || '', list: 'liste-sections' }), groupe: champ('groupe', 'text', 'Groupe (ex. Commission Logistique)'),
     sujet: champ('sujet', 'text', 'Sujet en cours avec cette personne'), savoir: el('textarea', { value: v.savoir || '', placeholder: 'Ce qu’il faut savoir', style: 'min-height:90px' }) };
   let nouvellePhoto = null;
-  const apercu = el('div', { className: 'photo-zone' }, avatarPersonne(v, urlPhoto, 110));
-  const choixPhoto = el('input', { type: 'file', accept: 'image/*', onchange: () => { const fi = choixPhoto.files[0]; if (!fi) return; if (fi.size > 5242880) { err.textContent = 'Photo trop lourde (5 Mo maximum).'; choixPhoto.value = ''; return; } nouvellePhoto = fi; apercu.replaceChildren(el('img', { className: 'avatar-photo', src: URL.createObjectURL(fi), alt: '', style: 'width:110px;height:110px' })); } });
+  const zoneP = champPhoto({ nom: [v.prenom, v.nom].filter(Boolean).join(' ') || '?', url: urlPhoto, chemin: v.photo, taille: 110, err: () => err, change: (fi) => { nouvellePhoto = fi; } });
+
   const err = el('p', { className: 'erreur', role: 'status' });
   const enregistrer = async (e) => {
     e.preventDefault();
@@ -568,7 +634,7 @@ async function fichePersonne(p, sections) {
   const contacts = (v.contacts || []).filter((c) => c && (c.tel || c.mail || c.p));
   const form = el('form', { className: 'panneau', role: 'dialog', 'aria-label': p ? 'Modifier la fiche' : 'Nouvelle personne', onsubmit: enregistrer },
     el('div', { className: 'actions entete' }, el('h2', {}, p ? [v.prenom, v.nom].filter(Boolean).join(' ') : 'Nouvelle personne'), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
-    el('div', { className: 'ligne', style: 'gap:16px;align-items:center' }, apercu, el('label', { className: 'info' }, 'Changer la photo', choixPhoto)),
+    zoneP,
     p && (v.telephone || v.email) ? el('div', { className: 'ligne', style: 'gap:8px' }, v.telephone && el('a', { className: 'btn btn-l', href: 'tel:' + v.telephone.replace(/[^0-9+]/g, '') }, '📞 Appeler'), v.email && el('a', { className: 'btn btn-l', href: 'mailto:' + v.email }, '✉️ Écrire')) : null,
     el('datalist', { id: 'liste-sections' }, (sections || []).map((s) => el('option', { value: s }))),
     el('div', { className: 'grille' }, el('label', {}, 'Prénom', f.prenom), el('label', {}, 'Nom', f.nom), el('label', {}, 'Rôle', f.role), el('label', {}, 'Société', f.societe),
@@ -1422,8 +1488,8 @@ async function ouvrirFiche(f) {
     const { data } = await sb.from('coordonnees').select('email, telephone, adresse, photo').eq('fiche_id', f.id).maybeSingle();
     if (data) { for (const k of Object.keys(coord)) coord[k].value = data[k] || ''; ancPhoto = data.photo || null; }
   }
-  const zonePhoto = el('div', { className: 'photo-zone' }, avatarPersonne({ nom: v.nom || '?' }, f && (etat.photosFiches || {})[f.id], 96));
-  const choixPhoto = proprio() ? el('input', { type: 'file', accept: 'image/*', onchange: () => { const fi = choixPhoto.files[0]; if (!fi) return; if (fi.size > 5242880) { err.textContent = 'Photo trop lourde (5 Mo maximum).'; choixPhoto.value = ''; return; } nouvPhoto = fi; zonePhoto.replaceChildren(el('img', { className: 'avatar-photo', src: URL.createObjectURL(fi), alt: '', style: 'width:96px;height:96px' })); } }) : null;
+  const zonePhoto = proprio() ? champPhoto({ nom: v.nom || '?', url: f && (etat.photosFiches || {})[f.id], chemin: ancPhoto, taille: 96, err: () => err, change: (fi) => { nouvPhoto = fi; } }) : null;
+
 
   const enregistrer = async (e) => {
     e.preventDefault(); err.textContent = '';
@@ -1566,7 +1632,7 @@ async function ouvrirFiche(f) {
 
   const form = el('form', { className: 'panneau', onsubmit: enregistrer, role: 'dialog', 'aria-label': nouveau ? E.ajout : v.nom },
     el('div', { className: 'actions entete' }, el('h2', {}, nouveau ? E.ajout : v.nom), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
-    choixPhoto && el('div', { className: 'ligne', style: 'gap:16px;align-items:center' }, zonePhoto, el('label', { className: 'info' }, 'Photo du contact', choixPhoto)),
+    zonePhoto,
     el('div', { className: 'grille' },
       el('label', { className: 'large' }, 'Nom', champs.nom),
       el('label', { className: 'large' }, 'Description', champs.description),
