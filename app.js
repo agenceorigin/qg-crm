@@ -848,6 +848,19 @@ async function pageEspaces() {
     const mxP = Math.max(1, ...prj.map((x) => Math.max(x.ca || 0, x.couts || 0)));
     corps = [
       el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#8A2F55' }, 'Agence Origin'), el('h1', { className: 'hero-titre' }, 'Ton agence en un coup d’œil'), el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 0' }, 'Chiffre d’affaires, devis, factures et marges · ' + (FA.__lu ? luLe({ lu: FA.__lu }) : 'compta relevée chaque matin'))),
+      (() => {
+        const co = A.compteurs || {}, sg = +co.signes || 0, rf = +co.refuses || 0, at = +co.attente || 0, dec = sg + rf, taux = dec ? Math.round(sg / dec * 100) : 0;
+        const env = [...(FA.devis || []), ...(A.devis || [])].filter((d) => d.statut === 'Envoyé' && d.fin);
+        const proche = env.map((d) => Math.ceil((new Date(d.fin + 'T23:59:00') - new Date()) / 86400000)).sort((a, b) => a - b)[0];
+        const totE = SITES_CHANTIER.reduce((t, x) => t + x.etapes, 0), faitesE = SITES_CHANTIER.reduce((t, x) => t + x.faites, 0), av = totE ? Math.round(faitesE / totE * 100) : 0;
+        const COUL = [['#F4DEE4', '#4E2236'], ['#F6E7C1', '#5A4410'], ['#ECE3DD', '#3B2A22'], ['#E4E4F7', '#2F2F6B'], ['#F5E1D6', '#6B3416']];
+        return el('section', { className: 'stats-esp' },
+          carteStat('Clients suivis', el('div', {}, el('b', { className: 'gros-chiffre' }, String(CLIENTS_CM.length)),
+            el('div', { className: 'avatars' }, CLIENTS_CM.map((n, i) => el('span', { className: 'avatar-mini', title: n, style: 'background:' + COUL[i % 5][0] + ';color:' + COUL[i % 5][1] }, n.split(/\s+/).filter((w) => w.length > 2 || /^[A-Z]/.test(w)).slice(-2).map((w) => w[0].toUpperCase()).join(''))))), { accent: '#B4486E', clic: () => { etat.page = 'crm'; rendu(); } }),
+          carteStat('Devis signés', el('span', { style: 'font-size:14px' }, sg + ' sur ' + dec + ' devis tranchés'), { anneau: anneau(taux / 100, '#B4536F', '#F4DEE4', taux + ' %', 86), clic: versBloc('docs-abby') }),
+          carteStat('Devis en attente', el('div', {}, el('b', { className: 'gros-chiffre' }, String(at)), el('div', { style: 'color:#8A2A12;font-weight:500;font-size:13px' }, proche != null ? (proche <= 0 ? 'un devis expire aujourd’hui' : 'le premier expire dans ' + proche + ' jour' + (proche > 1 ? 's' : '')) : 'rien en attente')), { accent: '#B4486E', clic: versBloc('docs-abby') }),
+          carteStat('Sites en chantier', el('div', {}, el('b', { className: 'gros-chiffre' }, String(SITES_CHANTIER.length)), jauge(faitesE, totE, '#B4536F', av + ' % des étapes faites')), { accent: '#B4486E', clic: () => window.open('https://agence-origin.fr/admin', '_blank', 'noopener') }));
+      })(),
       el('section', { className: 'stats-esp' },
         carteStat('CA du mois', grosChiffre(euros((FA.ca || {}).mois), null, (FA.ca || {}).mois_precedent != null ? 'mois dernier : ' + euros(FA.ca.mois_precedent) : ''), { sombre: true, clic: () => window.open('https://app.abby.fr/v2/billing/documents/invoices', '_blank', 'noopener') }),
         carteStat('CA de l’année', grosChiffre(euros((FA.ca || {}).annee)), { accent: '#B4486E', clic: () => window.open('https://app.abby.fr/v2/billing/documents/invoices', '_blank', 'noopener') }),
@@ -870,7 +883,7 @@ async function pageEspaces() {
       (S.aFaire || []).length ? bloc('À faire sur le site', luLe({ lu: S.__lu }), el('div', { className: 'pile' }, S.aFaire.map((x) => el('a', { className: 'ligne-info', href: x.lien, target: '_blank', rel: 'noopener' }, el('b', {}, x.n + ' · ' + x.texte), el('span', { className: 'info' }, x.ou))))) : null,
       el('div', { id: 'docs-abby' }), bloc('Devis et factures récents (Abby)', luLe({ lu: A.__lu }), el('div', { className: 'pile' }, [...(FA.devis || A.devis || []).map((d) => ['Devis', d]), ...(FA.factures || A.factures || []).map((d) => ['Facture', d])].map(([t, d]) =>
         el('div', { className: 'ligne-info' }, el('b', {}, t + ' ' + d.num + ' · ' + d.client + (d.montant != null ? ' · ' + euros(d.montant) : '')), el('span', { className: 'info' }, d.statut + ' · ' + dateFr(d.date) + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateFr(d.fin) : '')))))),
-      bloc('Clients en community management', null, resume(['ao', 'cosette', 'banche', 'pharma', 'cn']))];
+      bloc('Clients en community management', (etat.releves.meta && etat.releves.meta.periode) || '30 derniers jours', tableauStatsCM(M, ['ao', 'cosette', 'banche', 'pharma', 'cn']))];
   }
   return [el('nav', { className: 'onglets sous' }, [['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['agence', 'Agence Origin', '#B4486E']].map(([cle, t, col]) =>
       el('button', { className: 'onglet', 'aria-pressed': String(k === cle), style: k === cle ? 'background:' + col : '', onclick: () => { etat.espacePage = cle; rendu(); } }, t))),
@@ -892,6 +905,23 @@ function colonnes(items, couleur) { // items : [{ t, fait, total, actuel }]
 
 /* ---------- cartes de statistiques façon maquette ---------- */
 const euros = (n) => (n == null || isNaN(n)) ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+const CLIENTS_CM = ['Un brin de Cosette', 'Restaurant La Banche', 'Charcutier du Nivolet', 'Grési Paysage', 'Pharmacie Les Grands Moulins'];
+const SITES_CHANTIER = [{ nom: 'Site Charcutier du Nivolet', etapes: 7, faites: 3 }, { nom: 'Site Restaurant Chez Pejo', etapes: 7, faites: 0 }];
+const nbStat = (v) => { if (v == null || v === '') return null; const t = String(v).replace(/\s| /g, '').replace(',', '.').replace('−', '-'); const m = t.match(/^([+-]?[\d.]+)(k)?/i); return m ? parseFloat(m[1]) * (m[2] ? 1000 : 1) : null; };
+function tableauStatsCM(M, cles) {
+  const RS = { ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', tt: 'TikTok' };
+  const lignes = [];
+  cles.filter((k) => M[k]).forEach((k) => ['ig', 'fb', 'li', 'tt'].filter((r) => M[k][r]).forEach((r) => lignes.push({ k, r, nom: M[k].nom, d: M[k][r] })));
+  const mxV = Math.max(1, ...lignes.map((l) => nbStat(l.d.vues) || 0));
+  const evo = (v) => { const n = nbStat(v); return v ? el('span', { className: 'evo ' + (n > 0 ? 'hausse' : n < 0 ? 'baisse' : '') }, (n > 0 ? '▲ ' : n < 0 ? '▼ ' : '') + String(v).replace(/^[+−-]/, '')) : el('span', { className: 'info' }, '–'); };
+  let prec = '';
+  return tableauNotion([['Client'], ['Réseau'], ['Vues (30 j)'], ['Évolution'], ['Abonnés gagnés'], ['Perdus'], ['Total abonnés']], lignes.map((l) => {
+    const premier = l.nom !== prec; prec = l.nom; const v = nbStat(l.d.vues);
+    return { classe: premier ? 'groupe-debut' : '', cellules: [premier ? el('b', {}, l.nom) : '', RS[l.r],
+      l.d.vues != null && l.d.vues !== '' ? el('div', { className: 'cellule-barre' }, el('span', {}, l.d.vues), el('i', { style: 'width:' + Math.max(3, Math.round((v || 0) / mxV * 100)) + '%' })) : el('span', { className: 'info' }, '–'),
+      evo(l.d.evol), l.d.abonnes || '–', l.d.perdus != null && l.d.perdus !== '' ? (nbStat(l.d.perdus) ? '−' + String(l.d.perdus).replace(/^[−-]/, '') : '0') : '–', l.d.total || '–'] };
+  }), 'Les statistiques arrivent avec le relevé du lundi.');
+}
 function anneau(pct, couleur, fond, centre, taille = 88, clair) {
   const c = 2 * Math.PI * 40, v = Math.max(0, Math.min(1, pct || 0));
   return el('div', { className: 'anneau-boite', style: 'width:' + taille + 'px;height:' + taille + 'px' },
