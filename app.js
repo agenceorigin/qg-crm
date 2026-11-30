@@ -331,6 +331,7 @@ function calendrierMois(mois, items, onJour) { // mois : 'AAAA-MM' ; items : [{ 
 
 async function pageAccueil() {
   await chargerReleves();
+  try { etat.etatValider = (await contenuQG('valider')).etat || {}; } catch (e) { etat.etatValider = {}; }
   const R = etat.releves, auj = aujourdhui(), fin = ajouterJours(14);
   const agenda = ((R.agenda && R.agenda.items) || []).filter((x) => x.d >= auj && x.d <= fin);
   const parJour = {}; agenda.forEach((x) => (parJour[x.d] = parJour[x.d] || []).push(x));
@@ -513,6 +514,20 @@ function blocJournal(J) {
   }), 'Aucun passage enregistré pour l’instant.'));
 }
 
+function blocActions(acts, semaine) {
+  if (!acts.length) return null;
+  const EV = etat.etatValider || {};
+  const cle = (t) => 'bilan:' + semaine + ':' + String(t).slice(0, 60);
+  const marquer = async (t, v) => { const { data } = await sb.from('qg_contenu').select('etat').eq('cle', 'valider').maybeSingle(); const E = Object.assign({}, (data && data.etat) || {}); if (v) E[cle(t)] = v; else delete E[cle(t)]; await majEtatQG('valider', E); rendu(); };
+  const visibles = acts.filter((t) => EV[cle(t)] !== 'suppr'), masquees = acts.length - visibles.length;
+  return bloc('Actions conseillées', visibles.filter((t) => EV[cle(t)] !== 'fait').length + ' à faire', el('div', { className: 'pile', style: 'gap:8px' },
+    visibles.map((t, i) => { const fait = EV[cle(t)] === 'fait';
+      return el('div', { className: 'tri-ligne point-cle' + (fait ? ' action-faite' : '') }, el('span', { className: 'num-action' }, fait ? '✓' : String(i + 1)), el('span', { style: 'flex:1' }, t),
+        el('button', { className: 'btn btn-l mini', title: fait ? 'Remettre à faire' : 'Marquer comme fait', onclick: () => marquer(t, fait ? null : 'fait') }, fait ? '↺' : '✓ Fait'),
+        el('button', { className: 'btn btn-l mini', title: 'Supprimer cette action', 'aria-label': 'Supprimer cette action', onclick: () => marquer(t, 'suppr') }, '✕')); }),
+    masquees ? el('button', { className: 'lien', style: 'background:none;border:0;cursor:pointer;font:inherit;font-size:13px;align-self:flex-start;color:#8A5A3C', onclick: async () => { for (const t of acts) if (EV[cle(t)] === 'suppr') delete EV[cle(t)]; await majEtatQG('valider', Object.assign({}, EV)); rendu(); } }, 'Réafficher ' + masquees + ' action' + (masquees > 1 ? 's' : '') + ' supprimée' + (masquees > 1 ? 's' : '')) : null));
+}
+
 function blocBilan(B, auj) {
   const liste = Array.isArray(B) ? B : Array.isArray(B && B.instantanes) ? B.instantanes : [];
   const tri = liste.filter((x) => x && (x.message || x.meta)).sort((a, b) => (a.semaine < b.semaine ? -1 : 1));
@@ -554,7 +569,7 @@ function blocBilan(B, auj) {
     el('div', { className: 'deux-col' },
       el('div', { className: 'col' }, bloc('Évolution des vues sur 30 jours', '▲ hausse · ▼ baisse', grEvo)),
       el('div', { className: 'col' }, bloc('Vues par compte (30 j)', null, grVues))),
-    acts.length ? bloc('3 actions conseillées', null, el('div', { className: 'pile', style: 'gap:8px' }, acts.slice(0, 3).map((t, i) => el('div', { className: 'tri-ligne point-cle' }, el('span', { className: 'num-action' }, String(i + 1)), el('span', {}, t))))) : null,
+    blocActions(acts.slice(0, 3), d.semaine || ''),
     notes.length ? el('p', { className: 'info', style: 'margin:0' }, notes.join(' · ')) : null);
 }
 
@@ -849,8 +864,15 @@ async function blocEvolution(M) {
   const [k, r, mesure] = etat.serie.split('.');
   const points = photos.map((p) => ({ jour: p.jour, v: nombre(((p.comptes[k] || {})[r] || {})[mesure]) })).filter((p) => p.v != null);
   const zone = el('div', {}, courbe(points, mesure === 'total' ? 'abonnés' : 'vues sur 30 jours'));
-  const select = el('select', { style: 'max-width:420px', 'aria-label': 'Compte à afficher', onchange: (e) => { etat.serie = e.target.value; rendu(); } }, choix.map(([v, t]) => el('option', { value: v, selected: v === etat.serie }, t)));
-  return bloc('Évolution', photos.length + ' relevé' + (photos.length > 1 ? 's' : ''), select, zone);
+  const pastille = (actif, texte, cle) => el('button', { type: 'button', className: 'choix-pill' + (actif ? ' actif' : ''), 'aria-pressed': String(actif), onclick: () => { etat.serie = cle; rendu(); } }, texte);
+  const clients = [...new Set(choix.map(([v]) => v.split('.')[0]))];
+  const premierDe = (pred) => (choix.find(([v]) => pred(v.split('.'))) || [])[0];
+  const choixClient = el('div', { className: 'choix-ligne' }, clients.map((c) => pastille(c === k, (M[c] && M[c].nom) || c, (r && premierDe(([a, r2, m2]) => a === c && r2 === r && m2 === mesure)) || premierDe(([a]) => a === c))));
+  const reseaux = [...new Set(choix.map(([v]) => v.split('.')).filter(([a]) => a === k).map(([, r2]) => r2))];
+  const choixReseau = el('div', { className: 'choix-ligne' }, reseaux.map((r2) => pastille(r2 === r, NOMS[r2], premierDe(([a, b, m2]) => a === k && b === r2 && m2 === mesure) || premierDe(([a, b]) => a === k && b === r2))));
+  const mesures = choix.map(([v]) => v.split('.')).filter(([a, b]) => a === k && b === r).map(([, , m2]) => m2);
+  const choixMesure = mesures.length > 1 ? el('div', { className: 'choix-ligne' }, mesures.map((m2) => pastille(m2 === mesure, m2 === 'total' ? 'Abonnés' : 'Vues', k + '.' + r + '.' + m2))) : null;
+  return bloc('Évolution', photos.length + ' relevé' + (photos.length > 1 ? 's' : ''), el('div', { className: 'pile', style: 'gap:8px' }, choixClient, choixReseau, choixMesure), zone);
 }
 
 async function pageReseaux() {
