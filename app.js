@@ -459,9 +459,27 @@ async function pageAccueil() {
         tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length, '', allerA('a-faire', 'semaine')),
         tuile('RDV aujourd’hui', evtAuj, '', allerA('sept-jours')),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
+    blocTri(R.tri, auj),
     el('div', { className: 'deux-col' }, el('div', { className: 'col' }, bloc7), el('div', { className: 'col' }, blocAFaire)),
     blocRecap,
     graphes))];
+}
+
+function blocTri(T, auj) {
+  if (!T || !Array.isArray(T.lignes) || !T.lignes.length) return null;
+  const ICO = { agenda: '📅', festival: '🎤', brasserie: '🍺', agence: '📷', story: '📱', reunion: '🗣️', echeance: '⏳', veille: '🔎', info: '•' };
+  const ENTT = { festival: 'oes', brasserie: 'bc', agence: 'ao' };
+  const vieux = T.date && T.date !== auj;
+  return el('section', { className: 'bloc blanc carte-maquette tri-matin', id: 'tri-matin' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' },
+      el('h3', { className: 'titre-maquette' }, 'Tri du matin'),
+      el('span', { className: 'info' }, (vieux ? 'du ' + dateCourte(T.date) : 'ce matin') + (T.jfestival != null ? ' · J-' + T.jfestival + ' avant le festival' : ''))),
+    el('div', { className: 'pile', style: 'gap:10px' }, T.lignes.slice(0, 9).map((l) => el('div', { className: 'tri-ligne' + (l.type === 'festival' || l.type === 'brasserie' || l.type === 'agence' ? ' point-cle' : '') },
+      el('span', { className: 'tri-ico' }, ICO[l.type] || '•'),
+      el('div', { style: 'flex:1;min-width:0' }, l.titre ? el('b', {}, l.titre + ' ') : null, el('span', {}, l.texte || ''),
+        l.action ? el('div', { className: 'tri-action' }, '→ ' + l.action) : null,
+        l.lien && /^https:\/\//.test(l.lien) ? el('a', { className: 'lien', href: l.lien, target: '_blank', rel: 'noopener' }, ' Voir') : null),
+      ENTT[l.type] ? chip(ENTT[l.type]) : null))));
 }
 
 async function pageAnnuaire() {
