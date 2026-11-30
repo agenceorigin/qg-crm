@@ -103,6 +103,11 @@ async function chargerFiches() {
   if (!etat.archives) q = q.eq('archivee', false);
   const { data, error } = await q;
   if (error) { alerteErreur(error); etat.fiches = []; } else etat.fiches = data;
+  etat.photosFiches = {};
+  if (proprio() && (etat.fiches || []).length) {
+    const { data: ph } = await sb.from('coordonnees').select('fiche_id, photo').in('fiche_id', etat.fiches.map((f) => f.id)).not('photo', 'is', null);
+    if (ph && ph.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ph.map((x) => x.photo), 3600); const parChemin = {}; (u || []).forEach((x) => { if (x.signedUrl) parChemin[x.path] = x.signedUrl; }); ph.forEach((x) => { if (parChemin[x.photo]) etat.photosFiches[x.fiche_id] = parChemin[x.photo]; }); }
+  }
 }
 function alerteErreur(error) {
   console.error(error);
@@ -126,7 +131,7 @@ function pastilles(f) {
 const estMobile = () => window.matchMedia('(max-width: 700px)').matches;
 function carte(f) {
   return el('button', { className: 'carte', onclick: (e) => { if (e.currentTarget.dataset.glisse) return; ouvrirFiche(f); } },
-    el('b', {}, f.nom), f.description && el('span', { className: 'desc' }, f.description),
+    el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap;align-items:center' }, avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 38), el('b', {}, f.nom)), f.description && el('span', { className: 'desc' }, f.description),
     pastilles(f), f.prochaine_action && el('span', { className: 'action' }, '→ ' + f.prochaine_action));
 }
 /* ---------- glisser-déposer des fiches entre étapes (souris et doigt) ---------- */
@@ -217,7 +222,7 @@ function vueListe() {
   return el('table', {},
     el('thead', {}, el('tr', {}, ['Nom', 'Étape', 'Prochaine action', 'Échéance'].map((t) => el('th', {}, t)))),
     el('tbody', {}, liste.map((f) => el('tr', { className: 'cliquable', tabIndex: 0, onclick: () => ouvrirFiche(f), onkeydown: (e) => e.key === 'Enter' && ouvrirFiche(f) },
-      el('td', {}, el('b', {}, f.nom), el('br'), el('span', { className: 'info' }, f.description || '')),
+      el('td', {}, el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap' }, avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 34), el('div', {}, el('b', {}, f.nom), el('br'), el('span', { className: 'info' }, f.description || '')))),
       el('td', {}, E.etapes[f.etape] || ''), el('td', {}, f.prochaine_action || ''), el('td', {}, dateFr(f.echeance))))));
 }
 function vueTableau() {
@@ -1395,11 +1400,14 @@ async function ouvrirFiche(f) {
     archivee: el('input', { type: 'checkbox', checked: !!v.archivee, style: 'width:auto' })
   };
   const err = el('p', { className: 'erreur', role: 'alert' });
+  let ancPhoto = null, nouvPhoto = null;
   const coord = proprio() ? { email: el('input', { type: 'email', maxLength: 200 }), telephone: el('input', { type: 'tel', maxLength: 100 }), adresse: el('input', { maxLength: 300 }) } : null;
   if (coord && !nouveau) {
-    const { data } = await sb.from('coordonnees').select('email, telephone, adresse').eq('fiche_id', f.id).maybeSingle();
-    if (data) for (const k of Object.keys(coord)) coord[k].value = data[k] || '';
+    const { data } = await sb.from('coordonnees').select('email, telephone, adresse, photo').eq('fiche_id', f.id).maybeSingle();
+    if (data) { for (const k of Object.keys(coord)) coord[k].value = data[k] || ''; ancPhoto = data.photo || null; }
   }
+  const zonePhoto = el('div', { className: 'photo-zone' }, avatarPersonne({ nom: v.nom || '?' }, f && (etat.photosFiches || {})[f.id], 96));
+  const choixPhoto = proprio() ? el('input', { type: 'file', accept: 'image/*', onchange: () => { const fi = choixPhoto.files[0]; if (!fi) return; if (fi.size > 5242880) { err.textContent = 'Photo trop lourde (5 Mo maximum).'; choixPhoto.value = ''; return; } nouvPhoto = fi; zonePhoto.replaceChildren(el('img', { className: 'avatar-photo', src: URL.createObjectURL(fi), alt: '', style: 'width:96px;height:96px' })); } }) : null;
 
   const enregistrer = async (e) => {
     e.preventDefault(); err.textContent = '';
@@ -1427,6 +1435,14 @@ async function ouvrirFiche(f) {
       const c = { fiche_id: id, email: coord.email.value.trim() || null, telephone: coord.telephone.value.trim() || null, adresse: coord.adresse.value.trim() || null };
       const { error } = await sb.from('coordonnees').upsert(c);
       if (error) { err.textContent = 'Coordonnées non enregistrées.'; console.error(error); return; }
+      if (nouvPhoto) {
+        err.textContent = 'Envoi de la photo…';
+        const chemin = 'photos/fiche-' + id + '-' + Date.now() + '.' + (((nouvPhoto.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')) || 'jpg');
+        const { error: eu } = await sb.storage.from('pieces').upload(chemin, nouvPhoto, { contentType: nouvPhoto.type || 'image/jpeg', upsert: false });
+        if (eu) { err.textContent = 'Fiche enregistrée, mais la photo a été refusée.'; console.error(eu); return; }
+        await sb.from('coordonnees').update({ photo: chemin }).eq('fiche_id', id);
+        if (ancPhoto) await sb.storage.from('pieces').remove([ancPhoto]);
+      }
     }
     fermer(); await chargerFiches(); rendu();
   };
@@ -1534,6 +1550,7 @@ async function ouvrirFiche(f) {
 
   const form = el('form', { className: 'panneau', onsubmit: enregistrer, role: 'dialog', 'aria-label': nouveau ? E.ajout : v.nom },
     el('div', { className: 'actions entete' }, el('h2', {}, nouveau ? E.ajout : v.nom), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
+    choixPhoto && el('div', { className: 'ligne', style: 'gap:16px;align-items:center' }, zonePhoto, el('label', { className: 'info' }, 'Photo du contact', choixPhoto)),
     el('div', { className: 'grille' },
       el('label', { className: 'large' }, 'Nom', champs.nom),
       el('label', { className: 'large' }, 'Description', champs.description),
