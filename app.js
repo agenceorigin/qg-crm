@@ -1139,7 +1139,17 @@ async function pageValider() {
   const [c, { data: dem }] = await Promise.all([contenuQG('valider'), sb.from('demandes').select('*').eq('statut', 'a_valider').order('cree_le')]);
   const D = c.donnees || {}, E = Object.assign({}, c.etat || {});
   const recos = D.RECOS || [], PRIO = D.PRIO || {}, ESP = D.ESP || {};
-  const choisir = async (id, v) => { if (E[id] === v) delete E[id]; else E[id] = v; await majEtatQG('valider', E); rendu(); };
+  const ESP_DEM = { festival: 'festival', brasserie: 'brasserie', agence: 'agence', veilleuse: 'veilleuse' };
+  const lancer = async (r) => {
+    const t = ('Proposition validée par Camille dans « À valider » : ' + r.titre + '.\nConstat : ' + (r.chiffre || '') + ' ' + (r.constat || '') + '\nObjectif : ' + (r.impact || '') + '\nÉtapes prévues : ' + (r.etapes || []).map((e, i) => (i + 1) + '. ' + e).join(' ') +
+      '\nFais tout ce qui est possible avec tes outils en respectant les règles (rien d’envoyé, publié, payé ni créé dans l’agenda sans accord : prépare-le en brouillon). Dans ta réponse, donne les PREUVES : ce qui a été fait exactement, où (liens https à ouvrir pour vérifier), et ce qu’il me reste à faire.').slice(0, 3900);
+    const { data, error } = await sb.from('demandes').insert({ texte: t, espace: ESP_DEM[r.esp] || null }).select('id').single();
+    if (error) { alerteErreur(error); return; } E[r.id + ':d'] = data.id; };
+  const choisir = async (id, v) => { if (E[id] === v) delete E[id]; else { E[id] = v; const r = recos.find((x) => x.id === id); if (v === 'validee' && r && !E[id + ':d']) await lancer(r); } await majEtatQG('valider', E); rendu(); };
+  const idsDem = recos.map((r) => E[r.id + ':d']).filter(Boolean);
+  const { data: suivis } = idsDem.length ? await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').in('id', idsDem) : { data: [] };
+  const suivi = (r) => (suivis || []).find((x) => x.id === E[r.id + ':d']);
+  const prochainPassage = () => { const d = new Date(); const h = d.getHours(); const pas = [8, 10, 12, 14, 16, 18, 20].find((x) => x > h || (x === h && d.getMinutes() < 37)); return pas != null ? pas + ' h 37' : 'demain 8 h 37'; };
   const ouvertes = recos.filter((r) => !E[r.id] || E[r.id] === 'plus_tard');
   const traitees = recos.filter((r) => E[r.id] === 'validee' || E[r.id] === 'refusee');
   const carte = (r) => { const p = PRIO[r.prio] || ['', '#F3F4F6', '#374151'], es = ESP[r.esp] || [r.esp, '#F3F4F6', '#374151'];
@@ -1179,7 +1189,13 @@ async function pageValider() {
     bloc('Propositions des agents', ouvertes.length + ' à décider · clique une ligne pour le détail', tableauNotion([['Priorité', '110px'], ['Proposition'], ['Entité', '130px'], ['Gain', '120px'], ['', '130px']],
       triees.map((r) => ({ cellules: [pill(PRIO, r.prio), el('span', {}, el('b', {}, r.titre), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid', style: 'margin-left:6px' }, 'plus tard') : null), pill(ESP, r.esp), el('span', { className: 'info' }, r.temps || ''), actions(r)], detail: detail(r) })), 'Tout est décidé 🎉')),
     traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),
-      tableauNotion([['Décision', '110px'], ['Proposition'], ['', '90px']], traitees.map((r) => ({ cellules: [el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), r.titre, el('button', { className: 'btn btn-l mini', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler')] })))) : null))];
+      tableauNotion([['Décision', '110px'], ['Proposition'], ['Ce que l’agent a fait', '230px'], ['', '90px']], traitees.map((r) => { const sv = suivi(r);
+        const etatSuivi = E[r.id] !== 'validee' ? el('span', { className: 'info' }, '—')
+          : !sv ? el('div', { className: 'ligne', style: 'gap:6px' }, el('span', { className: 'pastille froid' }, 'Pas encore lancée'), el('button', { className: 'btn mini', onclick: async () => { await lancer(r); await majEtatQG('valider', E); rendu(); } }, 'Lancer'))
+          : sv.statut === 'envoyee' ? el('span', { className: 'pastille', style: 'background:#FFF4E3;color:#8A5A10' }, 'En file · passage à ' + prochainPassage())
+          : sv.statut === 'en_cours' ? el('span', { className: 'pastille', style: 'background:#FFF4E3;color:#8A5A10' }, 'En cours')
+          : el('span', { className: 'pastille chaud' }, (sv.statut === 'a_valider' ? 'Réponse à valider' : 'Fait') + (sv.repondu_le ? ' · ' + dateCourte(sv.repondu_le.slice(0, 10)) : ''));
+        return { cellules: [el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), r.titre, etatSuivi, el('button', { className: 'btn btn-l mini', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler')], detail: sv && sv.reponse ? el('div', { className: 'pile', style: 'gap:6px' }, el('b', {}, 'Réponse de l’agent' + (sv.repondu_le ? ' · ' + new Date(sv.repondu_le).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')), el('div', { className: 'brouillon' }, sv.reponse)) : null }; }))) : null))];
 }
 
 async function pageCR() {
