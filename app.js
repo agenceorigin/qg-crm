@@ -465,6 +465,7 @@ async function pageAccueil() {
         tuile('RDV aujourd’hui', evtAuj, '', allerA('sept-jours')),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
     blocTri(R.tri, auj),
+    blocBilan(R.bilan, auj),
     el('div', { className: 'deux-col' }, el('div', { className: 'col' }, bloc7), el('div', { className: 'col' }, blocAFaire)),
     blocRecap,
     graphes))];
@@ -485,6 +486,21 @@ function blocTri(T, auj) {
         l.action ? el('div', { className: 'tri-action' }, '→ ' + l.action) : null,
         l.lien && /^https:\/\//.test(l.lien) ? el('a', { className: 'lien', href: l.lien, target: '_blank', rel: 'noopener' }, ' Voir') : null),
       ENTT[l.type] ? chip(ENTT[l.type]) : null))));
+}
+
+function blocBilan(B, auj) {
+  const liste = Array.isArray(B) ? B : Array.isArray(B && B.instantanes) ? B.instantanes : [];
+  const d = liste.filter((x) => x && x.message).sort((a, b) => (a.semaine < b.semaine ? -1 : 1)).pop();
+  if (!d) return null;
+  if (auj && d.semaine && (new Date(auj) - new Date(d.semaine)) / 86400000 > 6) return null;
+  const lignes = String(d.message).split('\n').map((l) => l.trim()).filter(Boolean);
+  const titre = lignes[0] && /^bilan/i.test(lignes[0]) ? lignes.shift() : 'Bilan du lundi';
+  const ICO = (l) => /^↗/.test(l) ? ['📈', 'hausse'] : /^↘/.test(l) ? ['📉', 'baisse'] : /^devis/i.test(l) ? ['🧾', ''] : /^site/i.test(l) ? ['🌐', ''] : /^\d\./.test(l) ? ['✅', 'point-cle'] : /^3 actions/i.test(l) ? ['🎯', 'titre'] : ['•', 'note'];
+  return el('section', { className: 'bloc blanc carte-maquette tri-matin', id: 'bilan-lundi' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, titre), el('span', { className: 'info' }, d.semaine ? 'semaine du ' + dateCourte(d.semaine) : '')),
+    el('div', { className: 'pile', style: 'gap:8px' }, lignes.map((l) => { const [ic, cl] = ICO(l); const t = l.replace(/^[↗↘]\s*/, '');
+      const m = t.match(/^([^:]{2,40}) : (.*)$/);
+      return el('div', { className: 'tri-ligne ' + cl }, el('span', { className: 'tri-ico' }, ic), el('div', { style: 'flex:1;min-width:0' }, m ? [el('b', {}, m[1] + ' '), el('span', {}, m[2])] : el('span', {}, t))); })));
 }
 
 async function pageAnnuaire() {
@@ -1082,7 +1098,7 @@ async function pageCR() {
       enTete((RYTHME[k] || ['Compte rendu'])[0] + ' · ' + (R.lieu || ''), [(RYTHME[k] || [])[1], R.salle, R.destinataires && 'pour : ' + R.destinataires].filter(Boolean).join(' · ')),
       (() => { const A = R.actions || []; const n = (ck) => A.filter((a, i) => statut(i, a) === ck).length;
         return el('div', { className: 'tuiles' }, COLS.map(([ck, t, col]) => el('div', { className: 'tuile' }, el('span', {}, t), el('b', { style: 'color:' + col }, String(n(ck))))), el('div', { className: 'tuile', style: 'grid-column:1/-1' }, jauge(n('fait'), A.length, D[k] && D[k].accent, 'Actions terminées'))); })(),
-      bilan && Object.keys(bilan).length > 1 ? bloc('Bilan de la semaine', luLe({ lu: bilan.__lu }), rendreLibre(bilan)) : null,
+      blocBilan(bilan, null) || (bilan && !Array.isArray(bilan) && Object.keys(bilan).length > 1 ? bloc('Bilan de la semaine', luLe({ lu: bilan.__lu }), rendreLibre(bilan)) : null),
       el('div', { className: 'deux-col' },
         el('div', { className: 'col' },
           bloc('Ordre du jour', null, el('div', { className: 'pile' }, (R.odj || []).map(([t, d], i) => el('div', { className: 'evt' }, el('span', { className: 'heure' }, (i + 1) + '.'), el('span', { style: 'flex:1' }, t), el('span', { className: 'info' }, d))))),
