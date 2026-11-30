@@ -472,6 +472,16 @@ async function pageAccueil() {
     graphes))];
 }
 
+// Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
+function avecLiens(texte) {
+  const t = String(texte || ''), out = []; let i = 0; const re = /https:\/\/[^\s<>"')\]]+/g; let m;
+  while ((m = re.exec(t))) { if (m.index > i) out.push(t.slice(i, m.index)); let u = m[0].replace(/[.,;:!?»]+$/, '');
+    let nom = 'lien'; try { const h = new URL(u).hostname; nom = /docs\.google|drive\.google/.test(h) ? 'Drive' : /mail\.google/.test(h) ? 'Gmail' : /notion/.test(h) ? 'Notion' : /canva/.test(h) ? 'Canva' : /calendar\.google/.test(h) ? 'Agenda' : /abby/.test(h) ? 'Abby' : /claude\.ai/.test(h) ? 'Claude' : h.replace(/^www\./, ''); } catch (e) {}
+    out.push(el('a', { href: u, target: '_blank', rel: 'noopener', className: 'lien-doc', title: u }, '↗ Ouvrir · ' + nom)); i = m.index + u.length; }
+  if (i < t.length) out.push(t.slice(i));
+  return out;
+}
+
 function blocTri(T, auj) {
   if (!T || !Array.isArray(T.lignes) || !T.lignes.length) return null;
   const ICO = { agenda: '📅', festival: '🎤', brasserie: '🍺', agence: '📷', story: '📱', reunion: '🗣️', echeance: '⏳', veille: '🔎', info: '•' };
@@ -483,7 +493,7 @@ function blocTri(T, auj) {
       el('span', { className: 'info' }, (vieux ? 'du ' + dateCourte(T.date) : 'ce matin') + (T.jfestival != null ? ' · J-' + T.jfestival + ' avant le festival' : ''))),
     el('div', { className: 'pile', style: 'gap:10px' }, T.lignes.slice(0, 9).map((l) => el('div', { className: 'tri-ligne' + (l.type === 'festival' || l.type === 'brasserie' || l.type === 'agence' ? ' point-cle' : '') },
       el('span', { className: 'tri-ico' }, ICO[l.type] || '•'),
-      el('div', { style: 'flex:1;min-width:0' }, l.titre ? el('b', {}, l.titre + ' ') : null, el('span', {}, l.texte || ''),
+      el('div', { style: 'flex:1;min-width:0' }, l.titre ? el('b', {}, l.titre + ' ') : null, el('span', {}, avecLiens(l.texte || '')),
         l.action ? el('div', { className: 'tri-action' }, '→ ' + l.action) : null,
         l.lien && /^https:\/\//.test(l.lien) ? el('a', { className: 'lien', href: l.lien, target: '_blank', rel: 'noopener' }, ' Voir') : null),
       ENTT[l.type] ? chip(ENTT[l.type]) : null))));
@@ -499,7 +509,7 @@ function blocJournal(J) {
   return bloc('Ce que tes tâches automatiques ont fait', items.length + ' passages', tableauNotion([['Tâche'], ['Quand'], ['État'], ['Résultat']], lignes.map((x) => {
     const hist = items.filter((y) => y.tache === x.tache).slice(0, 8);
     return { cellules: [el('b', {}, x.tache), heure(x.quand), ok(x), el('span', { className: 'journal-resume' }, String(x.resultat || '').split('\n')[0])],
-      detail: el('div', { className: 'pile', style: 'gap:10px' }, hist.map((y) => el('div', {}, el('div', { className: 'info' }, heure(y.quand)), el('div', { className: 'journal-texte' }, String(y.resultat || ''))))) };
+      detail: el('div', { className: 'pile', style: 'gap:10px' }, hist.map((y) => el('div', {}, el('div', { className: 'info' }, heure(y.quand)), el('div', { className: 'journal-texte' }, avecLiens(String(y.resultat || '')))))) };
   }), 'Aucun passage enregistré pour l’instant.'));
 }
 
@@ -1126,7 +1136,7 @@ async function pageClaude() {
         d.statut === 'a_valider' && el('button', { className: 'btn mini', title: 'Valider', onclick: () => changer(d, 'validee') }, '✓'),
         d.statut === 'a_valider' && el('button', { className: 'btn btn-l mini', title: 'Refuser', onclick: async () => { if (await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »')) changer(d, 'refusee'); } }, '✕'),
         el('button', { className: 'btn btn-l mini', title: 'Supprimer', onclick: () => supprimer(d) }, '🗑'))],
-      detail: el('div', { className: 'pile', style: 'gap:6px' }, el('p', { style: 'margin:0;white-space:pre-wrap' }, d.texte), d.reponse ? el('div', { className: 'brouillon' }, d.reponse) : el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de réponse.')) }; };
+      detail: el('div', { className: 'pile', style: 'gap:6px' }, el('p', { style: 'margin:0;white-space:pre-wrap' }, d.texte), d.reponse ? el('div', { className: 'brouillon' }, avecLiens(d.reponse)) : el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de réponse.')) }; };
   const L = data || [], nb = (st) => L.filter((d) => d.statut === st).length;
   return [el('main', {}, el('div', { className: 'tableau large' },
     enTete('Demander à Claude', 'Lu chaque heure de 8 h à 20 h · tout reste en brouillon'),
@@ -1185,7 +1195,7 @@ async function pageValider() {
     (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), tableauNotion([['Demande'], ['Entité', '120px'], ['Décision', '170px']], dem.map((d) => ({
       cellules: [d.texte.length > 90 ? d.texte.slice(0, 90) + '…' : d.texte, d.espace ? chip(d.espace === 'veilleuse' ? 've' : d.espace) : '',
         el('div', { className: 'ligne', style: 'gap:4px' }, el('button', { className: 'btn mini', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, '✓ Valider'), el('button', { className: 'btn btn-l mini', onclick: async () => { if (!(await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »'))) return; await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, '✕'))],
-      detail: el('div', { className: 'brouillon' }, d.reponse || '') })))) : null,
+      detail: el('div', { className: 'brouillon' }, avecLiens(d.reponse || '')) })))) : null,
     bloc('Propositions des agents', ouvertes.length + ' à décider · clique une ligne pour le détail', tableauNotion([['Priorité', '110px'], ['Proposition'], ['Entité', '130px'], ['Gain', '120px'], ['', '130px']],
       triees.map((r) => ({ cellules: [pill(PRIO, r.prio), el('span', {}, el('b', {}, r.titre), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid', style: 'margin-left:6px' }, 'plus tard') : null), pill(ESP, r.esp), el('span', { className: 'info' }, r.temps || ''), actions(r)], detail: detail(r) })), 'Tout est décidé 🎉')),
     traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),
@@ -1195,7 +1205,7 @@ async function pageValider() {
           : sv.statut === 'envoyee' ? el('span', { className: 'pastille', style: 'background:#FFF4E3;color:#8A5A10' }, 'En file · passage à ' + prochainPassage())
           : sv.statut === 'en_cours' ? el('span', { className: 'pastille', style: 'background:#FFF4E3;color:#8A5A10' }, 'En cours')
           : el('span', { className: 'pastille chaud' }, (sv.statut === 'a_valider' ? 'Réponse à valider' : 'Fait') + (sv.repondu_le ? ' · ' + dateCourte(sv.repondu_le.slice(0, 10)) : ''));
-        return { cellules: [el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), r.titre, etatSuivi, el('button', { className: 'btn btn-l mini', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler')], detail: sv && sv.reponse ? el('div', { className: 'pile', style: 'gap:6px' }, el('b', {}, 'Réponse de l’agent' + (sv.repondu_le ? ' · ' + new Date(sv.repondu_le).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')), el('div', { className: 'brouillon' }, sv.reponse)) : null }; }))) : null))];
+        return { cellules: [el('span', { className: 'pastille ' + (E[r.id] === 'validee' ? 'chaud' : 'froid') }, E[r.id] === 'validee' ? 'Validée' : 'Refusée'), r.titre, etatSuivi, el('button', { className: 'btn btn-l mini', onclick: () => choisir(r.id, E[r.id]) }, 'Annuler')], detail: sv && sv.reponse ? el('div', { className: 'pile', style: 'gap:6px' }, el('b', {}, 'Réponse de l’agent' + (sv.repondu_le ? ' · ' + new Date(sv.repondu_le).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')), el('div', { className: 'brouillon' }, avecLiens(sv.reponse))) : null }; }))) : null))];
 }
 
 async function pageCR() {
