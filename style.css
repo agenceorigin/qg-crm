@@ -155,7 +155,12 @@ button.tuile{cursor:pointer}
 .lien-menu:hover{background:#E9E9EE}
 .lien-menu.on{background:#FFF;font-weight:600;box-shadow:0 1px 2px #0000000f}
 .lien-menu svg{flex:none}
-.pied-menu{flex:none;margin-top:auto;padding:14px 6px 0;display:flex;align-items:center;gap:10px}
+.pied-menu{flex:none;margin-top:auto;padding:14px 6px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rester-co{width:100%;display:flex;align-items:center;gap:10px;padding:10px 4px 12px;margin-bottom:2px;border-bottom:1px solid #E5E7EB;font-size:12.5px;line-height:1.3;cursor:pointer}
+.rester-co small{color:#3C3C4399;font-size:11.5px}
+.rester-co .interrupteur{width:40px;height:24px}
+.rester-co .interrupteur span{width:18px;height:18px}
+.rester-co .interrupteur.on span{left:19px}
 .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#C08A6A,#6B4226);color:#FFF;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
 .coque > .haut .sortir{position:static;border:0;background:transparent;padding:6px;border-radius:8px;display:flex}
 .coque > .haut .sortir:hover{background:#E9E9EE}
@@ -356,7 +361,8 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
   .lien-menu:hover,.coque > .haut .sortir:hover{background:#26262B}
   .lien-menu.on{background:#2A2A30;box-shadow:none;color:#F0C9A8 !important}
   .lien-menu.on svg{color:#F0C9A8 !important}
-  .pied-menu span span{color:#8A8A94 !important}
+  .pied-menu span span,.rester-co small{color:#8A8A94 !important}
+  .rester-co{border-color:#2F2F35}
   .menu .sec{color:#7C7C86}
   .haut{background:#1B1B1FF2;border-color:#2A2A30}
   input,select,textarea{background:#18181B;border-color:#34343A;color:#E7E7EA}

@@ -39,6 +39,7 @@ const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : ['agence'];
 /* ---------- inactivité : déconnexion automatique ---------- */
 let minuteur;
 const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') === '1'; } catch (e) { return false; } };
+function basculerConfiance() { try { if (confiance()) localStorage.removeItem('qg_appareil_confiance'); else localStorage.setItem('qg_appareil_confiance', '1'); } catch (e) { /* stockage indisponible */ } reArmer(); rendu(); }
 function reArmer() { clearTimeout(minuteur); if (etat.session && !confiance()) minuteur = setTimeout(() => deconnexion('Déconnectée après ' + MINUTES_INACTIVITE + ' minutes sans activité.'), MINUTES_INACTIVITE * 60000); }
 ['click', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, reArmer, { passive: true }));
 
@@ -1429,7 +1430,6 @@ async function pageReglages() {
   const actives = CHOIX_ALERTES.filter(([k]) => D[k]).length;
   return [el('main', {}, el('div', { className: 'tableau', style: 'max-width:720px' },
     enTete('Réglages des alertes', 'Tu choisis ce qui sonne sur ton téléphone. Le reste attend dans l’appli.'),
-    bloc('Cet appareil', null, ligne('Rester connectée sur cet appareil', 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, ici seulement. À activer uniquement sur ton Mac et ton téléphone, jamais sur un ordinateur partagé. « Se déconnecter » reste possible à tout moment.', confiance(), () => { try { if (confiance()) localStorage.removeItem('qg_appareil_confiance'); else localStorage.setItem('qg_appareil_confiance', '1'); } catch (e) { /* stockage indisponible */ } reArmer(); rendu(); })),
     bloc('Ce qui m’alerte', actives + ' sur ' + CHOIX_ALERTES.length, ...CHOIX_ALERTES.map(([k, t, d]) => ligne(t, d, D[k], () => { D[k] = !D[k]; enregistrer(); }))),
     bloc('Quand', null,
       ...[['8', 'Le matin', 'vers 8 h 15'], ['13', 'Le midi', 'vers 13 h 15'], ['18', 'Le soir', 'vers 18 h 15']].map(([h, t, d]) => ligne(t, d, D.creneaux[h], () => { D.creneaux[h] = !D.creneaux[h]; enregistrer(); })),
@@ -1534,6 +1534,9 @@ async function rendu() {
           return el('button', { className: 'lien-menu' + (on ? ' on' : ''), 'aria-current': on ? 'page' : 'false', style: on ? 'color:' + acc : '', onclick: () => aller(id) },
             icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]).flat(),
       el('div', { className: 'pied-menu' },
+        el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
+          el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
+          el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée sur cet appareil', onclick: basculerConfiance }, el('span', {}))),
         el('span', { className: 'avatar' }, 'CA'), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : ''), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
