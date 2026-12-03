@@ -843,10 +843,13 @@ async function apercuDoc(d) {
           el('button', { className: 'btn btn-l', onclick: fermer }, 'Fermer'))),
       zonePdf));
   document.body.append(voile);
+  let blob = null;
+  try { blob = await (await fetch(data.signedUrl)).blob(); } catch (e) { /* réseau */ }
   try {
-    const pdfjs = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
-    const doc = await pdfjs.getDocument({ data: await (await fetch(data.signedUrl)).arrayBuffer() }).promise;
+    const pdfjs = await import('https://esm.sh/pdfjs-dist@4.0.379/build/pdf.min.mjs?raw');
+    const src = await (await fetch('https://esm.sh/pdfjs-dist@4.0.379/build/pdf.worker.min.mjs?raw')).text();
+    pdfjs.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
+    const doc = await pdfjs.getDocument({ data: await blob.arrayBuffer() }).promise;
     zonePdf.replaceChildren();
     const largeur = Math.min(zonePdf.clientWidth - 32, 900), ratio = window.devicePixelRatio || 1;
     for (let i = 1; i <= doc.numPages; i++) {
@@ -854,7 +857,7 @@ async function apercuDoc(d) {
       const cv = el('canvas', { className: 'apercu-page' }); cv.width = vp.width; cv.height = vp.height; cv.style.width = (vp.width / ratio) + 'px';
       zonePdf.append(cv); await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     }
-  } catch (e) { console.error(e); zonePdf.replaceChildren(el('iframe', { className: 'apercu-pdf', src: data.signedUrl, title: d.type + ' ' + d.num })); }
+  } catch (e) { console.error(e); if (blob) zonePdf.replaceChildren(el('iframe', { className: 'apercu-pdf', src: URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })), title: d.type + ' ' + d.num })); }
 }
 async function blocDevisFactures(nomF, descF) {
   const normal = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
