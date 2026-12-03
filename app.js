@@ -538,6 +538,35 @@ const NOM_ENT = { oes: 'Festival', bc: 'Brasserie', ao: 'Agence', ve: 'Veilleuse
 const COUL_ENT = (k) => k === 'auto' ? '#6B7280' : (ENT[k] || ENT.perso)[2];
 function titreCourt(t, n = 60) { t = String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+· /, '').trim();
   const c = t.split(/(?<=[.!?])\s|\s·\s|\s:\s|\s—\s/)[0]; t = c.length >= 12 ? c : t; return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; }
+// Explication en clair des tâches automatiques (le texte brut de l'agent reste en « détail technique »)
+const TACHES_AUTO = {
+  'Relevé du site et des réseaux': 'Chaque jour, récupère les chiffres de ton site, de tes réseaux, de tes devis et de tes avis Google.',
+  'Copie des relevés et finances': 'Recopie ces chiffres dans le QG pour tes graphiques.',
+  'Demandes depuis l\'appli': 'Fait travailler les agents sur les demandes envoyées depuis le QG.',
+  'Alertes': 'Vérifie que tout marche et te prévient s’il y a un souci.',
+  'Posts Agence Origin': 'Prépare les posts de l’agence.',
+  'Tri du matin': 'Chaque matin, fait le point sur ta journée.',
+  'Bilan du lundi': 'Chaque lundi, fait le bilan de la semaine.' };
+const NOMS_CLAIRS = [[/admin(istration)? du site/i, 'l’admin de ton site agence-origin.fr'], [/search console|\bSC\b/i, 'Google Search Console (stats Google du site)'], [/veilleuse/i, 'l’admin de Veilleuse'], [/notion/i, 'Notion'], [/supabase/i, 'Supabase (la base du QG)'], [/meta|facebook|instagram/i, 'Meta (Facebook/Instagram)'], [/abby/i, 'Abby'], [/gmail/i, 'Gmail'], [/drive/i, 'Google Drive']];
+function expliquerAuto(x) {
+  const t = String(x.long || x.texte || ''), aFaire = [];
+  const reco = [...t.matchAll(/(?:reconnexion|connexion)[^.;\n]*?(?:nécessaire|à refaire|demandée)[^.;\n]*/gi)].map((m) => m[0]).join(' ');
+  const services = NOMS_CLAIRS.filter(([re]) => re.test(reco)).map(([, n]) => n);
+  if (services.length) aFaire.push('Te reconnecter à : ' + services.join(', ') + '.');
+  else if (reco) aFaire.push('Une connexion est à refaire (voir le détail technique).');
+  if (/non mis à jour|pas mis à jour|en attente/i.test(t) && !aFaire.length) aFaire.push('Une mise à jour n’a pas pu se faire : regarde le détail technique.');
+  const val = (t.match(/(\d+)\s+demandes?[^.]*?à valider/i) || [])[1];
+  if (val) aFaire.push(val + ' réponse' + (val > 1 ? 's' : '') + ' à valider dans « À valider ».');
+  return { role: TACHES_AUTO[x.type] || 'Tâche automatique.', ok: x.etat !== 'probleme' && !services.length, aFaire };
+}
+function detailFil(x) {
+  if (x.qui !== 'auto') return [el('div', { className: 'journal-texte' }, avecLiens(x.long || x.texte))];
+  const e = expliquerAuto(x);
+  return [el('p', { className: 'expl-role' }, e.role),
+    el('p', { className: 'expl-etat ' + (e.ok ? 'ok' : 'pb') }, e.ok ? '✓ Fait, tout va bien.' : '⚠ Fait en partie : il y a un souci.'),
+    e.aFaire.length ? el('div', { className: 'expl-afaire' }, el('b', {}, '👉 À faire pour toi'), el('ul', {}, e.aFaire.map((a) => el('li', {}, a)))) : el('p', { className: 'info', style: 'margin:0' }, 'Rien à faire pour toi.'),
+    el('details', { className: 'expl-tech' }, el('summary', {}, 'Détail technique'), el('div', { className: 'journal-texte' }, avecLiens(x.long || x.texte)))];
+}
 function ligneFil(x, avecJour) {
   const d = new Date(x.q), h = isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', avecJour ? { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(d);
   const k = entFil(x), pb = x.etat === 'probleme';
@@ -545,8 +574,8 @@ function ligneFil(x, avecJour) {
     el('summary', {}, el('span', { className: 'fil-heure' }, h), el('i', { className: 'fil-point', style: 'background:' + COUL_ENT(k), title: NOM_ENT[k] }),
       el('span', { className: 'fil-ico', title: QUI_FIL[x.qui][1] }, QUI_FIL[x.qui][0]),
       el('span', { className: 'fil-titre' }, el('b', {}, x.type), ' ', x.qui === 'auto' ? '' : titreCourt(x.texte, 55)),
-      pb ? el('span', { className: 'pastille', style: 'background:#FDECEC;color:#B42318' }, '⚠') : null),
-    el('div', { className: 'fil-detail' }, el('div', { className: 'journal-texte' }, avecLiens(x.long || x.texte)),
+      pb ? el('span', { className: 'pastille', style: 'background:#FDECEC;color:#B42318' }, '⚠ à regarder') : null),
+    el('div', { className: 'fil-detail' }, ...detailFil(x),
       x.page ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.page = x.page; rendu(); window.scrollTo(0, 0); } }, x.page === 'valider' ? 'Aller valider →' : 'Ouvrir →') : null));
 }
 function compteParEnt(ev) { const c = {}; ev.forEach((x) => { const k = entFil(x); c[k] = (c[k] || 0) + 1; }); return c; }
