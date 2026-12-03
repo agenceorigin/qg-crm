@@ -825,6 +825,7 @@ async function apercuDoc(d) {
   const { data, error } = await sb.storage.from('pieces').createSignedUrl(d.path, 3600);
   if (error || !data) { window.alert('Ce document n’est pas encore dans le QG.'); return; }
   const nomFichier = (d.num || 'document').replace(/[^A-Za-z0-9 _-]/g, '') + '.pdf';
+  const zonePdf = el('div', { className: 'apercu-zone' }, el('p', { className: 'info', style: 'margin:auto' }, 'Chargement du document…'));
   const fermer = () => voile.remove();
   const envoyer = async () => {
     try { const blob = await (await fetch(data.signedUrl)).blob(); const fichier = new File([blob], nomFichier, { type: 'application/pdf' });
@@ -840,8 +841,20 @@ async function apercuDoc(d) {
           el('button', { className: 'btn', onclick: envoyer }, '✉️ Envoyer'),
           el('a', { className: 'btn btn-l', href: data.signedUrl, download: nomFichier, target: '_blank', rel: 'noopener' }, '⬇︎ Télécharger'),
           el('button', { className: 'btn btn-l', onclick: fermer }, 'Fermer'))),
-      el('iframe', { className: 'apercu-pdf', src: data.signedUrl + '#view=FitH', title: d.type + ' ' + d.num })));
+      zonePdf));
   document.body.append(voile);
+  try {
+    const pdfjs = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: await (await fetch(data.signedUrl)).arrayBuffer() }).promise;
+    zonePdf.replaceChildren();
+    const largeur = Math.min(zonePdf.clientWidth - 32, 900), ratio = window.devicePixelRatio || 1;
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: (largeur / v1.width) * ratio });
+      const cv = el('canvas', { className: 'apercu-page' }); cv.width = vp.width; cv.height = vp.height; cv.style.width = (vp.width / ratio) + 'px';
+      zonePdf.append(cv); await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    }
+  } catch (e) { console.error(e); zonePdf.replaceChildren(el('iframe', { className: 'apercu-pdf', src: data.signedUrl, title: d.type + ' ' + d.num })); }
 }
 async function blocDevisFactures(nomF, descF) {
   const normal = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
