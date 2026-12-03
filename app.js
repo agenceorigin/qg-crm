@@ -340,7 +340,7 @@ function blocCalendrierMois(items, auj) {
   const cases = [...Array(premier)].map(() => el('span', { className: 'cal-vide' }));
   for (let j = 1; j <= nbJ; j++) { const d = cle(j), ev = par[d] || [];
     cases.push(el('button', { className: 'cal-jour' + (d === auj ? ' auj' : '') + (d < auj ? ' passe' : '') + (sel === d ? ' sel' : '') + (ev.length ? ' plein' : ''), onclick: () => { etat.jourCal = sel === d ? null : d; rendu(); } },
-      el('span', { className: 'cal-n' }, String(j)), el('span', { className: 'cal-points' }, ev.slice(0, 4).map((x) => el('i', { style: 'background:' + (ENT[x.e] || ENT.perso)[2] }))))); }
+      el('span', { className: 'cal-n' }, String(j)), el('span', { className: 'cal-points' }, ev.slice(0, 3).map((x) => el('i', { style: 'background:' + vif(x.e) }))))); }
   const liste = sel ? (par[sel] || []) : items.filter((x) => x.d >= auj).slice(0, 4);
   return el('section', { className: 'bloc blanc carte-maquette', id: 'calendrier' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' },
@@ -350,7 +350,7 @@ function blocCalendrierMois(items, auj) {
     el('div', { className: 'cal-grille' }, ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => el('span', { className: 'cal-tete' }, x)), cases),
     el('p', { className: 'info', style: 'margin:4px 0 0;font-weight:600' }, sel ? new Date(sel + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Prochains événements'),
     liste.length ? el('div', { className: 'liste-jour' }, liste.map((x) => el('a', { className: 'cal-evt', href: 'https://calendar.google.com/calendar/r/day/' + x.d.replace(/-/g, '/'), target: '_blank', rel: 'noopener' },
-      el('i', { className: 'fil-point', style: 'background:' + (ENT[x.e] || ENT.perso)[2] }), el('span', { className: 'cal-h' }, sel ? (x.h ? x.h.replace(':', ' h ') : 'journée') : dateCourte(x.d)), el('span', { className: 'jour-titre' }, x.t)))) : el('p', { className: 'info', style: 'margin:0' }, 'Rien de prévu.'));
+      badgeEnt(ENT[x.e] ? x.e : 'perso'), el('span', { className: 'cal-h' }, sel ? (x.h ? x.h.replace(':', ' h ') : 'journée') : dateCourte(x.d)), el('span', { className: 'jour-titre' }, x.t)))) : el('p', { className: 'info', style: 'margin:0' }, 'Rien de prévu.'));
 }
 async function pageAccueil() {
   await chargerReleves();
@@ -488,15 +488,15 @@ async function pageAccueil() {
   const cartes = el('div', { className: 'ent-cartes' }, CARTES.map(([k, nom, esp]) => {
     const its = elems.filter((x) => canon(x.ent) === k), ret = its.filter((x) => x.d && x.d < auj).length;
     const val = (aValider || []).filter((d) => canon(d.espace) === k).length, rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
-    return el('button', { className: 'ent-carte' + (fEnt === k ? ' actif' : ''), style: '--c:' + (ENT[k] || ENT.perso)[2], onclick: () => { etat.filtreEnt = fEnt === k ? 'tout' : k; rendu(); } },
-      el('span', { className: 'ent-nom' }, nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'à faire'),
+    return el('button', { className: 'ent-carte' + (fEnt === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fEnt === k ? 'tout' : k; rendu(); } },
+      el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'à faire'),
       el('span', { className: 'ent-mini' }, ret ? el('em', { className: 'rouge' }, ret + ' en retard') : null, val ? el('em', {}, val + ' à valider') : null, rdv ? el('em', {}, rdv + ' RDV') : null));
   }));
   // liste du jour : en retard + 2 jours + RDV du jour, une ligne courte chacune, détail au clic
   const duJour = [...(parJour[auj] || []).map((x) => ({ texte: (x.h ? x.h.replace(':', ' h ') + ' · ' : '') + x.t, ent: x.e, rdv: true })),
     ...elems.filter((x) => x.p === 'urgent')].filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
   const ligneJour = (x) => el('details', { className: 'jour-item' },
-    el('summary', {}, x.case || el('span', { className: 'case-vide' }, x.rdv ? '📅' : ''), el('i', { className: 'fil-point', style: 'background:' + (ENT[canon(x.ent)] || ENT.perso)[2] }),
+    el('summary', {}, x.case || el('span', { className: 'case-vide' }, x.rdv ? '📅' : ''), badgeEnt(canon(x.ent)),
       el('span', { className: 'jour-titre' }, titreCourt(x.texte, 70)), x.d ? el('span', { className: 'faire-date' + (x.d < auj ? ' urgente' : '') }, x.d < auj ? 'en retard' : jusqua(x.d)) : null),
     el('div', { className: 'fil-detail' }, el('div', { className: 'journal-texte' }, x.texte), x.action ? el('button', { className: 'btn btn-l mini', onclick: x.action }, 'Ouvrir la fiche →') : null));
   const nbVal = (aValider || []).length;
@@ -553,11 +553,15 @@ async function chargerFil(jours = 14) {
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
 }
+const VIF = { oes: '#F26B21', bc: '#E8A600', ao: '#D63384', ve: '#7C5CFF', cn: '#0EA5A4', perso: '#9CA3AF', auto: '#64748B' };
+const LETTRE = { oes: 'F', bc: 'B', ao: 'A', ve: 'V', cn: 'C', perso: 'P', auto: '⚙' };
+const vif = (k) => VIF[k] || VIF.perso;
+const badgeEnt = (k, titre) => el('span', { className: 'badge-ent', style: 'background:' + vif(k), title: titre || '' }, LETTRE[k] || '•');
 const ENT_FIL = { festival: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao', veilleuse: 've', oes: 'oes', bc: 'bc', ao: 'ao', ve: 've' };
 const QUI_FIL = { qg: ['📝', 'Ajouté dans le QG'], agent: ['🤖', 'Agents'], auto: ['⏰', 'Tâche automatique'] };
 const entFil = (x) => ENT_FIL[x.ent] || (x.qui === 'auto' ? 'auto' : 'perso');
 const NOM_ENT = { oes: 'Festival', bc: 'Brasserie', ao: 'Agence', ve: 'Veilleuse', perso: 'Perso', auto: 'Automatique' };
-const COUL_ENT = (k) => k === 'auto' ? '#6B7280' : (ENT[k] || ENT.perso)[2];
+const COUL_ENT = (k) => vif(k);
 function titreCourt(t, n = 60) { t = String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+· /, '').trim();
   const c = t.split(/(?<=[.!?])\s|\s·\s|\s:\s|\s—\s/)[0]; t = c.length >= 12 ? c : t; return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; }
 // Explication en clair des tâches automatiques (le texte brut de l'agent reste en « détail technique »)
@@ -593,7 +597,7 @@ function ligneFil(x, avecJour) {
   const d = new Date(x.q), h = isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', avecJour ? { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(d);
   const k = entFil(x), pb = x.etat === 'probleme';
   return el('details', { className: 'fil-ligne' },
-    el('summary', {}, el('span', { className: 'fil-heure' }, h), el('i', { className: 'fil-point', style: 'background:' + COUL_ENT(k), title: NOM_ENT[k] }),
+    el('summary', {}, el('span', { className: 'fil-heure' }, h), badgeEnt(k, NOM_ENT[k]),
       el('span', { className: 'fil-ico', title: QUI_FIL[x.qui][1] }, QUI_FIL[x.qui][0]),
       el('span', { className: 'fil-titre' }, el('b', {}, x.type), ' ', x.qui === 'auto' ? '' : titreCourt(x.texte, 55)),
       pb ? el('span', { className: 'pastille', style: 'background:#FDECEC;color:#B42318' }, '⚠ à regarder') : null),
@@ -603,7 +607,7 @@ function ligneFil(x, avecJour) {
 function compteParEnt(ev) { const c = {}; ev.forEach((x) => { const k = entFil(x); c[k] = (c[k] || 0) + 1; }); return c; }
 function pastillesEnt(c, onclick, actif) {
   return el('div', { className: 'ent-pastilles' }, ['oes', 'bc', 'ao', 've', 'perso', 'auto'].filter((k) => c[k]).map((k) =>
-    el('button', { className: 'ent-pastille' + (actif === k ? ' actif' : ''), style: '--c:' + COUL_ENT(k), onclick: onclick ? () => onclick(k) : null }, el('i', {}), NOM_ENT[k], el('b', {}, String(c[k])))));
+    el('button', { className: 'ent-pastille' + (actif === k ? ' actif' : ''), style: '--c:' + COUL_ENT(k), onclick: onclick ? () => onclick(k) : null }, badgeEnt(k), NOM_ENT[k], el('b', {}, String(c[k])))));
 }
 function blocNouveautes(ev) {
   const hier = ajouterJours(-1), recents = ev.filter((x) => String(x.q).slice(0, 10) >= hier);
@@ -1368,8 +1372,8 @@ async function pageValider() {
   const ESP_K = { festival: 'oes', brasserie: 'bc', agence: 'ao', veilleuse: 've' };
   const valDem = async (d, statut) => { if (statut === 'refusee' && !(await demanderMotif(d.espace, 'Réponse refusée : ' + titreCourt(d.texte, 80)))) return; await sb.from('demandes').update({ statut }).eq('id', d.id); rendu(); };
   const carteDem = (d) => { const k = ESP_K[d.espace] || 'perso', agent = (String(d.texte).match(/^Agent ([^·]+)·/) || [])[1];
-    return el('details', { className: 'val-carte', style: '--c:' + (ENT[k] || ENT.perso)[2] },
-      el('summary', {}, el('i', { className: 'fil-point', style: 'background:var(--c)' }),
+    return el('details', { className: 'val-carte', style: '--c:' + vif(k) },
+      el('summary', {}, badgeEnt(k),
         el('div', { style: 'flex:1;min-width:0' }, el('span', { className: 'val-ent' }, (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '')), el('b', { className: 'val-titre' }, titreCourt(d.texte, 70))),
         el('button', { className: 'btn mini', onclick: (e) => { e.preventDefault(); valDem(d, 'validee'); } }, '✓ OK'),
         el('button', { className: 'btn btn-l mini', onclick: (e) => { e.preventDefault(); valDem(d, 'refusee'); } }, '✕')),
@@ -1377,7 +1381,7 @@ async function pageValider() {
   const parE = {}; (dem || []).forEach((d) => { const k = ESP_K[d.espace] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('h1', { className: 'bonjour' }, 'À valider'),
-    el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + (ENT[k] || ENT.perso)[2] }, el('i', {}), (ENT[k] || ENT.perso)[0], el('b', {}, String(n)))),
+    el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + vif(k) }, badgeEnt(k), (ENT[k] || ENT.perso)[0], el('b', {}, String(n)))),
       ouvertes.length ? el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, el('i', {}), 'Propositions', el('b', {}, String(ouvertes.length))) : null),
     (dem || []).length ? el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, 'Réponses des agents'),
       el('p', { className: 'info', style: 'margin:0' }, 'Clique une ligne pour lire ce que l’agent a fait.'),
