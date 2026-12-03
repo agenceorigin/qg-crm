@@ -610,3 +610,65 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 .info-ligne{display:grid;grid-template-columns:1fr 2fr auto;gap:6px;align-items:start}
 .info-ligne textarea{min-height:38px;resize:vertical}
 @media (max-width:900px){.inter-ligne{grid-template-columns:1fr 1fr}.info-ligne{grid-template-columns:1fr}}
+
+/* Mode sombre : passe générale de lisibilité (textes gris foncés, fonds blancs, traits clairs) */
+@media (prefers-color-scheme:dark){
+html .chargement{color:#D4D4D8}
+html .connexion p{color:#D4D4D8}
+html label{color:#D4D4D8}
+html .vide{color:#D4D4D8}
+html .note small{color:#D4D4D8}
+html .jauge{background:#1F1F23}
+.echange{border-top-color:#34343A}
+@media (prefers-reduced-motion:reduce){.voyant.travaille{animation:none}}
+.reglage{border-top-color:#34343A}
+html .miniature{background:#1F1F23}
+html .sem-tete{color:#D4D4D8}
+html .mois-tete{color:#D4D4D8}
+html .mois-num{color:#D4D4D8}
+html .carte-stat{background:#1F1F23;border-color:#34343A}
+html .anneau-centre{color:#ECECEF}
+html .sept-n{color:#D4D4D8}
+html .sept-j{color:#D4D4D8}
+html tr.groupe-debut td{border-top-color:#34343A}
+html .recadre-vue{background:#1F1F23}
+html .div-g{border-right-color:#34343A}
+html .tri-ligne.note{color:#D4D4D8}
+html .histo-col span{color:#D4D4D8}
+html .recap-chiffres{color:#D4D4D8}
+html .recap-chiffres b{color:#ECECEF}
+html .fil-ligne{border-top-color:#34343A}
+html .fil-ligne.carte-clic:hover{background:#1F1F23}
+html .fil-heure{color:#D4D4D8}
+html .fil-texte{color:#D4D4D8}
+html .ent-sous{color:#D4D4D8}
+html .jour-item, html .fil-ligne{border-top-color:#34343A}
+html .jour-item>summary:hover, html .fil-ligne>summary:hover{background:#1F1F23}
+html .fil-detail{color:#D4D4D8}
+html .fil-ligne .fil-heure{color:#D4D4D8}
+html .ent-pastille{border-color:#34343A}
+html .ent-pastille.actif i{background:#1F1F23}
+.val-carte{border-top-color:#34343A}
+html .val-carte>summary:hover{background:#1F1F23}
+html .expl-role{color:#D4D4D8}
+html .expl-afaire{background:#1F1F23}
+html .expl-tech>summary{color:#D4D4D8}
+html .expl-tech .journal-texte{color:#D4D4D8}
+html .cal-jour:hover{background:#1F1F23}
+html .cal-evt{border-top-color:#34343A}
+html .cal-evt:hover{background:#1F1F23}
+html .cal-h{color:#D4D4D8}
+html .ent-pastille b{color:#ECECEF}
+html .val-ent{color:#D4D4D8}
+html .doc-ligne{border-top-color:#34343A}
+html .doc-clic{border-top-color:#34343A}
+html .doc-clic:hover{background:#1F1F23}
+html .apercu-boite{background:#1F1F23}
+html .apercu-tete{border-bottom-color:#34343A}
+html .pub-table th, html .pub-table td{border-bottom-color:#34343A}
+html .evt-vignette{background:#1F1F23}
+html .page-props label{color:#D4D4D8}
+html .page-ajout-fichier{border-color:#34343A}
+.fil-detail,.fil-detail p,.fil-detail li{color:#D4D4D8}
+.fil-ligne,.jour-item{border-top-color:#2F2F35}
+}
