@@ -1821,7 +1821,11 @@ sb.auth.onAuthStateChange((evt, session) => {
 });
 let dernierMobile = estMobile();
 window.addEventListener('resize', () => { if (etat.session && estMobile() !== dernierMobile) { dernierMobile = estMobile(); rendu(); } });
-window.addEventListener('focus', async () => { if (etat.session && !document.querySelector('.voile')) { await chargerFiches(); rendu(); } });
+// Rafraîchit seulement si on revient après plus de 10 minutes d'absence, sans perdre l'endroit où l'on était.
+let quitteLe = Date.now();
+window.addEventListener('blur', () => { quitteLe = Date.now(); });
+window.addEventListener('focus', async () => { if (!etat.session || document.querySelector('.voile') || Date.now() - quitteLe < 10 * 60000) return;
+  const y = window.scrollY; await chargerFiches(); await rendu(); window.scrollTo(0, y); });
 
 if (URL_SUPABASE.includes('A-REMPLACER') || CLE_PUBLIQUE.includes('A-REMPLACER')) {
   app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, el('form', {}, el('h1', {}, 'Réglage à faire'), el('p', {}, 'Renseigne l’adresse et la clé publique de ton projet Supabase dans config.js.'))));
