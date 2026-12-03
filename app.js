@@ -107,7 +107,9 @@ async function chargerFiches() {
   etat.fichesEspace = etat.espace;
   etat.photosFiches = {};
   if (proprio() && (etat.fiches || []).length) {
-    const { data: ph } = await sb.from('coordonnees').select('fiche_id, photo').in('fiche_id', etat.fiches.map((f) => f.id)).not('photo', 'is', null);
+    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs').in('fiche_id', etat.fiches.map((f) => f.id));
+    etat.coordFiches = {}; (tout || []).forEach((x) => { etat.coordFiches[x.fiche_id] = x; });
+    const ph = (tout || []).filter((x) => x.photo);
     if (ph && ph.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ph.map((x) => x.photo), 3600); const parChemin = {}; (u || []).forEach((x) => { if (x.signedUrl) parChemin[x.path] = x.signedUrl; }); ph.forEach((x) => { if (parChemin[x.photo]) etat.photosFiches[x.fiche_id] = parChemin[x.photo]; }); }
   }
 }
@@ -298,7 +300,9 @@ async function pageCrm() {
     return el('button', { className: 'trombi', onclick: () => ouvrirFiche(f) },
       avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 84),
       el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
-      (() => { const k = normNom(f.nom.split('·')[0]); const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
+      (() => { const cf = (etat.coordFiches || {})[f.id] || {}; const k = normNom(f.nom.split('·')[0]); const stock = (cf.interlocuteurs || []).map((x) => [x.prenom, x.nom].filter(Boolean).join(' ')).filter(Boolean);
+        if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
+        const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
       statutFiche(f),
       f.prochaine_action ? el('span', { className: 'trombi-sujet' }, '→ ' + f.prochaine_action) : null); };
@@ -2113,11 +2117,27 @@ async function ouvrirFiche(f) {
   };
   const err = el('p', { className: 'erreur', role: 'alert' });
   let ancPhoto = null, nouvPhoto = null;
-  const coord = proprio() ? { email: el('input', { type: 'email', maxLength: 200 }), telephone: el('input', { type: 'tel', maxLength: 100 }), adresse: el('input', { maxLength: 300 }) } : null;
+  const coord = proprio() ? { societe: el('input', { maxLength: 300, placeholder: 'Nom de la société, de l’association…' }), email: el('input', { type: 'email', maxLength: 200 }), telephone: el('input', { type: 'tel', maxLength: 100 }), adresse: el('input', { maxLength: 300 }), inter: [], infos: [] } : null;
   if (coord && !nouveau) {
-    const { data } = await sb.from('coordonnees').select('email, telephone, adresse, photo').eq('fiche_id', f.id).maybeSingle();
-    if (data) { for (const k of Object.keys(coord)) coord[k].value = data[k] || ''; ancPhoto = data.photo || null; }
+    const { data } = await sb.from('coordonnees').select('email, telephone, adresse, photo, societe, interlocuteurs, infos').eq('fiche_id', f.id).maybeSingle();
+    if (data) { for (const k of ['email', 'telephone', 'adresse', 'societe']) coord[k].value = data[k] || ''; ancPhoto = data.photo || null; coord.inter = Array.isArray(data.interlocuteurs) ? data.interlocuteurs : []; coord.infos = Array.isArray(data.infos) ? data.infos : []; }
+    // première ouverture : on reprend les personnes déjà connues pour ce client
+    if (coord && !coord.inter.length) { const k = normNom(String(v.nom || '').split('·')[0]); if (k.length > 3) { const { data: pe } = await sb.from('personnes').select('prenom, nom, role, societe, telephone, email');
+      (pe || []).filter((x) => x.prenom && normNom([x.prenom, x.nom, x.societe].join(' ')).includes(k)).forEach((x) => { if (!coord.inter.some((y) => normNom(y.prenom + y.nom) === normNom(x.prenom + x.nom))) coord.inter.push({ prenom: x.prenom || '', nom: x.nom || '', fonction: x.role || '', telephone: x.telephone || '', email: x.email || '' }); });
+      if (!coord.societe.value) { const s0 = (pe || []).find((x) => x.societe && normNom([x.prenom, x.nom, x.societe].join(' ')).includes(k)); if (s0) coord.societe.value = s0.societe; } } }
   }
+  // interlocuteurs (plusieurs dirigeants possibles) et informations libres
+  const zoneInter = el('div', { className: 'pile', style: 'gap:8px' }), zoneInfos = el('div', { className: 'pile', style: 'gap:8px' });
+  const dessinerInter = () => { if (!coord) return; zoneInter.replaceChildren(...coord.inter.map((x, i) => { const ch = (cle, ph, type) => el('input', { value: x[cle] || '', placeholder: ph, type: type || 'text', oninput: (e) => { x[cle] = e.target.value; } });
+      return el('div', { className: 'inter-ligne' }, ch('prenom', 'Prénom'), ch('nom', 'Nom'), ch('fonction', 'Fonction (gérant, associé…)'), ch('telephone', 'Téléphone', 'tel'), ch('email', 'E-mail', 'email'),
+        el('button', { type: 'button', className: 'mini-x', title: 'Retirer', onclick: () => { coord.inter.splice(i, 1); dessinerInter(); } }, '✕')); }),
+      el('button', { type: 'button', className: 'btn btn-l', style: 'align-self:flex-start', onclick: () => { coord.inter.push({ prenom: '', nom: '', fonction: '', telephone: '', email: '' }); dessinerInter(); zoneInter.querySelector('.inter-ligne:last-of-type input').focus(); } }, '+ Ajouter une personne')); };
+  const dessinerInfos = () => { if (!coord) return; zoneInfos.replaceChildren(...coord.infos.map((x, i) => el('div', { className: 'info-ligne' },
+      el('input', { value: x.titre || '', placeholder: 'Intitulé (SIRET, horaires, accès, code Wi-Fi…)', oninput: (e) => { x.titre = e.target.value; } }),
+      el('textarea', { value: x.valeur || '', placeholder: 'Ce que tu veux noter', rows: 1, oninput: (e) => { x.valeur = e.target.value; } }),
+      el('button', { type: 'button', className: 'mini-x', title: 'Retirer', onclick: () => { coord.infos.splice(i, 1); dessinerInfos(); } }, '✕'))),
+      el('button', { type: 'button', className: 'btn btn-l', style: 'align-self:flex-start', onclick: () => { coord.infos.push({ titre: '', valeur: '' }); dessinerInfos(); zoneInfos.querySelector('.info-ligne:last-of-type input').focus(); } }, '+ Ajouter une information')); };
+  dessinerInter(); dessinerInfos();
   const zonePhoto = proprio() ? champPhoto({ nom: v.nom || '?', url: f && (etat.photosFiches || {})[f.id], chemin: ancPhoto, taille: 96, err: () => err, change: (fi) => { nouvPhoto = fi; } }) : null;
 
 
@@ -2144,7 +2164,8 @@ async function ouvrirFiche(f) {
       if (error) { err.textContent = 'Montant non enregistré.'; console.error(error); return; }
     }
     if (coord) {
-      const c = { fiche_id: id, email: coord.email.value.trim() || null, telephone: coord.telephone.value.trim() || null, adresse: coord.adresse.value.trim() || null };
+      const c = { fiche_id: id, societe: coord.societe.value.trim() || null, email: coord.email.value.trim() || null, telephone: coord.telephone.value.trim() || null, adresse: coord.adresse.value.trim() || null,
+        interlocuteurs: coord.inter.filter((x) => Object.values(x).some((y) => String(y || '').trim())), infos: coord.infos.filter((x) => (x.titre || '').trim() || (x.valeur || '').trim()) };
       const { error } = await sb.from('coordonnees').upsert(c);
       if (error) { err.textContent = 'Coordonnées non enregistrées.'; console.error(error); return; }
       if (nouvPhoto) {
@@ -2268,7 +2289,9 @@ async function ouvrirFiche(f) {
       champs.montant && el('label', {}, 'Montant (€)', champs.montant),
       el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, champs.archivee, 'Archivée')),
     coord && el('div', { className: 'bloc' }, el('h3', {}, 'Coordonnées · visibles par toi seule'),
-      el('label', {}, 'E-mail', coord.email), el('label', {}, 'Téléphone', coord.telephone), el('label', {}, 'Adresse', coord.adresse)),
+      el('label', {}, 'Société', coord.societe), el('label', {}, 'E-mail', coord.email), el('label', {}, 'Téléphone', coord.telephone), el('label', {}, 'Adresse', coord.adresse)),
+    coord && el('div', { className: 'bloc' }, el('h3', {}, 'Interlocuteurs'), el('p', { className: 'info' }, 'Dirigeants, associés, contacts : ajoute-en autant que tu veux.'), zoneInter),
+    coord && el('div', { className: 'bloc' }, el('h3', {}, 'Autres informations'), el('p', { className: 'info' }, 'Tout ce qui ne rentre pas ailleurs, avec l’intitulé de ton choix.'), zoneInfos),
     err,
     el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit', style: 'background:' + E.couleur }, 'Enregistrer'),
       !nouveau && proprio() && el('button', { type: 'button', className: 'btn btn-danger', onclick: supprimer }, 'Supprimer')),

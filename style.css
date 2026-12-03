@@ -606,3 +606,7 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 }
 .grille-trombi.petite{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .trombi .pastille{margin-top:2px}
+.inter-ligne{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr 1.4fr auto;gap:6px;align-items:center}
+.info-ligne{display:grid;grid-template-columns:1fr 2fr auto;gap:6px;align-items:start}
+.info-ligne textarea{min-height:38px;resize:vertical}
+@media (max-width:900px){.inter-ligne{grid-template-columns:1fr 1fr}.info-ligne{grid-template-columns:1fr}}
