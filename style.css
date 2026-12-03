@@ -404,3 +404,25 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 .recap-chiffres b{color:#111827;font-size:15px}
 .recap-chiffres .retard b{color:#B42318}
 .recap-liste{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+
+/* journal et nouveautés */
+.fil { display: flex; flex-direction: column; }
+.fil-ligne { display: flex; gap: 10px; align-items: flex-start; padding: 9px 4px; border-top: 1px solid #F0ECE7; }
+.fil-ligne:first-child { border-top: 0; }
+.fil-ligne.carte-clic { cursor: pointer; border-radius: 8px; }
+.fil-ligne.carte-clic:hover { background: #FAF6F1; }
+.fil-heure { width: 92px; flex: none; font-size: 12.5px; color: #6B7280; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.fil-ico { width: 20px; flex: none; text-align: center; }
+.fil-ligne b { font-size: 13.5px; }
+.fil-texte { font-size: 13px; color: #4B5563; line-height: 1.35; overflow-wrap: anywhere; }
+/* bilan repliable */
+.bilan-entete { display: flex; align-items: baseline; gap: 10px; width: 100%; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.bilan-entete .chevron { display: inline-block; font-size: 20px; line-height: 1; color: #8A5A3C; transition: transform .15s; }
+.bilan-entete .chevron.ouvert { transform: rotate(90deg); }
+.bilan-ferme { padding-top: 14px; padding-bottom: 14px; }
+/* détails repliés de l'accueil */
+.plus-details > summary { cursor: pointer; font-size: 14px; color: #8A5A3C; padding: 6px 2px; list-style: none; }
+.plus-details > summary::before { content: '› '; }
+.plus-details[open] > summary::before { content: '⌄ '; }
+.plus-details[open] { display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 700px) { .fil-heure { width: 64px; } }

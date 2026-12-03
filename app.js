@@ -458,6 +458,7 @@ async function pageAccueil() {
   const calItems = agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e }));
   const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
   (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
+  const fil = await chargerFil(7);
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
     el('div', { className: 'recap' }, encadrePriorites(prios),
@@ -467,11 +468,12 @@ async function pageAccueil() {
         tuile('RDV aujourd’hui', evtAuj, '', allerA('sept-jours')),
         tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
     blocTri(R.tri, auj),
+    blocNouveautes(fil),
+    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, blocAFaire), el('div', { className: 'col' }, bloc7)),
     blocBilan(R.bilan, auj),
-    blocJournal(R.journal),
-    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, bloc7), el('div', { className: 'col' }, blocAFaire)),
-    blocRecap,
-    graphes))];
+    el('details', { className: 'plus-details', open: !!etat.detailsOuverts, ontoggle: (e) => { etat.detailsOuverts = e.target.open; } },
+      el('summary', {}, 'Plus de détails : récap par entité et graphiques'),
+      blocRecap, graphes)))];
 }
 
 // Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
@@ -482,6 +484,63 @@ function avecLiens(texte) {
     out.push(el('a', { href: u, target: '_blank', rel: 'noopener', className: 'lien-doc', title: u }, '↗ Ouvrir · ' + nom)); i = m.index + u.length; }
   if (i < t.length) out.push(t.slice(i));
   return out;
+}
+
+/* ---------- journal : tout ce qui s'ajoute dans le QG, dans l'ordre ---------- */
+async function chargerFil(jours = 14) {
+  const depuis = new Date(Date.now() - jours * 86400000).toISOString();
+  const sur = async (q) => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (e) { return []; } };
+  const [taches, fiches, dem, demR, mem, notes] = await Promise.all([
+    sur(sb.from('taches').select('texte, espace, cree_le, faite').gte('cree_le', depuis)),
+    sur(sb.from('fiches').select('nom, espace, cree_le, maj_le').gte('maj_le', depuis)),
+    sur(sb.from('demandes').select('texte, espace, cree_le').gte('cree_le', depuis)),
+    sur(sb.from('demandes').select('texte, espace, statut, repondu_le').gte('repondu_le', depuis)),
+    sur(sb.from('memoire_agents').select('texte, espace, rubrique, cree_le, source').gte('cree_le', depuis)),
+    sur(sb.from('notes').select('texte, type, cree_le, fiches(nom, espace)').gte('cree_le', depuis))]);
+  const court = (t, n = 110) => { t = String(t || '').split('\n')[0].trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+  const ev = [];
+  taches.forEach((t) => ev.push({ q: t.cree_le, qui: 'qg', type: 'Tâche ajoutée', texte: court(t.texte), ent: t.espace }));
+  fiches.forEach((f) => { if (f.cree_le >= depuis) ev.push({ q: f.cree_le, qui: 'qg', type: 'Fiche créée', texte: f.nom, ent: f.espace });
+    if (f.maj_le && f.cree_le && new Date(f.maj_le) - new Date(f.cree_le) > 60000) ev.push({ q: f.maj_le, qui: 'qg', type: 'Fiche modifiée', texte: f.nom, ent: f.espace }); });
+  dem.forEach((d) => ev.push({ q: d.cree_le, qui: 'agent', type: 'Demande envoyée aux agents', texte: court(d.texte), ent: d.espace, page: 'claude' }));
+  demR.forEach((d) => ev.push({ q: d.repondu_le, qui: 'agent', type: d.statut === 'a_valider' ? 'Réponse d’agent à valider' : 'Réponse d’agent', texte: court(d.texte), ent: d.espace, page: d.statut === 'a_valider' ? 'valider' : 'claude' }));
+  mem.forEach((m) => ev.push({ q: m.cree_le, qui: 'agent', type: m.source === 'agent' ? 'Un agent a retenu' : 'Consigne ajoutée aux agents', texte: court(m.texte), ent: m.espace }));
+  notes.forEach((n) => ev.push({ q: n.cree_le, qui: 'qg', type: 'Échange noté', texte: ((n.fiches && n.fiches.nom) ? n.fiches.nom + ' · ' : '') + court(n.texte), ent: n.fiches && n.fiches.espace }));
+  const J = (etat.releves && etat.releves.journal && etat.releves.journal.items) || [];
+  J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), etat: x.etat }); });
+  return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
+}
+const ENT_FIL = { festival: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao', veilleuse: 've' };
+const QUI_FIL = { qg: ['📝', 'Dans le QG'], agent: ['🤖', 'Agents'], auto: ['⏰', 'Tâche automatique'] };
+function ligneFil(x, avecJour) {
+  const d = new Date(x.q), h = isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', avecJour ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(d);
+  const pb = x.etat === 'probleme';
+  return el('div', { className: 'fil-ligne' + (x.page ? ' carte-clic' : ''), onclick: x.page ? () => { etat.page = x.page; rendu(); window.scrollTo(0, 0); } : null },
+    el('span', { className: 'fil-heure' }, h), el('span', { className: 'fil-ico', title: QUI_FIL[x.qui][1] }, QUI_FIL[x.qui][0]),
+    el('div', { style: 'flex:1;min-width:0' }, el('b', {}, x.type), pb ? el('span', { className: 'pastille', style: 'margin-left:6px;background:#FDECEC;color:#B42318' }, 'À regarder') : null, el('div', { className: 'fil-texte' }, x.texte)),
+    x.ent && ENT_FIL[x.ent] ? chip(ENT_FIL[x.ent]) : null);
+}
+function blocNouveautes(ev) {
+  const auj = aujourdhui(), n = ev.filter((x) => String(x.q).slice(0, 10) >= ajouterJours(-1)).length;
+  return el('section', { className: 'bloc blanc carte-maquette', id: 'nouveautes' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Nouveautés'),
+      el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => { etat.page = 'journal'; rendu(); window.scrollTo(0, 0); } }, (n ? n + ' depuis hier · ' : '') + 'tout le journal →')),
+    ev.length ? el('div', { className: 'fil' }, ev.slice(0, 6).map((x) => ligneFil(x, String(x.q).slice(0, 10) !== auj))) : el('p', { className: 'info' }, 'Rien de nouveau ces derniers jours.'));
+}
+async function pageJournal() {
+  await chargerReleves();
+  const ev = await chargerFil(30);
+  const f = etat.filtreFil || 'tout';
+  const vis = ev.filter((x) => f === 'tout' || x.qui === f);
+  const parJour = {}; vis.forEach((x) => { const d = new Date(x.q); const k = isNaN(d) ? '?' : d.toLocaleDateString('fr-CA'); (parJour[k] = parJour[k] || []).push(x); });
+  const auj = aujourdhui();
+  return [el('main', {}, el('div', { className: 'tableau' },
+    el('div', {}, el('h1', { className: 'bonjour' }, 'Journal'), el('p', { className: 'info', style: 'margin:4px 0 0' }, 'Tout ce qui s’est ajouté dans ton QG et ce qu’ont fait les agents, heure par heure (30 derniers jours).')),
+    el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' }, [['tout', 'Tout'], ['qg', '📝 Dans le QG'], ['agent', '🤖 Agents'], ['auto', '⏰ Tâches automatiques']].map(([k, t]) =>
+      el('button', { className: 'filtre' + (f === k ? ' actif' : ''), onclick: () => { etat.filtreFil = k; rendu(); } }, t + ' · ' + (k === 'tout' ? ev.length : ev.filter((x) => x.qui === k).length)))),
+    Object.keys(parJour).length ? Object.entries(parJour).map(([d, its]) => el('section', { className: 'bloc blanc' },
+      el('h3', {}, d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+      el('div', { className: 'fil' }, its.map((x) => ligneFil(x, false))))) : el('p', { className: 'vide' }, 'Rien pour l’instant.')))];
 }
 
 function blocTri(T, auj) {
@@ -564,8 +623,15 @@ function blocBilan(B, auj) {
   // 4. actions
   const acts = Array.isArray(d.actions) && d.actions.length ? d.actions : String(d.message || '').split('\n').map((l) => l.trim()).filter((l) => /^\d\.\s/.test(l)).map((l) => l.replace(/^\d\.\s*/, ''));
   const notes = String(d.message || '').split(/\n| · /).map((l) => l.trim()).filter((l) => /reconnexion|premier bilan/i.test(l));
+  const lundi = new Date((auj || aujourdhui()) + 'T12:00:00').getDay() === 1;
+  const ouvert = etat.bilanOuvert != null ? etat.bilanOuvert : lundi;
+  const infoB = (d.semaine ? 'semaine du ' + dateCourte(d.semaine) : '') + (d.meta && d.meta.periode ? ' · réseaux ' + d.meta.periode : '');
+  const entete = el('button', { className: 'bilan-entete', 'aria-expanded': String(ouvert), onclick: () => { etat.bilanOuvert = !ouvert; rendu(); } },
+    el('span', { className: 'chevron' + (ouvert ? ' ouvert' : '') }, '›'), el('h3', { className: 'titre-maquette', style: 'margin:0;flex:1;text-align:left' }, 'Bilan du lundi'),
+    el('span', { className: 'info' }, ouvert ? infoB : (dec ? sg + '/' + dec + ' devis signés · ' : '') + at + ' en attente' + (relancer.length ? ' · à relancer : ' + relancer.join(', ') : '') + ' · ouvrir'));
+  if (!ouvert) return el('section', { className: 'bloc blanc carte-maquette bilan-ferme', id: 'bilan-lundi' }, entete);
   return el('section', { className: 'bloc blanc carte-maquette', id: 'bilan-lundi' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Bilan du lundi'), el('span', { className: 'info' }, (d.semaine ? 'semaine du ' + dateCourte(d.semaine) : '') + (d.meta && d.meta.periode ? ' · réseaux ' + d.meta.periode : ''))),
+    entete,
     tuiles,
     el('div', { className: 'deux-col' },
       el('div', { className: 'col' }, bloc('Évolution des vues sur 30 jours', '▲ hausse · ▼ baisse', grEvo)),
@@ -1494,13 +1560,13 @@ async function pageSauvegarde() {
 }
 
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
+const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
-const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['claude', 'Demander à Claude', 'spark', true], ['valider', 'À valider', 'check', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
+const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['journal', 'Journal', 'clock', true], ['claude', 'Demander à Claude', 'spark', true], ['valider', 'À valider', 'check', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
   ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]],
   ['Mes agents', [['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true]]],
@@ -1541,7 +1607,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { journal: pageJournal, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
