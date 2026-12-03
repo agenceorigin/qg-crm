@@ -604,3 +604,5 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
   .ent-carte{background:#1F1F23;border-color:#34343A;color:#F4F4F5}.ent-nom{color:#F4F4F5}
   .cal-jour{background:#26262B;color:#E7E7EA}.cal-jour.passe{color:#6B6B73}.cal-jour.auj{background:#7A4A2E;color:#fff}
 }
+.grille-trombi.petite{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.trombi .pastille{margin-top:2px}

@@ -104,6 +104,7 @@ async function chargerFiches() {
   if (!etat.archives) q = q.eq('archivee', false);
   const { data, error } = await q;
   if (error) { alerteErreur(error); etat.fiches = []; } else etat.fiches = data;
+  etat.fichesEspace = etat.espace;
   etat.photosFiches = {};
   if (proprio() && (etat.fiches || []).length) {
     const { data: ph } = await sb.from('coordonnees').select('fiche_id, photo').in('fiche_id', etat.fiches.map((f) => f.id)).not('photo', 'is', null);
@@ -255,21 +256,67 @@ function vueTableau() {
           el('span', { className: 'nomEtape' }, t), el('span', { className: 'jauge' }, el('span', { style: 'width:' + Math.round(n / max * 100) + '%;background:' + E.couleur })), el('b', {}, String(n))); })));
 }
 const vueCourante = () => etat.vue === 'pipeline' ? vuePipeline() : etat.vue === 'liste' ? vueListe() : vueTableau();
-function pageCrm() {
-  const E = ESPACES[etat.espace];
-  const espaces = el('nav', { className: 'onglets sous', 'aria-label': 'Espaces' }, espacesVisibles().map((k) => {
-      const on = k === etat.espace;
-      return el('button', { className: 'onglet', 'aria-pressed': String(on), style: on ? 'background:' + ESPACES[k].couleur : '', onclick: async () => { etat.espace = k; etat.etapeMobile = null; await chargerFiches(); rendu(); } }, ESPACES[k].nom);
-    }));
-  const rech = el('input', { type: 'search', placeholder: 'Rechercher…', value: etat.recherche, 'aria-label': 'Rechercher', oninput: (e) => { etat.recherche = e.target.value; const m = document.querySelector('main'); m.replaceChildren(vueCourante()); } });
-  const barre = el('div', { className: 'barre' },
-    el('button', { className: 'btn ajout', style: 'background:' + E.couleur, onclick: () => ouvrirFiche(null) }, '+ ' + E.ajout),
-    rech,
-    el('div', { className: 'vues' }, [['tableau', 'Tableau de bord'], ['pipeline', 'Par étape'], ['liste', 'Liste']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String(etat.vue === k), style: etat.vue === k ? 'background:#374151' : '', onclick: () => { etat.vue = k; rendu(); } }, t))),
-    el('label', { className: 'archives', style: 'flex-direction:row;align-items:center;gap:6px' }, el('input', { type: 'checkbox', checked: etat.archives, style: 'width:auto', onchange: async (e) => { etat.archives = e.target.checked; await chargerFiches(); rendu(); } }), 'Voir les archivées'));
-  return [espaces, barre, el('main', {}, vueCourante())];
-}
+// Contacts : un seul trombinoscope par entité (clients suivis + toutes les personnes)
+const SECTIONS_ENT = (sec, grp) => /clients agence/i.test(sec) || (/contacts notion/i.test(sec) && /agence origin/i.test(grp || '')) ? 'agence'
+  : /festival|partenaires & financeurs|prestataires & institutions/i.test(sec) ? 'festival' : /brasserie|groupe caquot/i.test(sec) ? 'brasserie' : 'autres';
+const normNom = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+async function pageCrm() {
+  const onglet = etat.ongletContacts === 'autres' && proprio() ? 'autres' : etat.espace;
+  const E = ESPACES[onglet] || { nom: 'Autres contacts', couleur: '#374151' };
+  if (!etat.vue || etat.vue === 'tableau') etat.vue = 'trombi';
+  if (onglet !== 'autres' && etat.fichesEspace !== etat.espace) await chargerFiches();
+  const vue = onglet === 'autres' ? 'trombi' : etat.vue;
+  // personnes de l'entité
+  let pers = [];
+  if (proprio()) { const { data } = await sb.from('personnes').select('*').order('ordre'); pers = (data || []).filter((x) => SECTIONS_ENT(x.section, x.groupe) === onglet); }
+  const sections = [...new Set(pers.map((x) => x.section).filter(Boolean))];
+  const r = normNom(etat.recherche);
+  const fiches = onglet === 'autres' ? [] : etat.fiches || [];
+  // une personne déjà suivie comme client n'apparaît qu'une fois : sur la carte du client
+  const clesFiches = fiches.map((f) => normNom(f.nom.split('·')[0])).filter((k) => k.length > 3);
+  const texteP = (x) => normNom([x.prenom, x.nom, x.societe].join(' '));
+  const lien = (x) => fiches.find((f) => { const k = normNom(f.nom.split('·')[0]); return k.length > 3 && (texteP(x).includes(k) || (normNom(x.societe) && k.includes(normNom(x.societe)))); });
+  const contactsDe = {}; pers.forEach((x) => { const f = lien(x); if (f) (contactsDe[f.id] = contactsDe[f.id] || []).push(x); });
+  const persVis = pers.filter((x) => !lien(x) && (!r || normNom([x.prenom, x.nom, x.role, x.societe, x.sujet, x.groupe, x.email].join(' ')).includes(r)));
+  const fichesVis = fiches.filter((f) => !r || normNom([f.nom, f.description, f.prochaine_action, ...(contactsDe[f.id] || []).map(texteP)].join(' ')).includes(r));
+  const photos = {}; const chemins = persVis.filter((x) => x.photo).map((x) => x.photo);
+  if (chemins.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(chemins, 3600); (u || []).forEach((x) => { if (x.signedUrl) photos[x.path] = x.signedUrl; }); }
 
+  const ongletsE = [...espacesVisibles(), ...(proprio() ? ['autres'] : [])];
+  const nav = el('nav', { className: 'onglets sous', 'aria-label': 'Entités' }, ongletsE.map((k) => { const on = k === onglet, c = (ESPACES[k] || { couleur: '#374151' }).couleur;
+    return el('button', { className: 'onglet', 'aria-pressed': String(on), style: on ? 'background:' + c : '', onclick: async () => { if (k === 'autres') etat.ongletContacts = 'autres'; else { etat.ongletContacts = null; etat.espace = k; await chargerFiches(); } rendu(); } }, (ESPACES[k] || {}).nom || 'Autres contacts'); }));
+  const rech = el('input', { type: 'search', placeholder: 'Chercher un nom, une entreprise…', value: etat.recherche, 'aria-label': 'Rechercher', oninput: (e) => { etat.recherche = e.target.value; clearTimeout(etat.tRech); etat.tRech = setTimeout(rendu, 300); } });
+  const barre = el('div', { className: 'barre' },
+    onglet !== 'autres' ? el('button', { className: 'btn ajout', style: 'background:' + E.couleur, onclick: () => ouvrirFiche(null) }, '+ ' + E.ajout) : null,
+    proprio() ? el('button', { className: 'btn btn-l', onclick: () => { etat.section = sections[0] || (onglet === 'agence' ? 'Clients agence' : onglet === 'festival' ? 'Contacts festival' : onglet === 'brasserie' ? 'Contacts brasserie' : 'Contacts'); fichePersonne(null, sections.length ? sections : [etat.section]); } }, '+ Personne') : null,
+    rech,
+    onglet !== 'autres' ? el('div', { className: 'vues' }, [['trombi', 'Trombinoscope'], ['pipeline', 'Par étape'], ['liste', 'Liste']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String(vue === k), style: vue === k ? 'background:#374151' : '', onclick: () => { etat.vue = k; rendu(); } }, t))) : null,
+    onglet !== 'autres' ? el('label', { className: 'archives', style: 'flex-direction:row;align-items:center;gap:6px' }, el('input', { type: 'checkbox', checked: etat.archives, style: 'width:auto', onchange: async (e) => { etat.archives = e.target.checked; await chargerFiches(); rendu(); } }), 'Voir les archivées') : null);
+  if (vue !== 'trombi') return [nav, barre, el('main', {}, vueCourante())];
+
+  const carteFiche = (f) => { const cs = contactsDe[f.id] || [];
+    return el('button', { className: 'trombi', onclick: () => ouvrirFiche(f) },
+      avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 84),
+      el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
+      cs.length ? el('span', { className: 'trombi-role' }, cs.map((x) => [x.prenom, x.nom].filter(Boolean).join(' ').split('/')[0].trim()).slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null,
+      statutFiche(f),
+      f.prochaine_action ? el('span', { className: 'trombi-sujet' }, '→ ' + f.prochaine_action) : null); };
+  const cartePers = (x) => el('button', { className: 'trombi', onclick: () => fichePersonne(x, sections) },
+    avatarPersonne(x, photos[x.photo], 72),
+    el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
+    x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
+    x.societe ? el('span', { className: 'info' }, x.societe) : null,
+    x.sujet ? el('span', { className: 'trombi-sujet' }, '→ ' + x.sujet) : null);
+  // clients suivis, rangés par statut
+  const etapes = (ESPACES[onglet] || {}).etapes || [];
+  const ordre = [...etapes.keys()].reverse().filter((i) => !(onglet === 'agence' && i === 5)).concat(onglet === 'agence' ? [5] : []);
+  const titreEtape = (i) => onglet === 'agence' ? (i === 4 ? 'Clients' : i === 5 ? 'Anciens clients' : etapes[i]) : etapes[i];
+  const blocsF = ordre.map((i) => { const l = fichesVis.filter((f) => f.etape === i); return l.length ? bloc(titreEtape(i), String(l.length), el('div', { className: 'grille-trombi' }, l.map(carteFiche))) : null; }).filter(Boolean);
+  const groupes = [...new Set(persVis.map((x) => x.groupe || x.section || 'Autres'))];
+  const blocsP = groupes.map((g) => { const l = persVis.filter((x) => (x.groupe || x.section || 'Autres') === g); return bloc(g, String(l.length), el('div', { className: 'grille-trombi petite' }, l.map(cartePers))); });
+  const vide = !blocsF.length && !blocsP.length;
+  return [nav, barre, el('main', {}, el('div', { className: 'tableau large' }, ...blocsF, ...blocsP, vide ? el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact ici pour l’instant.') : null))];
+}
 
 /* ---------- autres pages : accueil, qui est qui, posts, réseaux ---------- */
 const ENT = { oes: ['Festival', '#FDE4DA', '#9A3A1C'], bc: ['Brasserie', '#FBF0D5', '#7A5A10'], ao: ['Agence', '#F6E1EA', '#8A2F55'], cn: ['Charcutier', '#EDE7F6', '#4C3A86'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#F3F4F6', '#374151'],
@@ -1174,7 +1221,7 @@ async function pageEspaces() {
     ['ig', 'fb', 'li', 'tt'].filter((r) => M[x][r]).map((r) => el('div', { className: 'stat' }, el('span', { className: 'info' }, { ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', tt: 'TikTok' }[r]),
       el('b', {}, (r === 'li' || r === 'tt') ? (M[x][r].total || '–') + ' abonnés' : (M[x][r].vues || '–') + ' vues'), el('span', { className: 'info' }, [M[x][r].evol, M[x][r].abonnes && M[x][r].abonnes + ' abonnés'].filter(Boolean).join(' · ')))))));
   const { count: nbFiches } = await sb.from('fiches_vue').select('id', { count: 'exact', head: true }).eq('espace', k === 'agence' ? 'agence' : k).eq('archivee', false);
-  const lienCrm = el('button', { className: 'btn btn-l', type: 'button', onclick: () => { etat.page = 'crm'; etat.espace = k; etat.vue = 'tableau'; chargerFiches().then(rendu); } }, 'Voir les ' + (nbFiches || 0) + ' fiches dans Clients');
+  const lienCrm = el('button', { className: 'btn btn-l', type: 'button', onclick: () => { etat.page = 'crm'; etat.espace = k; etat.vue = 'tableau'; chargerFiches().then(rendu); } }, 'Voir les ' + (nbFiches || 0) + ' fiches dans Contacts');
   let corps = [];
   if (k === 'festival') {
     const j = D.ouverture ? Math.max(0, Math.ceil((new Date(D.ouverture + 'T12:00:00') - new Date()) / 86400000)) : null;
@@ -1368,9 +1415,9 @@ async function pageRecherche() {
     if (proprio()) reqs.push(sb.from('personnes').select('id, section, groupe, nom, role, sujet').or(ou(['nom', 'role', 'sujet', 'savoir'])).limit(20), sb.from('taches').select('id, texte, echeance, faite').ilike('texte', motif).limit(20));
     const [f, p, pe, t] = await Promise.all(reqs);
     res = [
-      (f.data || []).length && bloc('Clients et partenaires', String(f.data.length), el('div', { className: 'pile' }, f.data.map((x) => el('button', { className: 'carte', onclick: () => { etat.espace = x.espace; ouvrirFiche(x); } }, el('div', { className: 'ligne' }, chip(x.espace), el('b', {}, x.nom)), x.description && el('span', { className: 'desc' }, x.description), x.prochaine_action && el('span', { className: 'action' }, '→ ' + x.prochaine_action))))),
+      (f.data || []).length && bloc('Clients suivis', String(f.data.length), el('div', { className: 'pile' }, f.data.map((x) => el('button', { className: 'carte', onclick: () => { etat.espace = x.espace; ouvrirFiche(x); } }, el('div', { className: 'ligne' }, chip(x.espace), el('b', {}, x.nom)), x.description && el('span', { className: 'desc' }, x.description), x.prochaine_action && el('span', { className: 'action' }, '→ ' + x.prochaine_action))))),
       (p.data || []).length && bloc('Posts', String(p.data.length), el('div', { className: 'pile' }, p.data.map((x) => el('button', { className: 'carte', onclick: () => modifierPost(x) }, el('b', {}, x.sujet), el('span', { className: 'info' }, dateFr(x.jour) + ' · ' + x.reseau + (x.client ? ' · ' + x.client : '')))))),
-      pe && (pe.data || []).length && bloc('Qui est qui', String(pe.data.length), el('div', { className: 'pile' }, pe.data.map((x) => el('button', { className: 'carte', onclick: () => { etat.page = 'annuaire'; etat.rechercheAnnuaire = x.nom; rendu(); } }, el('b', {}, x.nom), el('span', { className: 'info' }, [x.role, x.groupe].filter(Boolean).join(' · ')))))),
+      pe && (pe.data || []).length && bloc('Contacts', String(pe.data.length), el('div', { className: 'pile' }, pe.data.map((x) => el('button', { className: 'carte', onclick: async () => { etat.page = 'crm'; etat.ongletContacts = SECTIONS_ENT(x.section, x.groupe) === 'autres' ? 'autres' : null; if (SECTIONS_ENT(x.section, x.groupe) !== 'autres') etat.espace = SECTIONS_ENT(x.section, x.groupe); etat.recherche = x.nom; await chargerFiches(); rendu(); } }, el('b', {}, x.nom), el('span', { className: 'info' }, [x.role, x.groupe].filter(Boolean).join(' · ')))))),
       t && (t.data || []).length && bloc('Tâches', String(t.data.length), el('div', { className: 'pile' }, t.data.map((x) => el('div', { className: 'tache' + (x.faite ? ' faite' : '') }, el('span', { style: 'flex:1' }, x.texte), x.echeance && el('span', { className: 'pastille froid' }, dateFr(x.echeance))))))
     ].filter(Boolean);
     if (!res.length) res = [el('p', { className: 'vide' }, 'Rien trouvé pour « ' + r + ' ».')];
@@ -1762,9 +1809,9 @@ const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', downlo
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true]]],
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['crm', 'Contacts', 'users', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
-  ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
+  ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -1777,7 +1824,7 @@ function aller(id) {
   if (['festival', 'brasserie', 'agence'].includes(id)) { etat.page = 'espaces'; etat.espacePage = id; } else etat.page = id;
   etat.menuOuvert = false; rendu(); window.scrollTo(0, 0);
 }
-const CLES_HIST = ['page', 'espacePage', 'espace', 'filtreEnt', 'filtreEntFil'];
+const CLES_HIST = ['page', 'espacePage', 'espace', 'filtreEnt', 'filtreEntFil', 'ongletContacts', 'vue'];
 function noterHistorique() {
   if (etat.depuisHistorique) { etat.depuisHistorique = false; return; }
   const snap = {}; CLES_HIST.forEach((k) => { snap[k] = etat[k] == null ? null : etat[k]; });
@@ -1817,7 +1864,7 @@ async function rendu() {
   let corps;
   try {
     const P = { journal: pageJournal, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
-    corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? await pageAnnuaire() : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
+    corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
