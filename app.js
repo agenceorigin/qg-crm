@@ -124,10 +124,17 @@ function filtrees() {
 function pastilles(f) {
   const enRetard = f.echeance && f.echeance < aujourdhui();
   return el('div', { className: 'ligne' },
-    el('span', { className: 'pastille ' + f.chaleur }, CHALEUR[f.chaleur] || f.chaleur),
+    statutFiche(f),
     f.echeance && el('span', { className: 'pastille ' + (enRetard ? 'retard' : 'froid') }, (enRetard ? 'En retard · ' : '') + dateFr(f.echeance)),
     f.montant != null && el('span', { className: 'pastille froid' }, Number(f.montant).toLocaleString('fr-FR') + ' €'),
     f.archivee && el('span', { className: 'pastille froid' }, 'Archivée'));
+}
+// Un client en cours ne s'affiche pas comme une « prospection chaude »
+function estClient(f) { return (f.espace === 'agence' && f.etape >= 4) || (f.espace === 'festival' && f.etape >= 4) || (f.espace === 'brasserie' && f.etape >= 3); }
+function statutFiche(f) {
+  if (f.espace === 'agence' && f.etape === 5) return el('span', { className: 'pastille froid' }, 'Ancien client');
+  if (estClient(f)) return el('span', { className: 'pastille client' }, f.espace === 'festival' ? 'Partenaire' : 'Client');
+  return el('span', { className: 'pastille ' + f.chaleur }, 'Prospect ' + (CHALEUR[f.chaleur] || f.chaleur).toLowerCase());
 }
 const estMobile = () => window.matchMedia('(max-width: 700px)').matches;
 function carte(f) {
@@ -233,13 +240,13 @@ function vueTableau() {
   const dans7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const retard = liste.filter((f) => f.echeance && f.echeance < auj);
   const bientot = liste.filter((f) => f.echeance && f.echeance >= auj && f.echeance <= dans7);
-  const chaudes = liste.filter((f) => f.chaleur === 'chaud');
+  const chaudes = liste.filter((f) => f.chaleur === 'chaud' && !estClient(f));
   const priorites = [...retard, ...bientot].sort((a, b) => a.echeance.localeCompare(b.echeance))
     .concat(chaudes.filter((f) => !f.echeance && f.prochaine_action)).slice(0, 8);
   const tuile = (nom, n, ton) => el('div', { className: 'tuile ' + (ton || '') }, el('span', {}, nom), el('b', {}, String(n)));
   const max = Math.max(1, ...E.etapes.map((_, i) => liste.filter((f) => f.etape === i).length));
   return el('div', { className: 'tableau' },
-    el('div', { className: 'tuiles' }, tuile('Fiches', liste.length), tuile('Chaudes', chaudes.length, 'chaud'), tuile('En retard', retard.length, retard.length ? 'retard' : ''), tuile('Échéance sous 7 jours', bientot.length)),
+    el('div', { className: 'tuiles' }, tuile('Fiches', liste.length), tuile('Prospects chauds', chaudes.length, 'chaud'), tuile('En retard', retard.length, retard.length ? 'retard' : ''), tuile('Échéance sous 7 jours', bientot.length)),
     el('section', { className: 'bloc blanc' }, el('h3', {}, 'À faire en priorité'),
       priorites.length ? el('div', { className: 'pile' }, priorites.map(carte)) : el('p', { className: 'info' }, 'Rien d’urgent : aucune échéance dépassée ni dans les 7 jours.')),
     el('section', { className: 'bloc blanc' }, el('h3', {}, 'Où en sont tes fiches'),
@@ -1760,7 +1767,22 @@ function aller(id) {
   if (['festival', 'brasserie', 'agence'].includes(id)) { etat.page = 'espaces'; etat.espacePage = id; } else etat.page = id;
   etat.menuOuvert = false; rendu(); window.scrollTo(0, 0);
 }
+const CLES_HIST = ['page', 'espacePage', 'espace', 'filtreEnt', 'filtreEntFil'];
+function noterHistorique() {
+  if (etat.depuisHistorique) { etat.depuisHistorique = false; return; }
+  const snap = {}; CLES_HIST.forEach((k) => { snap[k] = etat[k] == null ? null : etat[k]; });
+  const cle = JSON.stringify(snap), cour = history.state && history.state.qg;
+  if (!cour) history.replaceState({ qg: cle }, ''); else if (cour !== cle) history.pushState({ qg: cle }, '');
+}
+window.addEventListener('popstate', async (e) => {
+  const v = document.querySelector('.voile'); if (v && v.fermer) { v.fermer(true); return; }
+  if (!e.state || !e.state.qg) return;
+  const snap = JSON.parse(e.state.qg); if (CLES_HIST.every((k) => (etat[k] == null ? null : etat[k]) === snap[k])) return;
+  CLES_HIST.forEach((k) => { etat[k] = snap[k]; });
+  etat.depuisHistorique = true; if (etat.page === 'crm' && typeof chargerFiches === 'function') await chargerFiches(); rendu(); window.scrollTo(0, 0);
+});
 async function rendu() {
+  noterHistorique();
   if (!proprio() && !['crm', 'posts', 'recherche'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
@@ -1794,6 +1816,177 @@ async function rendu() {
 }
 
 /* ---------- fiche : lecture, modification, notes ---------- */
+/* ---------- espace client : rendez-vous + tableau du service (à gauche de la fiche) ---------- */
+const SERVICES = {
+  cm: { nom: 'Community management', ic: '📱', mots: /community|r[ée]seaux|instagram|facebook|posts?\b|cm\b/i },
+  site: { nom: 'Site internet', ic: '🌐', mots: /site|web|refonte|wordpress|r[ée]f[ée]rencement|seo/i },
+  pub: { nom: 'Publicité', ic: '🎯', mots: /pub|ads|campagne|sea|google ads|meta ads/i },
+  audit: { nom: 'Audit', ic: '🔎', mots: /audit/i },
+  identite: { nom: 'Identité visuelle', ic: '🎨', mots: /logo|identit[ée]|charte|marque/i },
+  photo: { nom: 'Shooting photo', ic: '📷', mots: /shooting|photo/i } };
+const COLS_KANBAN = [['a_faire', 'À faire'], ['en_cours', 'En cours'], ['a_programmer', 'À programmer'], ['fini', 'Fini']];
+const COLS_SIMPLE = [['a_faire', 'À faire'], ['en_cours', 'En cours'], ['fini', 'Fini']];
+const AUDIT_MODELE = [['Site internet', ['Vitesse de chargement', 'Affichage sur mobile', 'Titres et descriptions des pages', 'Mentions légales et RGPD', 'Formulaire de contact testé']],
+  ['Référencement', ['Fiche Google Business à jour', 'Avis Google (nombre, note, réponses)', 'Mots-clés visés', 'Pages indexées (Search Console)']],
+  ['Réseaux sociaux', ['Comptes et accès récupérés', 'Bio et liens', 'Rythme de publication', 'Statistiques des 3 derniers mois', 'Concurrents observés']],
+  ['Synthèse', ['Points forts', 'Points à corriger', 'Recommandations chiffrées', 'Présentation au client']]];
+const QUI = [['moi', 'Moi'], ['associee', 'Associée'], ['client', 'Client']];
+function servicesDevines(f) { const t = [f.nom, f.description, f.prochaine_action].join(' '); return Object.keys(SERVICES).filter((k) => SERVICES[k].mots.test(t)).slice(0, 3); }
+
+async function espaceClient(zone, f) {
+  const [{ data: esp }, { data: taches }] = await Promise.all([
+    sb.from('client_espace').select('*').eq('fiche_id', f.id).maybeSingle(),
+    sb.from('client_taches').select('*').eq('fiche_id', f.id).order('ordre')]);
+  let services = (esp && esp.services && esp.services.length) ? esp.services : servicesDevines(f);
+  if (!services.length) services = ['cm'];
+  const T = taches || [];
+  const onglet = zone.dataset.onglet || 'rdv';
+  const avancement = (sv) => { const l = T.filter((t) => t.service === sv); return l.length ? Math.round(100 * l.filter((t) => t.colonne === 'fini').length / l.length) : null; };
+  const recharger = (o) => { if (o) zone.dataset.onglet = o; espaceClient(zone, f); };
+  const sauverServices = async (liste) => { await sb.from('client_espace').upsert({ fiche_id: f.id, services: liste, maj_le: new Date().toISOString() }); recharger(); };
+  const choix = el('div', { className: 'svc-choix' }, Object.entries(SERVICES).map(([k, sv]) => el('button', { type: 'button', className: 'svc-puce' + (services.includes(k) ? ' on' : ''), onclick: () => sauverServices(services.includes(k) ? services.filter((x) => x !== k) : [...services, k]) }, sv.ic + ' ' + sv.nom)));
+  const onglets = el('nav', { className: 'esp-onglets' },
+    el('button', { type: 'button', className: 'esp-onglet' + (onglet === 'rdv' ? ' on' : ''), onclick: () => recharger('rdv') }, '📝 Rendez-vous'),
+    services.map((k) => { const a = avancement(k); return el('button', { type: 'button', className: 'esp-onglet' + (onglet === k ? ' on' : ''), onclick: () => recharger(k) }, SERVICES[k].ic + ' ' + SERVICES[k].nom, a != null ? el('span', { className: 'esp-pct' }, a + ' %') : null); }));
+  let contenu;
+  if (onglet === 'rdv' || !services.includes(onglet)) contenu = await vueRdv(f, T, recharger);
+  else if (onglet === 'site') contenu = vuePlanning(f, T.filter((t) => t.service === 'site'), recharger);
+  else if (onglet === 'pub') contenu = vuePub(f, T.filter((t) => t.service === 'pub'), recharger);
+  else if (onglet === 'audit') contenu = await vueAudit(f, T.filter((t) => t.service === 'audit'), recharger);
+  else contenu = vueKanban(f, onglet, T.filter((t) => t.service === onglet), onglet === 'cm' ? COLS_KANBAN : COLS_SIMPLE, recharger);
+  zone.replaceChildren(
+    el('div', { className: 'esp-tete' }, el('div', {}, el('span', { className: 'esp-sur' }, 'Espace client'), el('h2', {}, f.nom)),
+      el('details', { className: 'svc-details' }, el('summary', {}, 'Services ▾'), choix)),
+    onglets, contenu);
+}
+const nouvelleTache = (f, service, val) => sb.from('client_taches').insert({ fiche_id: f.id, service, colonne: 'a_faire', ordre: Date.now() / 1000, ...val });
+const majTache = (id, val) => sb.from('client_taches').update({ ...val, maj_le: new Date().toISOString() }).eq('id', id);
+const pastQui = (q) => q ? el('span', { className: 'qui qui-' + q }, (QUI.find(([k]) => k === q) || [0, q])[1]) : null;
+
+// Rendez-vous : prise de notes en direct, enregistrée au fil de l'eau
+async function vueRdv(f, T, recharger) {
+  const { data: notes } = await sb.from('notes').select('id, texte, date_echange, cree_le, type').eq('fiche_id', f.id).eq('type', 'rdv').order('date_echange', { ascending: false }).limit(20);
+  const auj = aujourdhui(); let courante = (notes || []).find((n) => n.date_echange === auj);
+  const etatSauv = el('span', { className: 'info' }, courante ? 'Enregistré' : 'Les notes s’enregistrent toutes seules');
+  const zoneTexte = el('textarea', { className: 'rdv-notes', placeholder: 'Sujets évoqués, idées, décisions, ce que le client veut…\n\nAstuce : une ligne qui commence par « [] » devient une tâche.', value: courante ? courante.texte : '' });
+  let minut = null;
+  const sauver = async () => {
+    const t = zoneTexte.value.trim(); if (!t) return; etatSauv.textContent = 'Enregistrement…';
+    if (courante) await sb.from('notes').update({ texte: t }).eq('id', courante.id);
+    else { const { data } = await sb.from('notes').insert({ fiche_id: f.id, texte: t, type: 'rdv', date_echange: auj, privee: false }).select('id, texte, date_echange').single(); courante = data; }
+    etatSauv.textContent = 'Enregistré à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  };
+  zoneTexte.addEventListener('input', () => { clearTimeout(minut); etatSauv.textContent = '…'; minut = setTimeout(sauver, 1200); });
+  const versTaches = async () => {
+    await sauver(); const lignes = zoneTexte.value.split('\n').filter((l) => /^\s*\[\s*\]/.test(l)).map((l) => l.replace(/^\s*\[\s*\]\s*/, '').trim()).filter(Boolean);
+    if (!lignes.length) { window.alert('Aucune ligne qui commence par [] dans tes notes.'); return; }
+    const svc = (await sb.from('client_espace').select('services').eq('fiche_id', f.id).maybeSingle()).data; const s0 = (svc && svc.services && svc.services[0]) || servicesDevines(f)[0] || 'cm';
+    for (const l of lignes) await nouvelleTache(f, s0, { titre: l, qui: 'moi' });
+    zoneTexte.value = zoneTexte.value.replace(/^(\s*)\[\s*\]/gm, '$1[✓]'); await sauver();
+    window.alert(lignes.length + ' tâche(s) ajoutée(s) dans « ' + SERVICES[s0].nom + ' ».');
+  };
+  const anciennes = (notes || []).filter((n) => n !== courante && n.date_echange !== auj);
+  return el('div', { className: 'esp-corps' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { style: 'margin:0' }, 'Rendez-vous du ' + dateFr(auj)), etatSauv),
+    zoneTexte,
+    el('div', { className: 'ligne', style: 'gap:8px' }, el('button', { type: 'button', className: 'btn', onclick: versTaches }, '☑ Transformer les lignes [] en tâches')),
+    anciennes.length ? el('div', { className: 'pile' }, el('h3', { style: 'margin:8px 0 0' }, 'Rendez-vous précédents'),
+      anciennes.map((n) => el('details', { className: 'rdv-ancien' }, el('summary', {}, el('b', {}, dateFr(n.date_echange)), ' · ', titreCourt(n.texte, 70)), el('div', { className: 'journal-texte' }, n.texte)))) : null);
+}
+
+// Kanban (community management, identité, shooting…) : glisser une carte d'une colonne à l'autre
+function vueKanban(f, service, T, cols, recharger) {
+  const ajout = (col) => { const champ = el('input', { placeholder: '+ Ajouter une tâche', className: 'kb-ajout' });
+    champ.addEventListener('keydown', async (e) => { if (e.key === 'Enter' && champ.value.trim()) { e.preventDefault(); await nouvelleTache(f, service, { titre: champ.value.trim(), colonne: col, qui: 'moi' }); recharger(service); } }); return champ; };
+  const carteK = (t) => { const c = el('div', { className: 'kb-carte', draggable: 'true' },
+      el('b', {}, t.titre), el('div', { className: 'ligne', style: 'gap:6px;margin-top:6px;align-items:center' }, pastQui(t.qui),
+        t.echeance ? el('span', { className: 'pastille ' + (t.echeance < aujourdhui() && t.colonne !== 'fini' ? 'retard' : 'froid') }, dateCourte(t.echeance)) : null));
+    c.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', t.id); c.classList.add('glisse'); });
+    c.addEventListener('dragend', () => c.classList.remove('glisse'));
+    c.addEventListener('click', () => editerTache(t, service, recharger, cols)); return c; };
+  return el('div', { className: 'kb' }, cols.map(([col, nom]) => { const l = T.filter((t) => t.colonne === col);
+    const colEl = el('div', { className: 'kb-col kb-' + col }, el('div', { className: 'kb-tete' }, el('b', {}, nom), el('span', { className: 'kb-n' }, String(l.length))), l.map(carteK), ajout(col));
+    colEl.addEventListener('dragover', (e) => { e.preventDefault(); colEl.classList.add('survol'); });
+    colEl.addEventListener('dragleave', () => colEl.classList.remove('survol'));
+    colEl.addEventListener('drop', async (e) => { e.preventDefault(); colEl.classList.remove('survol'); const id = e.dataTransfer.getData('text/plain'); if (id) { await majTache(id, { colonne: col }); recharger(service); } });
+    return colEl; }));
+}
+function editerTache(t, service, recharger, cols) {
+  const titre = el('input', { value: t.titre }), details = el('textarea', { value: t.details || '', placeholder: 'Détails' }), ech = el('input', { type: 'date', value: t.echeance || '' }), deb = el('input', { type: 'date', value: t.debut || '' });
+  const qui = el('select', {}, QUI.map(([k, n]) => el('option', { value: k, selected: t.qui === k }, n)));
+  const col = el('select', {}, (cols || COLS_KANBAN).map(([k, n]) => el('option', { value: k, selected: t.colonne === k }, n)));
+  const fermer = () => boite.remove();
+  const boite = el('div', { className: 'voile voile-haut', style: 'z-index:70', onclick: (e) => { if (e.target === boite) fermer(); } },
+    el('form', { className: 'panneau recadre', style: 'width:min(460px,94vw)', onsubmit: async (e) => { e.preventDefault(); await majTache(t.id, { titre: titre.value.trim() || t.titre, details: details.value.trim() || null, echeance: ech.value || null, debut: deb.value || null, qui: qui.value, colonne: col.value }); fermer(); recharger(service); } },
+      el('h2', {}, 'Tâche'), el('label', {}, 'Titre', titre), el('label', {}, 'Détails', details),
+      el('div', { className: 'grille' }, el('label', {}, 'Début', deb), el('label', {}, 'Échéance', ech), el('label', {}, 'Qui', qui), el('label', {}, 'Colonne', col)),
+      el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit' }, 'Enregistrer'),
+        el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => { if (!window.confirm('Supprimer cette tâche ?')) return; await sb.from('client_taches').delete().eq('id', t.id); fermer(); recharger(service); } }, 'Supprimer'))));
+  document.body.append(boite); titre.focus();
+}
+
+// Site internet : rétroplanning (barres sur un calendrier de semaines) + liste
+function vuePlanning(f, T, recharger) {
+  const titre = el('input', { placeholder: 'Étape (ex. Maquette page d’accueil)' }), deb = el('input', { type: 'date', value: aujourdhui() }), fin = el('input', { type: 'date', value: ajouterJours(7) });
+  const qui = el('select', {}, QUI.map(([k, n]) => el('option', { value: k }, n)));
+  const ajouter = async (e) => { e.preventDefault(); if (!titre.value.trim()) return; await nouvelleTache(f, 'site', { titre: titre.value.trim(), debut: deb.value || null, echeance: fin.value || null, qui: qui.value }); recharger('site'); };
+  const datees = T.filter((t) => t.debut || t.echeance).sort((a, b) => String(a.debut || a.echeance).localeCompare(String(b.debut || b.echeance)));
+  let gantt = null;
+  if (datees.length) {
+    const j = (d) => new Date(d + 'T12:00:00').getTime() / 86400000;
+    const d0 = Math.min(...datees.map((t) => j(t.debut || t.echeance))) - 2, d1 = Math.max(...datees.map((t) => j(t.echeance || t.debut))) + 2, span = Math.max(7, d1 - d0);
+    const pct = (d) => (100 * (j(d) - d0) / span).toFixed(2) + '%', auj = aujourdhui();
+    const semaines = []; for (let x = Math.ceil(d0 / 7) * 7; x < d1; x += 7) semaines.push(x);
+    gantt = el('div', { className: 'gantt' },
+      el('div', { className: 'gantt-echelle' }, semaines.map((x) => el('span', { style: 'left:' + (100 * (x - d0) / span).toFixed(2) + '%' }, new Date(x * 86400000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })))),
+      j(auj) > d0 && j(auj) < d1 ? el('i', { className: 'gantt-auj', style: 'left:' + pct(auj) }) : null,
+      datees.map((t) => { const a = t.debut || t.echeance, b = t.echeance || t.debut, w = Math.max(1.2, 100 * (j(b) - j(a) + 1) / span);
+        return el('div', { className: 'gantt-ligne', onclick: () => editerTache(t, 'site', recharger, COLS_SIMPLE) }, el('span', { className: 'gantt-nom' }, (t.colonne === 'fini' ? '✓ ' : '') + t.titre),
+          el('div', { className: 'gantt-piste' }, el('i', { className: 'gantt-barre ' + t.colonne + (t.echeance && t.echeance < auj && t.colonne !== 'fini' ? ' retard' : ''), style: 'left:' + pct(a) + ';width:' + w.toFixed(2) + '%' }))); }));
+  }
+  const a = T.length ? Math.round(100 * T.filter((t) => t.colonne === 'fini').length / T.length) : 0;
+  return el('div', { className: 'esp-corps' },
+    el('div', { className: 'avance' }, el('div', { className: 'avance-barre' }, el('i', { style: 'width:' + a + '%' })), el('b', {}, a + ' % fait')),
+    gantt || el('p', { className: 'info' }, 'Ajoute les étapes du site avec leurs dates : le rétroplanning se dessine tout seul.'),
+    el('form', { className: 'ligne plan-ajout', onsubmit: ajouter }, titre, deb, fin, qui, el('button', { className: 'btn', type: 'submit' }, 'Ajouter')),
+    T.length ? el('div', { className: 'liste-jour' }, T.map((t) => el('label', { className: 'tache' + (t.colonne === 'fini' ? ' faite' : '') },
+      el('input', { type: 'checkbox', checked: t.colonne === 'fini', style: 'width:auto', onchange: async (e) => { await majTache(t.id, { colonne: e.target.checked ? 'fini' : 'a_faire' }); recharger('site'); } }),
+      el('span', { style: 'flex:1', onclick: (e) => { e.preventDefault(); editerTache(t, 'site', recharger, COLS_SIMPLE); } }, t.titre), pastQui(t.qui), t.echeance ? el('span', { className: 'info' }, dateCourte(t.echeance)) : null))) : null);
+}
+
+// Publicité : suivi des mots-clés (CPC, clics, impressions, conversions)
+function vuePub(f, T, recharger) {
+  const n = (x) => Number(x) || 0, eur = (x) => x.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
+  const tot = T.reduce((a, t) => { const d = t.donnees || {}; a.cout += n(d.cout); a.clics += n(d.clics); a.impr += n(d.impressions); a.conv += n(d.conversions); return a; }, { cout: 0, clics: 0, impr: 0, conv: 0 });
+  const champ = (t, cle) => { const i = el('input', { type: 'number', step: 'any', value: (t.donnees || {})[cle] ?? '', className: 'pub-champ' });
+    i.addEventListener('change', async () => { await majTache(t.id, { donnees: { ...(t.donnees || {}), [cle]: i.value === '' ? null : Number(i.value) } }); recharger('pub'); }); return i; };
+  const mot = el('input', { placeholder: '+ Ajouter un mot-clé (Entrée)' });
+  mot.addEventListener('keydown', async (e) => { if (e.key === 'Enter' && mot.value.trim()) { e.preventDefault(); await nouvelleTache(f, 'pub', { titre: mot.value.trim(), colonne: 'en_cours', donnees: {} }); recharger('pub'); } });
+  const tuileP = (t, v) => el('div', { className: 'tuile' }, el('span', {}, t), el('b', {}, v));
+  return el('div', { className: 'esp-corps' },
+    el('div', { className: 'tuiles' }, tuileP('Dépensé', eur(tot.cout)), tuileP('Clics', String(tot.clics)), tuileP('CPC moyen', tot.clics ? eur(tot.cout / tot.clics) : '–'), tuileP('Conversions', String(tot.conv)), tuileP('Coût / conversion', tot.conv ? eur(tot.cout / tot.conv) : '–')),
+    el('table', { className: 'pub-table' }, el('thead', {}, el('tr', {}, ['Mot-clé', 'Statut', 'CPC (€)', 'Clics', 'Impr.', 'CTR', 'Conv.', 'Coût (€)', 'Coût/conv.'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, T.map((t) => { const d = t.donnees || {}, ctr = n(d.impressions) ? (100 * n(d.clics) / n(d.impressions)).toFixed(1) + ' %' : '–';
+        const st = el('select', { onchange: async (e) => { await majTache(t.id, { colonne: e.target.value }); recharger('pub'); } }, [['en_cours', 'Actif'], ['a_faire', 'À lancer'], ['fini', 'En pause']].map(([k, l]) => el('option', { value: k, selected: t.colonne === k }, l)));
+        return el('tr', {}, el('td', {}, el('b', { style: 'cursor:pointer', onclick: () => editerTache(t, 'pub', recharger, COLS_SIMPLE) }, t.titre)), el('td', {}, st), el('td', {}, champ(t, 'cpc')), el('td', {}, champ(t, 'clics')), el('td', {}, champ(t, 'impressions')), el('td', {}, ctr), el('td', {}, champ(t, 'conversions')), el('td', {}, champ(t, 'cout')), el('td', {}, n(d.conversions) ? eur(n(d.cout) / n(d.conversions)) : '–')); }))),
+    mot, el('p', { className: 'info', style: 'margin:0' }, 'Les chiffres se tapent à la main depuis Google Ads ou Meta. On pourra les relier automatiquement plus tard.'));
+}
+
+// Audit : liste de contrôle par rubrique, avec avancement
+async function vueAudit(f, T, recharger) {
+  if (!T.length) { let o = 0; for (const [rub, items] of AUDIT_MODELE) for (const it of items) await nouvelleTache(f, 'audit', { titre: it, donnees: { rubrique: rub }, ordre: o++ }); recharger('audit'); return el('p', { className: 'info' }, 'Préparation de la liste…'); }
+  const rubs = [...new Set(T.map((t) => (t.donnees || {}).rubrique || 'Autre'))];
+  const a = Math.round(100 * T.filter((t) => t.colonne === 'fini').length / T.length);
+  return el('div', { className: 'esp-corps' },
+    el('div', { className: 'avance' }, el('div', { className: 'avance-barre' }, el('i', { style: 'width:' + a + '%' })), el('b', {}, a + ' % de l’audit fait')),
+    el('div', { className: 'audit-grille' }, rubs.map((r) => { const l = T.filter((t) => ((t.donnees || {}).rubrique || 'Autre') === r), ok = l.filter((t) => t.colonne === 'fini').length;
+      const plus = el('input', { placeholder: '+ point à vérifier' });
+      plus.addEventListener('keydown', async (e) => { if (e.key === 'Enter' && plus.value.trim()) { e.preventDefault(); await nouvelleTache(f, 'audit', { titre: plus.value.trim(), donnees: { rubrique: r } }); recharger('audit'); } });
+      return el('div', { className: 'bloc blanc audit-rub' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('b', {}, r), el('span', { className: 'info' }, ok + '/' + l.length)),
+        l.map((t) => el('label', { className: 'tache' + (t.colonne === 'fini' ? ' faite' : '') }, el('input', { type: 'checkbox', checked: t.colonne === 'fini', style: 'width:auto', onchange: async (e) => { await majTache(t.id, { colonne: e.target.checked ? 'fini' : 'a_faire' }); recharger('audit'); } }),
+          el('span', { style: 'flex:1' }, t.titre), pastQui(t.qui))), plus); })));
+}
+
 async function ouvrirFiche(f) {
   const E = ESPACES[etat.espace];
   const nouveau = !f;
@@ -1972,12 +2165,16 @@ async function ouvrirFiche(f) {
     el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit', style: 'background:' + E.couleur }, 'Enregistrer'),
       !nouveau && proprio() && el('button', { type: 'button', className: 'btn btn-danger', onclick: supprimer }, 'Supprimer')),
     blocAbby, blocRappels, blocNotes, blocPieces);
-  const voile = el('div', { className: 'voile', onclick: (e) => { if (e.target === voile) fermer(); } }, form);
-  const fermer = () => { voile.remove(); document.removeEventListener('keydown', echap); };
+  const avecEspace = !nouveau && v.espace === 'agence' && !estMobile();
+  const gauche = avecEspace ? el('section', { className: 'espace-client' }, el('p', { className: 'info' }, 'Chargement…')) : null;
+  const voile = el('div', { className: 'voile' + (avecEspace ? ' avec-espace' : ''), onclick: (e) => { if (e.target === voile) fermer(); } }, gauche, form);
+  const fermer = (depuisRetour) => { if (!voile.isConnected) return; voile.remove(); document.removeEventListener('keydown', echap); if (!depuisRetour && history.state && history.state.fiche) history.back(); };
+  voile.fermer = fermer;
   const echap = (e) => { if (e.key === 'Escape') fermer(); };
   document.addEventListener('keydown', echap);
   document.body.append(voile);
-  champs.nom.focus();
+  history.pushState({ qg: history.state && history.state.qg, fiche: v.id || 'nouvelle' }, '');
+  if (avecEspace) espaceClient(gauche, v); else champs.nom.focus();
 }
 
 /* ---------- démarrage ---------- */
