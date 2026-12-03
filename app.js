@@ -326,13 +326,22 @@ function semaineCalendrier(items, debut) { // items : [{ d, h?, t, ent, type }]
       ...l.slice(0, 5).map((x) => el('div', { className: 'sem-evt', title: (x.h ? x.h + ' · ' : '') + x.t, style: 'border-left-color:' + (ENT[x.ent] || ENT.perso)[2] }, x.h ? el('i', {}, x.h) : null, x.type ? x.type + ' ' : '', x.t)),
       l.length > 5 ? el('span', { className: 'info' }, '+' + (l.length - 5)) : null); }));
 }
+// Post dans le calendrier : miniature du visuel + couleur selon l'état (à faire / programmé / publié)
+const cacheMini = {};
+function evtPost(x) {
+  const p = x.post, etatP = p.publie ? 'publie' : p.programme ? 'programme' : 'afaire';
+  const vignette = el('span', { className: 'evt-vignette' }, p.nb_visuels ? '' : '🖼');
+  if (p.nb_visuels) { const k = p.id + ':' + p.nb_visuels; (cacheMini[k] = cacheMini[k] || listerVisuels(p)).then((l) => { const v = l.find((y) => y.url && !estVideo(y.nom)); if (v) vignette.replaceChildren(el('img', { src: v.url, alt: '', loading: 'lazy' })); else if (l.length) vignette.textContent = '🎬'; }); }
+  return el('button', { className: 'evt-post ' + etatP, title: x.t + (etatP === 'programme' ? ' · programmé sur le réseau' : etatP === 'publie' ? ' · publié' : ' · à programmer'), onclick: x.clic || null, style: '--c:' + (ENT[x.ent] || ENT.perso)[2] },
+    vignette, el('span', { className: 'evt-txt' }, el('b', {}, etatP === 'programme' ? '📅 ' : etatP === 'publie' ? '✓ ' : ''), x.t));
+}
 function calendrierMois(mois, items, onJour) { // mois : 'AAAA-MM' ; items : [{ d, t, ent, ok?, clic? }]
   const [a, m] = mois.split('-').map(Number), prem = new Date(a, m - 1, 1, 12), nbJ = new Date(a, m, 0).getDate(), dec = (prem.getDay() + 6) % 7, auj = aujourdhui();
   const cases = [...Array(dec)].map(() => el('div', { className: 'mois-case vide' }));
   for (let j = 1; j <= nbJ; j++) { const d = mois + '-' + String(j).padStart(2, '0'); const l = items.filter((x) => x.d === d);
     cases.push(el('div', { className: 'mois-case' + (d === auj ? ' auj' : ''), onclick: onJour ? (e) => { if (e.target === e.currentTarget || e.target.classList.contains('mois-num')) onJour(d); } : null },
       el('span', { className: 'mois-num' }, String(j)),
-      ...l.slice(0, 3).map((x) => el('button', { className: 'mois-evt' + (x.ok ? ' ok' : ''), title: x.t, style: 'background:' + (ENT[x.ent] || ENT.perso)[1] + ';color:' + (ENT[x.ent] || ENT.perso)[2], onclick: x.clic || null }, (x.ok ? '✓ ' : '') + x.t)),
+      ...l.slice(0, 3).map((x) => x.post ? evtPost(x) : el('button', { className: 'mois-evt' + (x.ok ? ' ok' : ''), title: x.t, style: 'background:' + (ENT[x.ent] || ENT.perso)[1] + ';color:' + (ENT[x.ent] || ENT.perso)[2], onclick: x.clic || null }, (x.ok ? '✓ ' : '') + x.t)),
       l.length > 3 ? el('span', { className: 'info', style: 'font-size:11px' }, '+' + (l.length - 3)) : null)); }
   return el('div', { className: 'mois' }, ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((x) => el('div', { className: 'mois-tete' }, x)), cases);
 }
@@ -996,6 +1005,7 @@ async function pagePosts() {
       p.texte && el('p', { className: 'brouillon' }, p.texte),
       p.note && el('p', { className: 'note-post' }, '⚠ ' + p.note),
       el('div', { className: 'ligne' }, copie,
+        !p.publie && el('button', { type: 'button', className: 'btn btn-l', style: p.programme ? 'background:#DCFCE7;color:#166534;border-color:#86EFAC' : '', onclick: async () => { await sb.from('posts').update({ programme: !p.programme }).eq('id', p.id); rendu(); } }, p.programme ? '📅 Programmé' : 'Marquer programmé'),
         el('button', { type: 'button', className: 'btn', style: p.publie ? 'background:#E5E7EB;color:#374151' : '', onclick: async () => { await sb.from('posts').update({ publie: !p.publie }).eq('id', p.id); rendu(); } }, p.publie ? '✓ Publié' : 'Marquer publié'),
         el('button', { type: 'button', className: 'btn btn-l', onclick: () => modifierPost(p) }, 'Modifier'),
         !p.publie && ['Instagram', 'Facebook', 'LinkedIn'].includes(p.reseau) && el('button', { type: 'button', className: 'btn btn-l', title: 'Copie le texte et ouvre l’outil de programmation gratuit du réseau', onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(p.texte || ''); } catch (er) { /* copie impossible */ } const fenetre = window.open(p.reseau === 'LinkedIn' ? 'https://www.linkedin.com/feed/?shareActive=true' : 'https://business.facebook.com/latest/composer', '_blank', 'noopener'); const n = p.nb_visuels ? await telechargerVisuels(p) : 0; b.textContent = 'Texte copié' + (n ? ' · ' + n + ' visuel' + (n > 1 ? 's' : '') + ' téléchargé' + (n > 1 ? 's' : '') : '') + ' ✓'; if (!fenetre) alert('Ouvre Meta Business Suite ou LinkedIn : le texte est copié.'); } }, 'Programmer ↗'),
@@ -1015,7 +1025,7 @@ async function pagePosts() {
       const recapP = el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Ce mois-ci'), el('b', {}, String(pubM.length))), el('div', { className: 'tuile' }, el('span', {}, 'Publiés'), el('b', {}, String(pubM.filter((p) => p.publie).length))),
         el('div', { className: 'tuile' + (prog.some((p) => !p.publie && p.jour < aujourdhui()) ? ' retard' : '') }, el('span', {}, 'En retard'), el('b', {}, String(prog.filter((p) => !p.publie && p.jour < aujourdhui()).length))), el('div', { className: 'tuile' }, el('span', {}, 'En réserve'), el('b', {}, String(reserve.length))));
       let corps;
-      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.nb_visuels ? '🖼 ' : '') + (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, ok: p.publie, clic: () => modifierPost(p) }))));
+      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', [el('div', { className: 'legende-posts' }, el('span', { className: 'lg afaire' }, 'À programmer'), el('span', { className: 'lg programme' }, '📅 Programmé sur le réseau'), el('span', { className: 'lg publie' }, '✓ Publié')), calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, post: p, clic: () => modifierPost(p) })))]);
       else if (vue === 'tableau') corps = bloc('Tous les posts', String(prog.length), tableauNotion([['Date', '80px'], ['Sujet'], ['Entité', '120px'], ['Réseau', '130px'], ['Visuel', '70px'], ['Statut', '100px']],
         prog.map((p) => ({ cellules: [dateCourte(p.jour), el('b', {}, p.sujet), chip(p.espace, p.client || null), el('span', { className: 'info' }, p.reseau + (p.format ? ' · ' + p.format : '')), p.nb_visuels ? '🖼 ' + p.nb_visuels : el('span', { className: 'prio p-semaine' }, 'à faire'), p.publie ? el('span', { className: 'pastille froid' }, '✓ Publié') : badgePrio(niveauPrio(p.jour)).cloneNode(true)], detail: carteP(p) }))));
       else corps = Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP))));
@@ -1898,8 +1908,13 @@ async function vueRdv(f, T, recharger) {
 function vueKanban(f, service, T, cols, recharger) {
   const ajout = (col) => { const champ = el('input', { placeholder: '+ Ajouter une tâche', className: 'kb-ajout' });
     champ.addEventListener('keydown', async (e) => { if (e.key === 'Enter' && champ.value.trim()) { e.preventDefault(); await nouvelleTache(f, service, { titre: champ.value.trim(), colonne: col, qui: 'moi' }); recharger(service); } }); return champ; };
-  const carteK = (t) => { const c = el('div', { className: 'kb-carte', draggable: 'true' },
-      el('b', {}, t.titre), el('div', { className: 'ligne', style: 'gap:6px;margin-top:6px;align-items:center' }, pastQui(t.qui),
+  const carteK = (t) => { const D = t.donnees || {}, ck = D.checklist || [];
+    const couv = D.couverture ? el('div', { className: 'kb-couv' }) : null;
+    if (couv) sb.storage.from('pieces').createSignedUrl(D.couverture, 3600).then(({ data }) => { if (data) couv.append(el('img', { src: data.signedUrl, alt: '', loading: 'lazy' })); });
+    const c = el('div', { className: 'kb-carte', draggable: 'true' }, couv,
+      el('b', {}, t.titre), el('div', { className: 'ligne', style: 'gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap' }, pastQui(t.qui),
+        ck.length ? el('span', { className: 'kb-mini' + (ck.every((x) => x.ok) ? ' ok' : '') }, '☑ ' + ck.filter((x) => x.ok).length + '/' + ck.length) : null,
+        D.nbFichiers ? el('span', { className: 'kb-mini' }, '📎 ' + D.nbFichiers) : null, (D.liens || []).length ? el('span', { className: 'kb-mini' }, '🔗 ' + D.liens.length) : null,
         t.echeance ? el('span', { className: 'pastille ' + (t.echeance < aujourdhui() && t.colonne !== 'fini' ? 'retard' : 'froid') }, dateCourte(t.echeance)) : null));
     c.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', t.id); c.classList.add('glisse'); });
     c.addEventListener('dragend', () => c.classList.remove('glisse'));
@@ -1911,17 +1926,62 @@ function vueKanban(f, service, T, cols, recharger) {
     colEl.addEventListener('drop', async (e) => { e.preventDefault(); colEl.classList.remove('survol'); const id = e.dataTransfer.getData('text/plain'); if (id) { await majTache(id, { colonne: col }); recharger(service); } });
     return colEl; }));
 }
+// Page d'une tâche, façon Notion : description, liste de contrôle, liens, photos, vidéos et fichiers
+const estImage = (n) => /\.(jpe?g|png|gif|webp|heic|avif)$/i.test(n || ''), estVid = (n) => /\.(mp4|mov|m4v|webm)$/i.test(n || '');
+async function fichiersTache(id) {
+  const { data } = await sb.storage.from('pieces').list('taches/' + id, { limit: 50, sortBy: { column: 'name', order: 'asc' } });
+  const f = (data || []).filter((x) => x.name && x.id); if (!f.length) return [];
+  const { data: u } = await sb.storage.from('pieces').createSignedUrls(f.map((x) => 'taches/' + id + '/' + x.name), 3600);
+  return f.map((x, i) => ({ nom: x.name.replace(/^\d+-/, ''), chemin: 'taches/' + id + '/' + x.name, url: u && u[i] && u[i].signedUrl }));
+}
 function editerTache(t, service, recharger, cols) {
-  const titre = el('input', { value: t.titre }), details = el('textarea', { value: t.details || '', placeholder: 'Détails' }), ech = el('input', { type: 'date', value: t.echeance || '' }), deb = el('input', { type: 'date', value: t.debut || '' });
+  const D = Object.assign({ checklist: [], liens: [] }, t.donnees || {});
+  const titre = el('input', { value: t.titre, className: 'page-titre' }), details = el('textarea', { value: t.details || '', placeholder: 'Écris ici : idées, texte du post, consignes… (comme une page Notion)', className: 'page-texte' });
+  const ech = el('input', { type: 'date', value: t.echeance || '' }), deb = el('input', { type: 'date', value: t.debut || '' });
   const qui = el('select', {}, QUI.map(([k, n]) => el('option', { value: k, selected: t.qui === k }, n)));
   const col = el('select', {}, (cols || COLS_KANBAN).map(([k, n]) => el('option', { value: k, selected: t.colonne === k }, n)));
+  // liste de contrôle
+  const zoneCheck = el('div', { className: 'pile', style: 'gap:2px' });
+  const dessinerCheck = () => zoneCheck.replaceChildren(...D.checklist.map((c, i) => el('label', { className: 'tache' + (c.ok ? ' faite' : '') },
+    el('input', { type: 'checkbox', checked: !!c.ok, style: 'width:auto', onchange: (e) => { c.ok = e.target.checked; dessinerCheck(); } }), el('span', { style: 'flex:1' }, c.t),
+    el('button', { type: 'button', className: 'mini-x', onclick: () => { D.checklist.splice(i, 1); dessinerCheck(); } }, '✕'))),
+    (() => { const i = el('input', { placeholder: '+ Ajouter un point' }); i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && i.value.trim()) { e.preventDefault(); D.checklist.push({ t: i.value.trim(), ok: false }); dessinerCheck(); zoneCheck.querySelector('input:last-child') && zoneCheck.lastChild.focus(); } }); return i; })());
+  dessinerCheck();
+  // liens
+  const zoneLiens = el('div', { className: 'pile', style: 'gap:4px' });
+  const dessinerLiens = () => zoneLiens.replaceChildren(...D.liens.map((l, i) => el('div', { className: 'ligne', style: 'gap:8px;align-items:center' },
+    el('a', { href: l.url, target: '_blank', rel: 'noopener', className: 'lien-doc', style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, '🔗 ' + (l.t || l.url.replace(/^https?:\/\//, ''))),
+    el('button', { type: 'button', className: 'mini-x', onclick: () => { D.liens.splice(i, 1); dessinerLiens(); } }, '✕'))),
+    (() => { const i = el('input', { placeholder: '+ Coller un lien (Canva, Drive, Instagram…) puis Entrée' }); i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && i.value.trim()) { e.preventDefault(); let u = i.value.trim(); if (!/^https?:\/\//.test(u)) u = 'https://' + u; D.liens.push({ url: u }); dessinerLiens(); } }); return i; })());
+  dessinerLiens();
+  // fichiers (photos, vidéos, documents)
+  const zoneFichiers = el('div', { className: 'page-fichiers' }, el('span', { className: 'info' }, 'Chargement…'));
+  const dessinerFichiers = async () => { const l = await fichiersTache(t.id); D.nbFichiers = l.length; const img = l.find((x) => estImage(x.nom)); D.couverture = img ? img.chemin : null;
+    zoneFichiers.replaceChildren(...l.map((x) => el('div', { className: 'page-fichier' },
+      estImage(x.nom) ? el('a', { href: x.url, target: '_blank', rel: 'noopener' }, el('img', { src: x.url, alt: x.nom, loading: 'lazy' }))
+        : estVid(x.nom) ? el('video', { src: x.url, controls: true, preload: 'metadata' })
+        : el('a', { href: x.url, target: '_blank', rel: 'noopener', className: 'page-doc' }, '📄 ' + x.nom),
+      el('button', { type: 'button', className: 'mini-x page-fichier-x', title: 'Retirer', onclick: async () => { if (!window.confirm('Retirer « ' + x.nom + ' » ?')) return; await sb.storage.from('pieces').remove([x.chemin]); dessinerFichiers(); } }, '✕'))),
+      el('label', { className: 'page-ajout-fichier' }, '＋ Photo, vidéo ou fichier', el('input', { type: 'file', multiple: true, accept: 'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip', style: 'display:none', onchange: async (e) => {
+        const fs = [...e.target.files]; zoneFichiers.querySelector('.page-ajout-fichier').firstChild.textContent = 'Envoi de ' + fs.length + ' fichier(s)…';
+        for (const fi of fs) { const nom = Date.now() + '-' + fi.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]/g, '_'); await sb.storage.from('pieces').upload('taches/' + t.id + '/' + nom, fi, { contentType: fi.type || undefined, upsert: false }); }
+        dessinerFichiers(); } })));
+  };
+  dessinerFichiers();
   const fermer = () => boite.remove();
-  const boite = el('div', { className: 'voile voile-haut', style: 'z-index:70', onclick: (e) => { if (e.target === boite) fermer(); } },
-    el('form', { className: 'panneau recadre', style: 'width:min(460px,94vw)', onsubmit: async (e) => { e.preventDefault(); await majTache(t.id, { titre: titre.value.trim() || t.titre, details: details.value.trim() || null, echeance: ech.value || null, debut: deb.value || null, qui: qui.value, colonne: col.value }); fermer(); recharger(service); } },
-      el('h2', {}, 'Tâche'), el('label', {}, 'Titre', titre), el('label', {}, 'Détails', details),
-      el('div', { className: 'grille' }, el('label', {}, 'Début', deb), el('label', {}, 'Échéance', ech), el('label', {}, 'Qui', qui), el('label', {}, 'Colonne', col)),
+  const enregistrer = async (e) => { if (e) e.preventDefault(); await majTache(t.id, { titre: titre.value.trim() || t.titre, details: details.value.trim() || null, echeance: ech.value || null, debut: deb.value || null, qui: qui.value, colonne: col.value, donnees: D }); fermer(); recharger(service); };
+  const boite = el('div', { className: 'voile voile-haut', style: 'z-index:70', onclick: (e) => { if (e.target === boite) enregistrer(); } },
+    el('form', { className: 'panneau page-tache', onsubmit: enregistrer },
+      el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' }, el('span', { className: 'esp-sur' }, SERVICES[service] ? SERVICES[service].ic + ' ' + SERVICES[service].nom : 'Tâche'),
+        el('button', { type: 'button', className: 'btn btn-l', onclick: () => enregistrer() }, 'Fermer')),
+      titre,
+      el('div', { className: 'page-props' }, el('label', {}, 'Statut', col), el('label', {}, 'Qui', qui), el('label', {}, 'Début', deb), el('label', {}, 'Échéance', ech)),
+      details,
+      el('h3', {}, '☑ Liste de contrôle'), zoneCheck,
+      el('h3', {}, '🔗 Liens'), zoneLiens,
+      el('h3', {}, '🖼 Photos, vidéos et fichiers'), zoneFichiers,
       el('div', { className: 'actions pied' }, el('button', { className: 'btn', type: 'submit' }, 'Enregistrer'),
-        el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => { if (!window.confirm('Supprimer cette tâche ?')) return; await sb.from('client_taches').delete().eq('id', t.id); fermer(); recharger(service); } }, 'Supprimer'))));
+        el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => { if (!window.confirm('Supprimer cette tâche ?')) return; const l = await fichiersTache(t.id); if (l.length) await sb.storage.from('pieces').remove(l.map((x) => x.chemin)); await sb.from('client_taches').delete().eq('id', t.id); fermer(); recharger(service); } }, 'Supprimer'))));
   document.body.append(boite); titre.focus();
 }
 
