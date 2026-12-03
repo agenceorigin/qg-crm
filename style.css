@@ -500,3 +500,10 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 .doc-ligne{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid #F0ECE7;flex-wrap:wrap}
 .doc-ligne:first-child{border-top:0}
 .doc-type{width:20px;text-align:center}
+/* aperçu des devis et factures */
+.doc-clic{width:100%;background:none;border:0;border-top:1px solid #F0ECE7;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.doc-clic:hover{background:#FAF6F1}
+.apercu-voile{position:fixed;inset:0;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;z-index:200;padding:24px}
+.apercu-boite{background:#fff;border-radius:16px;width:min(980px,100%);height:min(92vh,1200px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.apercu-tete{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #ECE7E1;flex-wrap:wrap}
+.apercu-pdf{flex:1;border:0;width:100%;background:#F3F4F6}
