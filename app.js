@@ -330,7 +330,7 @@ function semaineCalendrier(items, debut) { // items : [{ d, h?, t, ent, type }]
 const cacheMini = {};
 function evtPost(x) {
   const p = x.post, etatP = p.publie ? 'publie' : p.programme ? 'programme' : 'afaire';
-  const vignette = el('span', { className: 'evt-vignette' }, p.nb_visuels ? '' : '🖼');
+  const vignette = p.nb_visuels ? el('span', { className: 'evt-vignette' }) : null;
   if (p.nb_visuels) { const k = p.id + ':' + p.nb_visuels; (cacheMini[k] = cacheMini[k] || listerVisuels(p)).then((l) => { const v = l.find((y) => y.url && !estVideo(y.nom)); if (v) vignette.replaceChildren(el('img', { src: v.url, alt: '', loading: 'lazy' })); else if (l.length) vignette.textContent = '🎬'; }); }
   return el('button', { className: 'evt-post ' + etatP, title: x.t + (etatP === 'programme' ? ' · programmé sur le réseau' : etatP === 'publie' ? ' · publié' : ' · à programmer'), onclick: x.clic || null, style: '--c:' + (ENT[x.ent] || ENT.perso)[2] },
     vignette, el('span', { className: 'evt-txt' }, el('b', {}, etatP === 'programme' ? '📅 ' : etatP === 'publie' ? '✓ ' : ''), x.t));
