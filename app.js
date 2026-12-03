@@ -330,6 +330,28 @@ function calendrierMois(mois, items, onJour) { // mois : 'AAAA-MM' ; items : [{ 
   return el('div', { className: 'mois' }, ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((x) => el('div', { className: 'mois-tete' }, x)), cases);
 }
 
+// Calendrier du mois : un point de couleur par événement, clic sur un jour = la liste du jour
+function blocCalendrierMois(items, auj) {
+  const dec = etat.moisDecal || 0, base = new Date(auj + 'T12:00:00'); base.setDate(1); base.setMonth(base.getMonth() + dec);
+  const an = base.getFullYear(), mo = base.getMonth(), nbJ = new Date(an, mo + 1, 0).getDate(), premier = (new Date(an, mo, 1).getDay() + 6) % 7;
+  const cle = (j) => an + '-' + String(mo + 1).padStart(2, '0') + '-' + String(j).padStart(2, '0');
+  const par = {}; items.forEach((x) => { (par[x.d] = par[x.d] || []).push(x); });
+  const sel = etat.jourCal && etat.jourCal.slice(0, 7) === cle(1).slice(0, 7) ? etat.jourCal : null;
+  const cases = [...Array(premier)].map(() => el('span', { className: 'cal-vide' }));
+  for (let j = 1; j <= nbJ; j++) { const d = cle(j), ev = par[d] || [];
+    cases.push(el('button', { className: 'cal-jour' + (d === auj ? ' auj' : '') + (d < auj ? ' passe' : '') + (sel === d ? ' sel' : '') + (ev.length ? ' plein' : ''), onclick: () => { etat.jourCal = sel === d ? null : d; rendu(); } },
+      el('span', { className: 'cal-n' }, String(j)), el('span', { className: 'cal-points' }, ev.slice(0, 4).map((x) => el('i', { style: 'background:' + (ENT[x.e] || ENT.perso)[2] }))))); }
+  const liste = sel ? (par[sel] || []) : items.filter((x) => x.d >= auj).slice(0, 4);
+  return el('section', { className: 'bloc blanc carte-maquette', id: 'calendrier' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' },
+      el('button', { className: 'btn btn-l mini', 'aria-label': 'Mois précédent', onclick: () => { etat.moisDecal = dec - 1; etat.jourCal = null; rendu(); } }, '‹'),
+      el('h3', { className: 'titre-maquette', style: 'margin:0' }, base.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase())),
+      el('button', { className: 'btn btn-l mini', 'aria-label': 'Mois suivant', onclick: () => { etat.moisDecal = dec + 1; etat.jourCal = null; rendu(); } }, '›')),
+    el('div', { className: 'cal-grille' }, ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => el('span', { className: 'cal-tete' }, x)), cases),
+    el('p', { className: 'info', style: 'margin:4px 0 0;font-weight:600' }, sel ? new Date(sel + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Prochains événements'),
+    liste.length ? el('div', { className: 'liste-jour' }, liste.map((x) => el('a', { className: 'cal-evt', href: 'https://calendar.google.com/calendar/r/day/' + x.d.replace(/-/g, '/'), target: '_blank', rel: 'noopener' },
+      el('i', { className: 'fil-point', style: 'background:' + (ENT[x.e] || ENT.perso)[2] }), el('span', { className: 'cal-h' }, sel ? (x.h ? x.h.replace(':', ' h ') : 'journée') : dateCourte(x.d)), el('span', { className: 'jour-titre' }, x.t)))) : el('p', { className: 'info', style: 'margin:0' }, 'Rien de prévu.'));
+}
 async function pageAccueil() {
   await chargerReleves();
   try { etat.etatValider = (await contenuQG('valider')).etat || {}; } catch (e) { etat.etatValider = {}; }
@@ -488,13 +510,13 @@ async function pageAccueil() {
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
     cartes,
-    listeJour,
+    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, listeJour), el('div', { className: 'col' }, blocCalendrierMois((R.agenda && R.agenda.items) || [], auj))),
     blocNouveautes(fil),
     blocTri(R.tri, auj),
     blocBilan(R.bilan, auj),
     el('details', { className: 'plus-details', open: !!etat.detailsOuverts, ontoggle: (e) => { etat.detailsOuverts = e.target.open; } },
-      el('summary', {}, 'Plus : agenda 7 jours, récap, graphiques'),
-      bloc7, blocRecap, graphes)))];
+      el('summary', {}, 'Plus : récap et graphiques'),
+      blocRecap, graphes)))];
 }
 
 // Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
