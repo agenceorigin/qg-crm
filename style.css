@@ -497,3 +497,6 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 .ent-carte{border-top-width:6px}
 .val-ent{color:#4B5563}
 .cal-points i{width:7px;height:7px}
+.doc-ligne{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid #F0ECE7;flex-wrap:wrap}
+.doc-ligne:first-child{border-top:0}
+.doc-type{width:20px;text-align:center}
