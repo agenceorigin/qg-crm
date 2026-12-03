@@ -38,8 +38,8 @@ const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : ['agence'];
 
 /* ---------- inactivité : déconnexion automatique ---------- */
 let minuteur;
-const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') === '1'; } catch (e) { return false; } };
-function basculerConfiance() { try { if (confiance()) localStorage.removeItem('qg_appareil_confiance'); else localStorage.setItem('qg_appareil_confiance', '1'); } catch (e) { /* stockage indisponible */ } reArmer(); rendu(); }
+const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') !== '0'; } catch (e) { return true; } }; // connectée en permanence par défaut ; coupable dans le menu
+function basculerConfiance() { try { localStorage.setItem('qg_appareil_confiance', confiance() ? '0' : '1'); } catch (e) { /* stockage indisponible */ } reArmer(); rendu(); }
 function reArmer() { clearTimeout(minuteur); if (etat.session && !confiance()) minuteur = setTimeout(() => deconnexion('Déconnectée après ' + MINUTES_INACTIVITE + ' minutes sans activité.'), MINUTES_INACTIVITE * 60000); }
 ['click', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, reArmer, { passive: true }));
 
