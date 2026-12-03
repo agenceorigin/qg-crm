@@ -298,7 +298,8 @@ async function pageCrm() {
     return el('button', { className: 'trombi', onclick: () => ouvrirFiche(f) },
       avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 84),
       el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
-      cs.length ? el('span', { className: 'trombi-role' }, cs.map((x) => [x.prenom, x.nom].filter(Boolean).join(' ').split('/')[0].trim()).slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null,
+      (() => { const k = normNom(f.nom.split('·')[0]); const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
+        return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : null; })() : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null,
       statutFiche(f),
       f.prochaine_action ? el('span', { className: 'trombi-sujet' }, '→ ' + f.prochaine_action) : null); };
   const cartePers = (x) => el('button', { className: 'trombi', onclick: () => fichePersonne(x, sections) },
