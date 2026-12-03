@@ -814,6 +814,36 @@ function avatarPersonne(p, url, taille) {
   return url ? el('img', { className: 'avatar-photo', src: url, alt: '', style: 'width:' + taille + 'px;height:' + taille + 'px' })
     : el('span', { className: 'avatar-ini', style: 'width:' + taille + 'px;height:' + taille + 'px;background:' + t + ';font-size:' + Math.round(taille / 2.8) + 'px' }, ini.toUpperCase());
 }
+async function blocDevisFactures(nomF, descF) {
+  const normal = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!etat.releves || !etat.releves.abby) { try { await chargerReleves(); } catch (e) { /* hors ligne */ } }
+  const VIDES = new Set(['les', 'des', 'une', 'pour', 'chez', 'restaurant', 'pharmacie', 'groupe', 'sarl', 'sas', 'brin', 'agence', 'societe', 'com']);
+  const mots = (t) => normal(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((m) => m.length >= 4 && !VIDES.has(m));
+  const motsFiche = new Set([...mots(nomF), ...mots((descF || '').slice(0, 160))]);
+  const colle = (client) => { const c = normal(client).trim(); return String(nomF).split('·').map((x) => normal(x).trim()).some((n) => n.length > 2 && c.length > 2 && (c.includes(n) || n.includes(c))) || mots(client).some((m) => motsFiche.has(m)); };
+  const abby = (etat.releves && etat.releves.abby) || {}, fin = (etat.releves && etat.releves.finances_agence) || {};
+  const montantDe = (num) => { const d = (fin.devis || []).find((x) => x.num === num) || (fin.factures || []).find((x) => x.num === num); return d && d.montant != null ? d.montant : null; };
+  const vus = new Set(), docs = [];
+  [...(fin.devis || []), ...(abby.devis || [])].forEach((d) => { if (!vus.has(d.num) && colle(d.client)) { vus.add(d.num); docs.push(['Devis', d]); } });
+  [...(fin.factures || []), ...(abby.factures || [])].forEach((d) => { if (!vus.has(d.num) && colle(d.client)) { vus.add(d.num); docs.push(['Facture', d]); } });
+  docs.sort((x, y) => String(y[1].date).localeCompare(String(x[1].date)));
+  const COUL_ST = { 'Signé': ['#DCFCE7', '#166534'], 'Payé': ['#DCFCE7', '#166534'], 'Finalisé': ['#E0F2FE', '#075985'], 'Envoyé': ['#FEF3C7', '#92400E'], 'Refusé': ['#FDECEC', '#B42318'], 'Expiré': ['#F3F4F6', '#6B7280'] };
+  const eur = (n) => n == null ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+  const somme = (f) => docs.filter(f).reduce((a, [, d]) => a + (montantDe(d.num) || 0), 0);
+  const nbDev = docs.filter(([t]) => t === 'Devis').length, nbFac = docs.filter(([t]) => t === 'Facture').length;
+  return el('div', { className: 'bloc' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', {}, 'Devis et factures'), el('a', { className: 'lien', href: 'https://app.abby.fr', target: '_blank', rel: 'noopener' }, 'Ouvrir Abby ↗')),
+    docs.length ? [
+      el('div', { className: 'ent-pastilles' },
+        el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, 'Devis', el('b', {}, String(nbDev))),
+        el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, 'Factures', el('b', {}, String(nbFac))),
+        proprio() && somme(([t, d]) => t === 'Devis' && d.statut === 'Signé') ? el('span', { className: 'ent-pastille', style: '--c:#166534' }, 'Signé', el('b', {}, eur(somme(([t, d]) => t === 'Devis' && d.statut === 'Signé')))) : null),
+      el('div', { className: 'liste-jour' }, docs.map(([t, d]) => { const c = COUL_ST[d.statut] || ['#F3F4F6', '#374151'];
+        return el('div', { className: 'doc-ligne' }, el('span', { className: 'doc-type' }, t === 'Devis' ? '📄' : '🧾'), el('b', {}, d.num), el('span', { className: 'info' }, dateFr(d.date)),
+          el('span', { className: 'pastille', style: 'background:' + c[0] + ';color:' + c[1] }, d.statut + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateCourte(d.fin) : '')),
+          el('span', { style: 'margin-left:auto;font-weight:600' }, proprio() ? eur(montantDe(d.num)) : '')); }))]
+      : el('p', { className: 'info', style: 'margin:0' }, 'Aucun devis ni facture récent trouvé pour ce client dans Abby.')) ;
+}
 async function fichePersonne(p, sections) {
   const v = p || { section: etat.section || (sections || [])[0] || 'Contacts', groupe: '', nom: '', contacts: [] };
   let urlPhoto = null;
@@ -847,10 +877,13 @@ async function fichePersonne(p, sections) {
     fermer(); rendu();
   };
   const contacts = (v.contacts || []).filter((c) => c && (c.tel || c.mail || c.p));
+  const agenceP = p && /agence|client/i.test([v.section, v.groupe].join(' '));
+  const blocDevisP = agenceP ? await blocDevisFactures([v.nom, v.societe].filter(Boolean).join(' · '), [v.role, v.savoir].filter(Boolean).join(' ')) : null;
   const form = el('form', { className: 'panneau', role: 'dialog', 'aria-label': p ? 'Modifier la fiche' : 'Nouvelle personne', onsubmit: enregistrer },
     el('div', { className: 'actions entete' }, el('h2', {}, p ? [v.prenom, v.nom].filter(Boolean).join(' ') : 'Nouvelle personne'), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
     zoneP,
     p && (v.telephone || v.email) ? el('div', { className: 'ligne', style: 'gap:8px' }, v.telephone && el('a', { className: 'btn btn-l', href: 'tel:' + v.telephone.replace(/[^0-9+]/g, '') }, '📞 Appeler'), v.email && el('a', { className: 'btn btn-l', href: 'mailto:' + v.email }, '✉️ Écrire')) : null,
+    blocDevisP,
     el('datalist', { id: 'liste-sections' }, (sections || []).map((s) => el('option', { value: s }))),
     el('div', { className: 'grille' }, el('label', {}, 'Prénom', f.prenom), el('label', {}, 'Nom', f.nom), el('label', {}, 'Rôle', f.role), el('label', {}, 'Société', f.societe),
       el('label', {}, 'Téléphone', f.telephone), el('label', {}, 'E-mail', f.email), el('label', { className: 'large' }, 'Adresse', f.adresse),
@@ -1787,33 +1820,7 @@ async function ouvrirFiche(f) {
   };
 
   const normal = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  if (!etat.releves || !etat.releves.abby) { try { await chargerReleves(); } catch (e) { /* hors ligne */ } }
-  const VIDES = new Set(['les', 'des', 'une', 'pour', 'chez', 'restaurant', 'pharmacie', 'groupe', 'sarl', 'sas', 'brin', 'agence', 'societe', 'com']);
-  const mots = (t) => normal(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((m) => m.length >= 4 && !VIDES.has(m));
-  const motsFiche = new Set([...mots(v.nom), ...mots((v.description || '').slice(0, 120))]);
-  const colle = (client) => { const c = normal(client).trim(); return v.nom.split('·').map((x) => normal(x).trim()).some((n) => n.length > 2 && c.length > 2 && (c.includes(n) || n.includes(c))) || mots(client).some((m) => motsFiche.has(m)); };
-  const abby = (etat.releves && etat.releves.abby) || {}, fin = (etat.releves && etat.releves.finances_agence) || {};
-  const montantDe = (num) => { const d = (fin.devis || []).find((x) => x.num === num) || (fin.factures || []).find((x) => x.num === num); return d && d.montant != null ? d.montant : null; };
-  const vus = new Set(), docs = [];
-  if (!nouveau && v.espace === 'agence') [...(fin.devis || []), ...(abby.devis || [])].forEach((d) => { if (!vus.has(d.num) && colle(d.client)) { vus.add(d.num); docs.push(['Devis', d]); } });
-  if (!nouveau && v.espace === 'agence') [...(fin.factures || []), ...(abby.factures || [])].forEach((d) => { if (!vus.has(d.num) && colle(d.client)) { vus.add(d.num); docs.push(['Facture', d]); } });
-  docs.sort((x, y) => String(y[1].date).localeCompare(String(x[1].date)));
-  const COUL_ST = { 'Signé': ['#DCFCE7', '#166534'], 'Payé': ['#DCFCE7', '#166534'], 'Finalisé': ['#E0F2FE', '#075985'], 'Envoyé': ['#FEF3C7', '#92400E'], 'Refusé': ['#FDECEC', '#B42318'], 'Expiré': ['#F3F4F6', '#6B7280'] };
-  const eur = (n) => n == null ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
-  const somme = (f) => docs.filter(f).reduce((a, [, d]) => a + (montantDe(d.num) || 0), 0);
-  const nbDev = docs.filter(([t]) => t === 'Devis').length, nbFac = docs.filter(([t]) => t === 'Facture').length;
-  const blocAbby = !nouveau && v.espace === 'agence' ? el('div', { className: 'bloc' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', {}, 'Devis et factures'), el('a', { className: 'lien', href: 'https://app.abby.fr', target: '_blank', rel: 'noopener' }, 'Ouvrir Abby ↗')),
-    docs.length ? [
-      el('div', { className: 'ent-pastilles' },
-        el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, 'Devis', el('b', {}, String(nbDev))),
-        el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, 'Factures', el('b', {}, String(nbFac))),
-        proprio() && somme(([t, d]) => t === 'Devis' && d.statut === 'Signé') ? el('span', { className: 'ent-pastille', style: '--c:#166534' }, 'Signé', el('b', {}, eur(somme(([t, d]) => t === 'Devis' && d.statut === 'Signé')))) : null),
-      el('div', { className: 'liste-jour' }, docs.map(([t, d]) => { const c = COUL_ST[d.statut] || ['#F3F4F6', '#374151'];
-        return el('div', { className: 'doc-ligne' }, el('span', { className: 'doc-type' }, t === 'Devis' ? '📄' : '🧾'), el('b', {}, d.num), el('span', { className: 'info' }, dateFr(d.date)),
-          el('span', { className: 'pastille', style: 'background:' + c[0] + ';color:' + c[1] }, d.statut + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateCourte(d.fin) : '')),
-          el('span', { style: 'margin-left:auto;font-weight:600' }, proprio() ? eur(montantDe(d.num)) : '')); }))]
-      : el('p', { className: 'info', style: 'margin:0' }, 'Aucun devis ni facture récent trouvé pour ce client dans Abby.')) : null;
+  const blocAbby = !nouveau && v.espace === 'agence' ? await blocDevisFactures(v.nom, v.description) : null;
   const TYPES = { note: ['📝', 'Note'], appel: ['📞', 'Appel'], email: ['✉️', 'E-mail'], rdv: ['🤝', 'Rendez-vous'], message: ['💬', 'Message'], devis: ['📄', 'Devis'] };
   const blocNotes = el('div', { className: 'bloc' }, el('h3', {}, 'Historique des échanges'));
   let blocRappels = null, blocPieces = null;
