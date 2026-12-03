@@ -1314,15 +1314,23 @@ async function pageValider() {
     el('ol', { style: 'margin:0;padding-left:18px' }, (r.etapes || []).map((e) => el('li', {}, e))),
     el('p', { className: 'info', style: 'margin:0' }, 'Proposé par ' + r.agent + ' · sources : ' + r.sources));
   const prem = triees.filter((r) => r.prio === 'urgent').map((r) => ({ texte: r.titre, ent: { festival: 'oes', brasserie: 'bc', agence: 'ao' }[r.esp] || 'perso' }));
+  const ESP_K = { festival: 'oes', brasserie: 'bc', agence: 'ao', veilleuse: 've' };
+  const valDem = async (d, statut) => { if (statut === 'refusee' && !(await demanderMotif(d.espace, 'Réponse refusée : ' + titreCourt(d.texte, 80)))) return; await sb.from('demandes').update({ statut }).eq('id', d.id); rendu(); };
+  const carteDem = (d) => { const k = ESP_K[d.espace] || 'perso', agent = (String(d.texte).match(/^Agent ([^·]+)·/) || [])[1];
+    return el('details', { className: 'val-carte', style: '--c:' + (ENT[k] || ENT.perso)[2] },
+      el('summary', {}, el('i', { className: 'fil-point', style: 'background:var(--c)' }),
+        el('div', { style: 'flex:1;min-width:0' }, el('span', { className: 'val-ent' }, (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '')), el('b', { className: 'val-titre' }, titreCourt(d.texte, 70))),
+        el('button', { className: 'btn mini', onclick: (e) => { e.preventDefault(); valDem(d, 'validee'); } }, '✓ OK'),
+        el('button', { className: 'btn btn-l mini', onclick: (e) => { e.preventDefault(); valDem(d, 'refusee'); } }, '✕')),
+      el('div', { className: 'fil-detail' }, el('div', { className: 'brouillon' }, avecLiens(d.reponse || '')))); };
+  const parE = {}; (dem || []).forEach((d) => { const k = ESP_K[d.espace] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
   return [el('main', {}, el('div', { className: 'tableau large' },
-    enTete('À valider', null),
-    el('div', { className: 'recap' }, encadrePriorites(prem),
-      el('div', { className: 'tuiles' }, ordre.map((p) => el('div', { className: 'tuile' + (p === 'urgent' && ouvertes.some((r) => r.prio === p) ? ' retard' : '') }, el('span', {}, (PRIO[p] || [p])[0]), el('b', {}, String(ouvertes.filter((r) => r.prio === p).length)))),
-        el('div', { className: 'tuile' }, el('span', {}, 'Demandes prêtes'), el('b', {}, String((dem || []).length))))),
-    (dem || []).length ? bloc('Demandes à Claude prêtes', String(dem.length), tableauNotion([['Demande'], ['Entité', '120px'], ['Décision', '170px']], dem.map((d) => ({
-      cellules: [d.texte.length > 90 ? d.texte.slice(0, 90) + '…' : d.texte, d.espace ? chip(d.espace === 'veilleuse' ? 've' : d.espace) : '',
-        el('div', { className: 'ligne', style: 'gap:4px' }, el('button', { className: 'btn mini', onclick: async () => { await sb.from('demandes').update({ statut: 'validee' }).eq('id', d.id); rendu(); } }, '✓ Valider'), el('button', { className: 'btn btn-l mini', onclick: async () => { if (!(await demanderMotif(d.espace, 'Demande refusée « ' + d.texte.slice(0, 120) + ' »'))) return; await sb.from('demandes').update({ statut: 'refusee' }).eq('id', d.id); rendu(); } }, '✕'))],
-      detail: el('div', { className: 'brouillon' }, avecLiens(d.reponse || '')) })))) : null,
+    el('h1', { className: 'bonjour' }, 'À valider'),
+    el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + (ENT[k] || ENT.perso)[2] }, el('i', {}), (ENT[k] || ENT.perso)[0], el('b', {}, String(n)))),
+      ouvertes.length ? el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, el('i', {}), 'Propositions', el('b', {}, String(ouvertes.length))) : null),
+    (dem || []).length ? el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, 'Réponses des agents'),
+      el('p', { className: 'info', style: 'margin:0' }, 'Clique une ligne pour lire ce que l’agent a fait.'),
+      el('div', { className: 'liste-jour' }, dem.map(carteDem))) : el('p', { className: 'info' }, '✓ Aucune réponse d’agent en attente.'),
     bloc('Propositions des agents', ouvertes.length + ' à décider · clique une ligne pour le détail', tableauNotion([['Priorité', '110px'], ['Proposition'], ['Entité', '130px'], ['Gain', '120px'], ['', '130px']],
       triees.map((r) => ({ cellules: [pill(PRIO, r.prio), el('span', {}, el('b', {}, r.titre), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid', style: 'margin-left:6px' }, 'plus tard') : null), pill(ESP, r.esp), el('span', { className: 'info' }, r.temps || ''), actions(r)], detail: detail(r) })), 'Tout est décidé 🎉')),
     traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),

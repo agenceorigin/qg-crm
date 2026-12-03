@@ -458,3 +458,9 @@ tr.groupe-debut td{border-top:1px solid #E5E7EB}
 .ent-pastille b{font-size:15px;color:var(--c)}
 .ent-pastille.actif{background:var(--c);color:#fff}.ent-pastille.actif b{color:#fff}.ent-pastille.actif i{background:#fff}
 @media (max-width:700px){.ent-cartes{grid-template-columns:repeat(2,minmax(0,1fr))}.ent-gros{font-size:28px}.fil-detail{padding-left:12px}}
+.val-carte{border-top:1px solid #F0ECE7}.val-carte:first-child{border-top:0}
+.val-carte>summary{display:flex;align-items:center;gap:10px;padding:10px 4px;cursor:pointer;list-style:none;border-radius:8px}
+.val-carte>summary::-webkit-details-marker{display:none}
+.val-carte>summary:hover{background:#FAF6F1}
+.val-ent{display:block;font-size:12px;font-weight:600;color:var(--c)}
+.val-titre{display:block;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
