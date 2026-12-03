@@ -1791,7 +1791,7 @@ async function ouvrirFiche(f) {
   const VIDES = new Set(['les', 'des', 'une', 'pour', 'chez', 'restaurant', 'pharmacie', 'groupe', 'sarl', 'sas', 'brin', 'agence', 'societe', 'com']);
   const mots = (t) => normal(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((m) => m.length >= 4 && !VIDES.has(m));
   const motsFiche = new Set([...mots(v.nom), ...mots((v.description || '').slice(0, 120))]);
-  const colle = (client) => { const c = normal(client), n = normal(v.nom.split('·')[0]).trim(); return (n.length > 2 && (c.includes(n) || n.includes(c))) || mots(client).some((m) => motsFiche.has(m)); };
+  const colle = (client) => { const c = normal(client).trim(); return v.nom.split('·').map((x) => normal(x).trim()).some((n) => n.length > 2 && c.length > 2 && (c.includes(n) || n.includes(c))) || mots(client).some((m) => motsFiche.has(m)); };
   const abby = (etat.releves && etat.releves.abby) || {}, fin = (etat.releves && etat.releves.finances_agence) || {};
   const montantDe = (num) => { const d = (fin.devis || []).find((x) => x.num === num) || (fin.factures || []).find((x) => x.num === num); return d && d.montant != null ? d.montant : null; };
   const vus = new Set(), docs = [];
