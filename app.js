@@ -459,21 +459,42 @@ async function pageAccueil() {
   const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
   (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
   const fil = await chargerFil(7);
+  const { data: aValider } = await sb.from('demandes').select('id, espace').eq('statut', 'a_valider');
+  // cartes par activité : 4 chiffres, rien d'autre
+  const CARTES = [['oes', 'Festival', 'festival'], ['bc', 'Brasserie', 'brasserie'], ['ao', 'Agence', 'agence'], ['perso', 'Perso', null]];
+  const fEnt = etat.filtreEnt || 'tout';
+  const cartes = el('div', { className: 'ent-cartes' }, CARTES.map(([k, nom, esp]) => {
+    const its = elems.filter((x) => canon(x.ent) === k), ret = its.filter((x) => x.d && x.d < auj).length;
+    const val = (aValider || []).filter((d) => canon(d.espace) === k).length, rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
+    return el('button', { className: 'ent-carte' + (fEnt === k ? ' actif' : ''), style: '--c:' + (ENT[k] || ENT.perso)[2], onclick: () => { etat.filtreEnt = fEnt === k ? 'tout' : k; rendu(); } },
+      el('span', { className: 'ent-nom' }, nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'à faire'),
+      el('span', { className: 'ent-mini' }, ret ? el('em', { className: 'rouge' }, ret + ' en retard') : null, val ? el('em', {}, val + ' à valider') : null, rdv ? el('em', {}, rdv + ' RDV') : null));
+  }));
+  // liste du jour : en retard + 2 jours + RDV du jour, une ligne courte chacune, détail au clic
+  const duJour = [...(parJour[auj] || []).map((x) => ({ texte: (x.h ? x.h.replace(':', ' h ') + ' · ' : '') + x.t, ent: x.e, rdv: true })),
+    ...elems.filter((x) => x.p === 'urgent')].filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  const ligneJour = (x) => el('details', { className: 'jour-item' },
+    el('summary', {}, x.case || el('span', { className: 'case-vide' }, x.rdv ? '📅' : ''), el('i', { className: 'fil-point', style: 'background:' + (ENT[canon(x.ent)] || ENT.perso)[2] }),
+      el('span', { className: 'jour-titre' }, titreCourt(x.texte, 70)), x.d ? el('span', { className: 'faire-date' + (x.d < auj ? ' urgente' : '') }, x.d < auj ? 'en retard' : jusqua(x.d)) : null),
+    el('div', { className: 'fil-detail' }, el('div', { className: 'journal-texte' }, x.texte), x.action ? el('button', { className: 'btn btn-l mini', onclick: x.action }, 'Ouvrir la fiche →') : null));
+  const nbVal = (aValider || []).length;
+  const listeJour = el('section', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, fEnt === 'tout' ? 'À faire maintenant' : 'À faire · ' + (ENT[fEnt] || ENT.perso)[0]),
+      fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' éléments' : '')),
+    nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
+    duJour.length ? el('div', { className: 'liste-jour' }, (etat.toutAFaire ? duJour : duJour.slice(0, 7)).map(ligneJour)) : el('p', { className: 'info' }, '✓ Rien d’urgent'),
+    duJour.length > 7 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir les ' + duJour.length) : null,
+    el('details', { className: 'plus-details' }, el('summary', {}, 'Tout le reste (' + elemsF.length + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
-    el('div', { className: 'recap' }, encadrePriorites(prios),
-      el('div', { className: 'tuiles' },
-        tuile('Urgent', elems.filter((x) => x.p === 'urgent').length, elems.some((x) => x.p === 'urgent') ? 'retard' : '', allerA('a-faire', 'urgent')),
-        tuile('Cette semaine', elems.filter((x) => x.p === 'semaine').length, '', allerA('a-faire', 'semaine')),
-        tuile('RDV aujourd’hui', evtAuj, '', allerA('sept-jours')),
-        tuile('Posts 7 jours', (posts || []).length, '', 'posts'))),
-    blocTri(R.tri, auj),
+    cartes,
+    listeJour,
     blocNouveautes(fil),
-    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, blocAFaire), el('div', { className: 'col' }, bloc7)),
+    blocTri(R.tri, auj),
     blocBilan(R.bilan, auj),
     el('details', { className: 'plus-details', open: !!etat.detailsOuverts, ontoggle: (e) => { etat.detailsOuverts = e.target.open; } },
-      el('summary', {}, 'Plus de détails : récap par entité et graphiques'),
-      blocRecap, graphes)))];
+      el('summary', {}, 'Plus : agenda 7 jours, récap, graphiques'),
+      bloc7, blocRecap, graphes)))];
 }
 
 // Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
@@ -494,52 +515,69 @@ async function chargerFil(jours = 14) {
     sur(sb.from('taches').select('texte, espace, cree_le, faite').gte('cree_le', depuis)),
     sur(sb.from('fiches').select('nom, espace, cree_le, maj_le').gte('maj_le', depuis)),
     sur(sb.from('demandes').select('texte, espace, cree_le').gte('cree_le', depuis)),
-    sur(sb.from('demandes').select('texte, espace, statut, repondu_le').gte('repondu_le', depuis)),
+    sur(sb.from('demandes').select('texte, espace, statut, repondu_le, reponse').gte('repondu_le', depuis)),
     sur(sb.from('memoire_agents').select('texte, espace, rubrique, cree_le, source').gte('cree_le', depuis)),
     sur(sb.from('notes').select('texte, type, cree_le, fiches(nom, espace)').gte('cree_le', depuis))]);
   const court = (t, n = 110) => { t = String(t || '').split('\n')[0].trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
   const ev = [];
-  taches.forEach((t) => ev.push({ q: t.cree_le, qui: 'qg', type: 'Tâche ajoutée', texte: court(t.texte), ent: t.espace }));
+  taches.forEach((t) => ev.push({ q: t.cree_le, qui: 'qg', type: 'Tâche', texte: court(t.texte), long: t.texte, ent: t.espace }));
   fiches.forEach((f) => { if (f.cree_le >= depuis) ev.push({ q: f.cree_le, qui: 'qg', type: 'Fiche créée', texte: f.nom, ent: f.espace });
     if (f.maj_le && f.cree_le && new Date(f.maj_le) - new Date(f.cree_le) > 60000) ev.push({ q: f.maj_le, qui: 'qg', type: 'Fiche modifiée', texte: f.nom, ent: f.espace }); });
-  dem.forEach((d) => ev.push({ q: d.cree_le, qui: 'agent', type: 'Demande envoyée aux agents', texte: court(d.texte), ent: d.espace, page: 'claude' }));
-  demR.forEach((d) => ev.push({ q: d.repondu_le, qui: 'agent', type: d.statut === 'a_valider' ? 'Réponse d’agent à valider' : 'Réponse d’agent', texte: court(d.texte), ent: d.espace, page: d.statut === 'a_valider' ? 'valider' : 'claude' }));
-  mem.forEach((m) => ev.push({ q: m.cree_le, qui: 'agent', type: m.source === 'agent' ? 'Un agent a retenu' : 'Consigne ajoutée aux agents', texte: court(m.texte), ent: m.espace }));
+  dem.forEach((d) => ev.push({ q: d.cree_le, qui: 'agent', type: 'Demande aux agents', texte: court(d.texte), ent: d.espace, page: 'claude' }));
+  demR.forEach((d) => ev.push({ q: d.repondu_le, qui: 'agent', type: d.statut === 'a_valider' ? 'À valider' : 'Réponse d’agent', texte: court(d.texte), long: d.reponse || d.texte, ent: d.espace, page: d.statut === 'a_valider' ? 'valider' : 'claude' }));
+  mem.forEach((m) => ev.push({ q: m.cree_le, qui: 'agent', type: m.source === 'agent' ? 'Agent a retenu' : 'Consigne agents', texte: court(m.texte), ent: m.espace }));
   notes.forEach((n) => ev.push({ q: n.cree_le, qui: 'qg', type: 'Échange noté', texte: ((n.fiches && n.fiches.nom) ? n.fiches.nom + ' · ' : '') + court(n.texte), ent: n.fiches && n.fiches.espace }));
   const J = (etat.releves && etat.releves.journal && etat.releves.journal.items) || [];
-  J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), etat: x.etat }); });
+  J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
 }
-const ENT_FIL = { festival: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao', veilleuse: 've' };
-const QUI_FIL = { qg: ['📝', 'Dans le QG'], agent: ['🤖', 'Agents'], auto: ['⏰', 'Tâche automatique'] };
+const ENT_FIL = { festival: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao', veilleuse: 've', oes: 'oes', bc: 'bc', ao: 'ao', ve: 've' };
+const QUI_FIL = { qg: ['📝', 'Ajouté dans le QG'], agent: ['🤖', 'Agents'], auto: ['⏰', 'Tâche automatique'] };
+const entFil = (x) => ENT_FIL[x.ent] || (x.qui === 'auto' ? 'auto' : 'perso');
+const NOM_ENT = { oes: 'Festival', bc: 'Brasserie', ao: 'Agence', ve: 'Veilleuse', perso: 'Perso', auto: 'Automatique' };
+const COUL_ENT = (k) => k === 'auto' ? '#6B7280' : (ENT[k] || ENT.perso)[2];
+function titreCourt(t, n = 60) { t = String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+· /, '').trim();
+  const c = t.split(/(?<=[.!?])\s|\s·\s|\s:\s|\s—\s/)[0]; t = c.length >= 12 ? c : t; return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; }
 function ligneFil(x, avecJour) {
-  const d = new Date(x.q), h = isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', avecJour ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(d);
-  const pb = x.etat === 'probleme';
-  return el('div', { className: 'fil-ligne' + (x.page ? ' carte-clic' : ''), onclick: x.page ? () => { etat.page = x.page; rendu(); window.scrollTo(0, 0); } : null },
-    el('span', { className: 'fil-heure' }, h), el('span', { className: 'fil-ico', title: QUI_FIL[x.qui][1] }, QUI_FIL[x.qui][0]),
-    el('div', { style: 'flex:1;min-width:0' }, el('b', {}, x.type), pb ? el('span', { className: 'pastille', style: 'margin-left:6px;background:#FDECEC;color:#B42318' }, 'À regarder') : null, el('div', { className: 'fil-texte' }, x.texte)),
-    x.ent && ENT_FIL[x.ent] ? chip(ENT_FIL[x.ent]) : null);
+  const d = new Date(x.q), h = isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', avecJour ? { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(d);
+  const k = entFil(x), pb = x.etat === 'probleme';
+  return el('details', { className: 'fil-ligne' },
+    el('summary', {}, el('span', { className: 'fil-heure' }, h), el('i', { className: 'fil-point', style: 'background:' + COUL_ENT(k), title: NOM_ENT[k] }),
+      el('span', { className: 'fil-ico', title: QUI_FIL[x.qui][1] }, QUI_FIL[x.qui][0]),
+      el('span', { className: 'fil-titre' }, el('b', {}, x.type), ' ', x.qui === 'auto' ? '' : titreCourt(x.texte, 55)),
+      pb ? el('span', { className: 'pastille', style: 'background:#FDECEC;color:#B42318' }, '⚠') : null),
+    el('div', { className: 'fil-detail' }, el('div', { className: 'journal-texte' }, avecLiens(x.long || x.texte)),
+      x.page ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.page = x.page; rendu(); window.scrollTo(0, 0); } }, x.page === 'valider' ? 'Aller valider →' : 'Ouvrir →') : null));
+}
+function compteParEnt(ev) { const c = {}; ev.forEach((x) => { const k = entFil(x); c[k] = (c[k] || 0) + 1; }); return c; }
+function pastillesEnt(c, onclick, actif) {
+  return el('div', { className: 'ent-pastilles' }, ['oes', 'bc', 'ao', 've', 'perso', 'auto'].filter((k) => c[k]).map((k) =>
+    el('button', { className: 'ent-pastille' + (actif === k ? ' actif' : ''), style: '--c:' + COUL_ENT(k), onclick: onclick ? () => onclick(k) : null }, el('i', {}), NOM_ENT[k], el('b', {}, String(c[k])))));
 }
 function blocNouveautes(ev) {
-  const auj = aujourdhui(), n = ev.filter((x) => String(x.q).slice(0, 10) >= ajouterJours(-1)).length;
+  const hier = ajouterJours(-1), recents = ev.filter((x) => String(x.q).slice(0, 10) >= hier);
+  const voir = (k) => { etat.page = 'journal'; etat.filtreEntFil = k || 'tout'; rendu(); window.scrollTo(0, 0); };
   return el('section', { className: 'bloc blanc carte-maquette', id: 'nouveautes' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Nouveautés'),
-      el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => { etat.page = 'journal'; rendu(); window.scrollTo(0, 0); } }, (n ? n + ' depuis hier · ' : '') + 'tout le journal →')),
-    ev.length ? el('div', { className: 'fil' }, ev.slice(0, 6).map((x) => ligneFil(x, String(x.q).slice(0, 10) !== auj))) : el('p', { className: 'info' }, 'Rien de nouveau ces derniers jours.'));
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Depuis hier'),
+      el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => voir() }, 'journal →')),
+    recents.length ? pastillesEnt(compteParEnt(recents), voir) : el('p', { className: 'info' }, 'Rien de nouveau.'));
 }
 async function pageJournal() {
   await chargerReleves();
-  const ev = await chargerFil(30);
-  const f = etat.filtreFil || 'tout';
-  const vis = ev.filter((x) => f === 'tout' || x.qui === f);
+  const ev = await chargerFil(30), fe = etat.filtreEntFil || 'tout';
+  const vis = ev.filter((x) => fe === 'tout' || entFil(x) === fe);
   const parJour = {}; vis.forEach((x) => { const d = new Date(x.q); const k = isNaN(d) ? '?' : d.toLocaleDateString('fr-CA'); (parJour[k] = parJour[k] || []).push(x); });
   const auj = aujourdhui();
   return [el('main', {}, el('div', { className: 'tableau' },
-    el('div', {}, el('h1', { className: 'bonjour' }, 'Journal'), el('p', { className: 'info', style: 'margin:4px 0 0' }, 'Tout ce qui s’est ajouté dans ton QG et ce qu’ont fait les agents, heure par heure (30 derniers jours).')),
-    el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' }, [['tout', 'Tout'], ['qg', '📝 Dans le QG'], ['agent', '🤖 Agents'], ['auto', '⏰ Tâches automatiques']].map(([k, t]) =>
-      el('button', { className: 'filtre' + (f === k ? ' actif' : ''), onclick: () => { etat.filtreFil = k; rendu(); } }, t + ' · ' + (k === 'tout' ? ev.length : ev.filter((x) => x.qui === k).length)))),
+    el('h1', { className: 'bonjour' }, 'Journal'),
+    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
+      el('button', { className: 'filtre' + (fe === 'tout' ? ' actif' : ''), onclick: () => { etat.filtreEntFil = 'tout'; rendu(); } }, 'Tout · ' + ev.length),
+      pastillesEnt(compteParEnt(ev), (k) => { etat.filtreEntFil = fe === k ? 'tout' : k; rendu(); }, fe)),
+    el('p', { className: 'info', style: 'margin:0' }, '📝 ajouté dans le QG · 🤖 agents · ⏰ tâche automatique — clique une ligne pour le détail.'),
     Object.keys(parJour).length ? Object.entries(parJour).map(([d, its]) => el('section', { className: 'bloc blanc' },
-      el('h3', {}, d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+      el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' },
+        el('h3', {}, d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        fe === 'tout' ? pastillesEnt(compteParEnt(its)) : null),
       el('div', { className: 'fil' }, its.map((x) => ligneFil(x, false))))) : el('p', { className: 'vide' }, 'Rien pour l’instant.')))];
 }
 
@@ -1566,12 +1604,9 @@ const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', downlo
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
-const NAV = [['Aujourd’hui', [['accueil', 'Accueil', 'home', true], ['journal', 'Journal', 'clock', true], ['claude', 'Demander à Claude', 'spark', true], ['valider', 'À valider', 'check', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false]]],
-  ['Mes espaces', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
-  ['Mes contacts', [['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true]]],
-  ['Mes agents', [['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true]]],
-  ['Sur mon téléphone', [['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true]]],
-  ['Mon compte', [['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true]]],
+  ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
+  ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['crm', 'Clients et partenaires', 'book', false], ['annuaire', 'Qui est qui', 'users', true], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -1595,10 +1630,11 @@ async function rendu() {
       el('span', { style: 'flex:1' }, 'Mon QG'),
       el('button', { className: 'burger', 'aria-label': etat.menuOuvert ? 'Fermer le menu' : 'Ouvrir le menu', 'aria-expanded': String(!!etat.menuOuvert), onclick: () => { etat.menuOuvert = !etat.menuOuvert; document.querySelector('.haut').classList.toggle('ouvert', etat.menuOuvert); } }, icone('menu', null, 20))),
     el('nav', { className: 'menu', 'aria-label': 'Menu' },
-      groupes.map(([titre, liens]) => [el('p', { className: 'sec' }, titre),
-        ...liens.map(([id, nom, ic]) => { const on = lienActif(id);
+      groupes.map(([titre, liens]) => { const plus = titre === 'Plus', ouvert = !plus || etat.menuPlus || liens.some(([id]) => lienActif(id));
+        return [plus ? el('button', { className: 'sec sec-plus', 'aria-expanded': String(ouvert), onclick: () => { etat.menuPlus = !ouvert; rendu(); } }, (ouvert ? '⌄ ' : '› ') + 'Plus d’outils') : titre ? el('p', { className: 'sec' }, titre) : null,
+        ...(ouvert ? liens : []).map(([id, nom, ic]) => { const on = lienActif(id);
           return el('button', { className: 'lien-menu' + (on ? ' on' : ''), 'aria-current': on ? 'page' : 'false', style: on ? 'color:' + acc : '', onclick: () => aller(id) },
-            icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]).flat(),
+            icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]; }).flat().filter(Boolean),
       el('div', { className: 'pied-menu' },
         el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
           el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
