@@ -1866,14 +1866,274 @@ async function pageSauvegarde() {
     el('p', { className: 'info' }, 'Ces fichiers contiennent des coordonnées et des montants : range-les dans un dossier privé et ne les envoie pas. Les pièces jointes restent dans l’appli (ouvre-les depuis chaque fiche).')))];
 }
 
+/* ---------- Fichiers : drive partagé, un dossier par client, sous-dossiers libres ---------- */
+// Stockage privé « fichiers » (règles d'accès dans la base) : chemin = entité/dossier/id-nom.
+const FICH_MAX = 52428800, STOCK_MAX = 1073741824, PHOTO_MAX_PX = 2560;
+const tailleLisible = (o) => o == null ? '' : o < 1048576 ? Math.max(1, Math.round(o / 1024)) + ' Ko' : o < 1073741824 ? (o / 1048576).toFixed(o < 10485760 ? 1 : 0).replace('.', ',') + ' Mo' : (o / 1073741824).toFixed(2).replace('.', ',') + ' Go';
+const genreFichier = (t, nom) => /^image\//.test(t || '') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(nom || '') ? 'image' : /^video\//.test(t || '') || /\.(mp4|mov|m4v|webm)$/i.test(nom || '') ? 'video' : 'doc';
+const extFichier = (nom) => ((String(nom).split('.').pop() || '').slice(0, 5) || 'fich').toUpperCase();
+const nomSur = (n) => String(n).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').slice(-80) || 'fichier';
+const ENT_FICH = { agence: ['Agence Origin', '#B4486E'], festival: ['Ours en Scène', '#E2552F'], brasserie: ['Brasserie Caquot', '#C98A0E'] };
+const couleurEnt = (e) => (ENT_FICH[e] || ['', '#7A4A2E'])[1];
+
+async function imageDepuis(blob) { try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch (e) { return null; } }
+function versJpeg(img, max, q) {
+  const r = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', q));
+}
+async function imageVideo(file) { // vignette tirée d'une image de la vidéo
+  const url = URL.createObjectURL(file), v = document.createElement('video');
+  try {
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = ko; setTimeout(ko, 8000); });
+    v.currentTime = Math.min(1, (v.duration || 2) / 3);
+    await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 3000); });
+    return await versJpeg(v.videoWidth ? Object.assign(v, { width: v.videoWidth, height: v.videoHeight }) : v, 480, 0.75);
+  } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
+}
+// Prépare un fichier : photo réduite (sauf « qualité d'origine »), vignette pour l'affichage en grille.
+async function preparerFichier(file, origine) {
+  const genre = genreFichier(file.type, file.name);
+  let corps = file, type = file.type || 'application/octet-stream', nom = file.name, mini = null;
+  if (genre === 'image') {
+    const img = await imageDepuis(file);
+    if (img) {
+      const photo = /jpe?g|heic|heif|webp/i.test(type + nom) && !/gif/i.test(type);
+      if (photo && !origine && (Math.max(img.width, img.height) > PHOTO_MAX_PX || file.size > 1500000 || /heic|heif/i.test(type + nom))) {
+        const b = await versJpeg(img, PHOTO_MAX_PX, 0.85);
+        if (b && b.size < file.size) { corps = b; type = 'image/jpeg'; nom = nom.replace(/\.(heic|heif|webp|jpe?g)$/i, '') + '.jpg'; }
+      }
+      mini = await versJpeg(img, 480, 0.75);
+    }
+  } else if (genre === 'video') mini = await imageVideo(file);
+  return { corps, type, nom, mini, genre };
+}
+
+async function urlsSignees(chemins, duree = 3600) {
+  const l = [...new Set(chemins.filter(Boolean))], m = {};
+  for (let i = 0; i < l.length; i += 100) {
+    const { data } = await sb.storage.from('fichiers').createSignedUrls(l.slice(i, i + 100), duree);
+    (data || []).forEach((x) => { if (x.signedUrl) m[x.path] = x.signedUrl; });
+  }
+  return m;
+}
+
+function demanderTexte(titre, valeur = '', aide = '', type = 'text') {
+  return new Promise((ok) => {
+    const champ = el('input', { type, value: valeur, maxLength: type === 'url' ? 1000 : 120, placeholder: aide });
+    const fin = (v) => { voile.remove(); ok(v); };
+    const form = el('form', { className: 'panneau recadre', onsubmit: (e) => { e.preventDefault(); fin(champ.value.trim()); } },
+      el('h2', {}, titre), champ,
+      el('div', { className: 'ligne', style: 'gap:8px;justify-content:flex-end' }, el('button', { type: 'button', className: 'btn btn-l', onclick: () => fin(null) }, 'Annuler'), el('button', { className: 'btn' }, 'Valider')));
+    const voile = el('div', { className: 'voile voile-haut', onclick: (e) => { if (e.target === voile) fin(null); } }, form);
+    document.body.append(voile); champ.focus(); champ.select();
+  });
+}
+
+async function nouveauDossierClient() {
+  const { data: fi } = await sb.from('fiches').select('id, nom, espace, archivee').eq('archivee', false).order('nom');
+  const ents = proprio() ? Object.keys(ENT_FICH) : ['agence'];
+  const err = el('p', { className: 'erreur', role: 'alert' });
+  const ent = el('select', {}, ents.map((k) => el('option', { value: k, selected: k === (etat.filtreFich && etat.filtreFich !== 'tout' ? etat.filtreFich : 'agence') }, ENT_FICH[k][0])));
+  const fiche = el('select', {}), nom = el('input', { maxLength: 120, placeholder: 'Ex. Un brin de Cosette', required: true });
+  const lien = el('input', { type: 'url', maxLength: 1000, placeholder: 'https://www.icloud.com/iclouddrive/…' });
+  const remplirFiches = () => fiche.replaceChildren(el('option', { value: '' }, '— Aucune —'), ...(fi || []).filter((f) => f.espace === ent.value).map((f) => el('option', { value: f.id }, f.nom)));
+  remplirFiches(); ent.onchange = remplirFiches;
+  fiche.onchange = () => { const f = (fi || []).find((x) => x.id === fiche.value); if (f && !nom.value.trim()) nom.value = String(f.nom).split('·')[0].trim(); };
+  const form = el('form', { className: 'panneau recadre', style: 'width:min(460px,94vw)', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = '';
+    if (lien.value && !/^https:\/\//i.test(lien.value.trim())) { err.textContent = 'Le lien doit commencer par https://'; return; }
+    const { data, error } = await sb.from('dossiers').insert({ nom: nom.value.trim(), espace: ent.value, fiche_id: fiche.value || null, lien_externe: lien.value.trim() || null }).select('id').single();
+    if (error) { err.textContent = 'Création refusée.'; console.error(error); return; }
+    voile.remove(); etat.dossier = data.id; rendu();
+  } },
+    el('h2', {}, 'Nouveau dossier client'),
+    ents.length > 1 ? el('label', {}, 'Activité', ent) : null,
+    el('label', {}, 'Fiche client liée (facultatif)', fiche),
+    el('label', {}, 'Nom du dossier', nom),
+    el('label', {}, 'Lien du dossier iCloud des originaux (facultatif)', lien),
+    err,
+    el('div', { className: 'ligne', style: 'gap:8px;justify-content:flex-end' }, el('button', { type: 'button', className: 'btn btn-l', onclick: () => voile.remove() }, 'Annuler'), el('button', { className: 'btn' }, 'Créer')));
+  const voile = el('div', { className: 'voile voile-haut', onclick: (e) => { if (e.target === voile) voile.remove(); } }, form);
+  document.body.append(voile); nom.focus();
+}
+
+// Ouvre (ou crée) le dossier d'une fiche client, depuis la fiche.
+async function ouvrirDossierFiche(f) {
+  let { data } = await sb.from('dossiers').select('id').eq('fiche_id', f.id).is('parent_id', null).limit(1).maybeSingle();
+  if (!data) ({ data } = await sb.from('dossiers').insert({ nom: String(f.nom).split('·')[0].trim() || f.nom, espace: f.espace, fiche_id: f.id }).select('id').single());
+  if (!data) return alerteErreur('dossier');
+  document.querySelectorAll('.voile').forEach((v) => v.remove());
+  etat.page = 'fichiers'; etat.dossier = data.id; rendu(); window.scrollTo(0, 0);
+}
+
+async function envoyerFichiers(liste, dossier, zoneSuivi, origine) {
+  const fichiers = [...liste]; if (!fichiers.length) return;
+  let utilise = (await sb.rpc('stockage_utilise')).data || 0, ok = 0;
+  const lignes = fichiers.map((f) => { const etatL = el('span', { className: 'info' }, 'En attente'); zoneSuivi.append(el('div', { className: 'envoi-ligne' }, el('span', { className: 'envoi-nom' }, f.name), etatL)); return etatL; });
+  for (let i = 0; i < fichiers.length; i++) {
+    const f = fichiers[i], L = lignes[i];
+    try {
+      L.textContent = 'Préparation…';
+      const p = await preparerFichier(f, origine);
+      if (p.corps.size > FICH_MAX) { L.textContent = 'Trop lourd (' + tailleLisible(p.corps.size) + ', 50 Mo max) : garde-le sur iCloud'; L.className = 'erreur'; continue; }
+      if (utilise + p.corps.size + (p.mini ? p.mini.size : 0) > STOCK_MAX) { L.textContent = 'Espace plein (1 Go) : fais de la place ou garde-le sur iCloud'; L.className = 'erreur'; continue; }
+      const id = crypto.randomUUID(), base = dossier.espace + '/' + dossier.id + '/' + id;
+      const chemin = base + '-' + nomSur(p.nom), apercu = p.mini ? base + '-mini.jpg' : null;
+      L.textContent = 'Envoi (' + tailleLisible(p.corps.size) + ')…';
+      const { error: e1 } = await sb.storage.from('fichiers').upload(chemin, p.corps, { contentType: p.type, upsert: false });
+      if (e1) throw e1;
+      if (apercu) { const { error: e2 } = await sb.storage.from('fichiers').upload(apercu, p.mini, { contentType: 'image/jpeg', upsert: false }); if (e2) console.error(e2); }
+      const { error: e3 } = await sb.from('fichiers').insert({ id, dossier_id: dossier.id, espace: dossier.espace, nom: p.nom, chemin, apercu, type: p.type, taille: p.corps.size + (p.mini ? p.mini.size : 0) });
+      if (e3) { await sb.storage.from('fichiers').remove([chemin, apercu].filter(Boolean)); throw e3; }
+      utilise += p.corps.size + (p.mini ? p.mini.size : 0); ok++;
+      L.textContent = '✓ ' + tailleLisible(p.corps.size) + (p.corps !== f ? ' (réduite, avant ' + tailleLisible(f.size) + ')' : ''); L.className = 'ok-envoi';
+    } catch (e) { console.error(e); L.textContent = 'Refusé, réessaie'; L.className = 'erreur'; }
+  }
+  if (ok) setTimeout(() => rendu(), 900);
+}
+
+function visionneuse(liste, index, urls, apres) {
+  let i = index;
+  const zone = el('div', { className: 'visio-media' }), titre = el('h2', { className: 'visio-titre' }), sous = el('p', { className: 'info', style: 'margin:0' });
+  const actions = el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' });
+  const fermer = () => { voile.remove(); document.removeEventListener('keydown', clavier); };
+  const aller = (d) => { if (liste.length > 1) { i = (i + d + liste.length) % liste.length; dessiner(); } };
+  const clavier = (e) => { if (e.key === 'Escape') fermer(); else if (e.key === 'ArrowRight') aller(1); else if (e.key === 'ArrowLeft') aller(-1); };
+  async function dessiner() {
+    const f = liste[i], g = genreFichier(f.type, f.nom);
+    titre.textContent = f.nom; sous.textContent = tailleLisible(f.taille) + ' · ajouté le ' + dateFr(f.cree_le) + (liste.length > 1 ? ' · ' + (i + 1) + ' / ' + liste.length : '');
+    zone.replaceChildren(el('p', { className: 'info' }, 'Chargement…'));
+    const { data } = await sb.storage.from('fichiers').createSignedUrl(f.chemin, 3600);
+    const url = data && data.signedUrl;
+    if (!url) { zone.replaceChildren(el('p', { className: 'erreur' }, 'Fichier illisible.')); return; }
+    zone.replaceChildren(g === 'image' ? el('img', { src: url, alt: f.nom }) : g === 'video' ? el('video', { src: url, controls: true, playsInline: true, poster: urls[f.apercu] || '' }) :
+      el('div', { className: 'visio-doc' }, el('span', { className: 'fich-ext' }, extFichier(f.nom)), el('a', { className: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir ↗')));
+    const { data: d2 } = await sb.storage.from('fichiers').createSignedUrl(f.chemin, 600, { download: f.nom });
+    actions.replaceChildren(
+      d2 && d2.signedUrl ? el('a', { className: 'btn btn-l', href: d2.signedUrl, rel: 'noopener noreferrer' }, '⬇︎ Télécharger') : null,
+      el('button', { type: 'button', className: 'btn btn-l', onclick: async () => { const n = await demanderTexte('Renommer le fichier', f.nom); if (!n || n === f.nom) return; const { error } = await sb.from('fichiers').update({ nom: n }).eq('id', f.id); if (error) return alerteErreur(error); f.nom = n; dessiner(); apres(); } }, 'Renommer'),
+      el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => {
+        if (!window.confirm('Supprimer « ' + f.nom + ' » du QG ? (L’original sur iCloud n’est pas touché.)')) return;
+        const { error } = await sb.from('fichiers').delete().eq('id', f.id); if (error) return alerteErreur(error);
+        await sb.storage.from('fichiers').remove([f.chemin, f.apercu].filter(Boolean));
+        liste.splice(i, 1); if (!liste.length) { fermer(); apres(); return; } i = Math.min(i, liste.length - 1); dessiner(); apres(); } }, 'Supprimer'));
+  }
+  const panneau = el('div', { className: 'visio' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;gap:10px;align-items:flex-start' }, el('div', { style: 'min-width:0' }, titre, sous), el('button', { type: 'button', className: 'btn btn-l', onclick: fermer }, 'Fermer')),
+    el('div', { className: 'visio-corps' },
+      liste.length > 1 ? el('button', { type: 'button', className: 'visio-fl', 'aria-label': 'Précédent', onclick: () => aller(-1) }, '‹') : null, zone,
+      liste.length > 1 ? el('button', { type: 'button', className: 'visio-fl', 'aria-label': 'Suivant', onclick: () => aller(1) }, '›') : null),
+    actions);
+  const voile = el('div', { className: 'voile voile-haut', onclick: (e) => { if (e.target === voile) fermer(); } }, panneau);
+  document.body.append(voile); document.addEventListener('keydown', clavier); dessiner();
+}
+
+async function supprimerDossier(d, tous) {
+  const ids = [d.id]; for (let k = 0; k < ids.length; k++) tous.filter((x) => x.parent_id === ids[k]).forEach((x) => ids.push(x.id));
+  const { data: F } = await sb.from('fichiers').select('chemin, apercu').in('dossier_id', ids);
+  const n = (F || []).length;
+  if (!window.confirm('Supprimer le dossier « ' + d.nom + ' »' + (ids.length > 1 ? ', ses ' + (ids.length - 1) + ' sous-dossier(s)' : '') + (n ? ' et ses ' + n + ' fichier(s)' : '') + ' du QG ? C’est définitif. (Les originaux sur iCloud ne sont pas touchés.)')) return;
+  const chemins = (F || []).flatMap((x) => [x.chemin, x.apercu]).filter(Boolean);
+  for (let k = 0; k < chemins.length; k += 100) { const { error } = await sb.storage.from('fichiers').remove(chemins.slice(k, k + 100)); if (error) return alerteErreur(error); }
+  const { error } = await sb.from('dossiers').delete().eq('id', d.id); if (error) return alerteErreur(error);
+  etat.dossier = d.parent_id || null; rendu();
+}
+
+function tuileDossier(d, info, couverture, onclick) {
+  return el('button', { type: 'button', className: 'dos-tuile', style: '--c:' + couleurEnt(d.espace), onclick },
+    el('span', { className: 'dos-couv' }, couverture ? el('img', { src: couverture, alt: '', loading: 'lazy' }) : icone('folder', couleurEnt(d.espace), 34)),
+    el('span', { className: 'dos-nom' }, d.nom), el('span', { className: 'info' }, info));
+}
+
+async function pageFichiers() {
+  const [{ data: D0 }, { data: util }] = await Promise.all([sb.from('dossiers').select('*').order('nom'), sb.rpc('stockage_utilise')]);
+  const D = D0 || [], parId = Object.fromEntries(D.map((d) => [d.id, d]));
+  if (etat.dossier && !parId[etat.dossier]) etat.dossier = null;
+  const courant = etat.dossier ? parId[etat.dossier] : null;
+  const racine = (d) => { while (d && d.parent_id && parId[d.parent_id]) d = parId[d.parent_id]; return d; };
+  const pct = Math.min(100, Math.round(100 * (util || 0) / STOCK_MAX));
+  const jauge = el('div', { className: 'jauge-fich', title: 'Espace gratuit utilisé (toutes les photos et pièces du QG)' },
+    el('div', { className: 'jauge-barre' }, el('i', { style: 'width:' + Math.max(1, pct) + '%;background:' + (pct > 85 ? '#B42318' : pct > 65 ? '#C98A0E' : '#7A4A2E') })),
+    el('span', { className: 'info' }, tailleLisible(util || 0) + ' utilisés sur 1 Go gratuit'));
+  const ouvrir = (id) => { etat.dossier = id; rendu(); window.scrollTo(0, 0); };
+
+  if (!courant) { // accueil : un dossier par client
+    const racines = D.filter((d) => !d.parent_id);
+    const { data: F } = await sb.from('fichiers').select('dossier_id, apercu, taille, type, cree_le').order('cree_le', { ascending: false });
+    const stats = {}; (F || []).forEach((f) => { const r = racine(parId[f.dossier_id]); if (!r) return; const s = stats[r.id] || (stats[r.id] = { n: 0, o: 0, couv: null }); s.n++; s.o += f.taille || 0; if (!s.couv && f.apercu) s.couv = f.apercu; });
+    const urls = await urlsSignees(Object.values(stats).map((s) => s.couv));
+    const ents = [...new Set(racines.map((d) => d.espace))];
+    const filtre = etat.filtreFich && etat.filtreFich !== 'tout' ? etat.filtreFich : null;
+    const visibles = racines.filter((d) => !filtre || d.espace === filtre);
+    return [el('main', {}, el('div', { className: 'tableau large' },
+      el('div', { className: 'fich-tete' }, enTete('Fichiers', 'Les photos, vidéos et documents de tes clients, un dossier par client.'), jauge),
+      el('div', { className: 'ligne fich-barre' },
+        proprio() && ents.length > 1 ? el('div', { className: 'ent-pastilles' }, [['tout', 'Tout', '#7A4A2E'], ...ents.map((k) => [k, ENT_FICH[k][0], couleurEnt(k)])].map(([k, n, c]) =>
+          el('button', { className: 'ent-pastille' + ((etat.filtreFich || 'tout') === k ? ' actif' : ''), style: '--c:' + c, onclick: () => { etat.filtreFich = k; rendu(); } }, el('i'), n))) : el('span'),
+        el('button', { className: 'btn', onclick: nouveauDossierClient }, '+ Dossier client')),
+      visibles.length ? el('div', { className: 'dos-grille' }, visibles.map((d) => { const s = stats[d.id] || { n: 0, o: 0 }; return tuileDossier(d, s.n ? s.n + ' fichier' + (s.n > 1 ? 's' : '') + ' · ' + tailleLisible(s.o) : 'Vide', urls[s.couv], () => ouvrir(d.id)); }))
+        : el('div', { className: 'vide fich-vide' }, icone('folder', '#B4486E', 40), el('p', {}, 'Aucun dossier pour l’instant.'), el('p', { className: 'info' }, 'Crée un dossier par client, puis glisse-y tes photos. Tu peux aussi l’ouvrir depuis la fiche d’un client.'))))];
+  }
+
+  // intérieur d'un dossier
+  const sous = D.filter((d) => d.parent_id === courant.id);
+  const { data: F0 } = await sb.from('fichiers').select('*').eq('dossier_id', courant.id).order('cree_le', { ascending: false });
+  const F = F0 || [];
+  const idsSous = Object.fromEntries(sous.map((d) => [d.id, d])); const descend = (id) => { const l = [id]; for (let k = 0; k < l.length; k++) D.filter((x) => x.parent_id === l[k]).forEach((x) => l.push(x.id)); return l; };
+  const { data: FS } = sous.length ? await sb.from('fichiers').select('dossier_id, apercu, taille').in('dossier_id', sous.flatMap((d) => descend(d.id))) : { data: [] };
+  const statsSous = {}; (FS || []).forEach((f) => { let d = parId[f.dossier_id]; while (d && !idsSous[d.id]) d = parId[d.parent_id]; if (!d) return; const s = statsSous[d.id] || (statsSous[d.id] = { n: 0, o: 0, couv: null }); s.n++; s.o += f.taille || 0; if (!s.couv && f.apercu) s.couv = f.apercu; });
+  const urls = await urlsSignees([...F.map((f) => f.apercu), ...Object.values(statsSous).map((s) => s.couv)]);
+  const chemin = []; for (let d = courant; d; d = d.parent_id ? parId[d.parent_id] : null) chemin.unshift(d);
+  const r = chemin[0];
+  const suivi = el('div', { className: 'envoi-suivi' });
+  const origine = el('input', { type: 'checkbox', style: 'width:auto' });
+  const entree = el('input', { type: 'file', multiple: true, style: 'display:none', onchange: (e) => { envoyerFichiers(e.target.files, courant, suivi, origine.checked); e.target.value = ''; } });
+  const peutSuppr = proprio() || courant.cree_par === (etat.session && etat.session.user && etat.session.user.id);
+  const menu = el('details', { className: 'fich-menu' }, el('summary', { className: 'btn btn-l' }, '⋯'),
+    el('div', { className: 'fich-menu-liste' },
+      el('button', { type: 'button', onclick: async () => { const n = await demanderTexte('Renommer le dossier', courant.nom); if (!n || n === courant.nom) return; const { error } = await sb.from('dossiers').update({ nom: n }).eq('id', courant.id); if (error) return alerteErreur(error); rendu(); } }, 'Renommer'),
+      el('button', { type: 'button', onclick: async () => { const n = await demanderTexte('Lien du dossier iCloud (originaux)', courant.lien_externe || '', 'https://www.icloud.com/iclouddrive/…', 'url'); if (n == null) return; if (n && !/^https:\/\//i.test(n)) return window.alert('Le lien doit commencer par https://'); const { error } = await sb.from('dossiers').update({ lien_externe: n || null }).eq('id', courant.id); if (error) return alerteErreur(error); rendu(); } }, courant.lien_externe ? 'Changer le lien iCloud' : 'Ajouter le lien iCloud'),
+      peutSuppr ? el('button', { type: 'button', className: 'danger', onclick: () => supprimerDossier(courant, D) }, 'Supprimer le dossier') : null));
+  const zone = el('div', { className: 'tableau large fich-zone' },
+    el('nav', { className: 'fil-ariane', 'aria-label': 'Emplacement' },
+      el('button', { type: 'button', onclick: () => ouvrir(null) }, 'Fichiers'),
+      chemin.map((d, k) => [el('span', { className: 'info' }, '›'), k === chemin.length - 1 ? el('b', {}, d.nom) : el('button', { type: 'button', onclick: () => ouvrir(d.id) }, d.nom)])),
+    el('div', { className: 'fich-tete' },
+      el('div', {}, el('h1', { className: 'bonjour', style: 'display:flex;align-items:center;gap:10px' }, icone('folder', couleurEnt(courant.espace), 26), courant.nom),
+        el('p', { className: 'info', style: 'margin:4px 0 0' }, (ENT_FICH[courant.espace] || [''])[0] + ' · ' + F.length + ' fichier' + (F.length > 1 ? 's' : '') + (sous.length ? ' · ' + sous.length + ' sous-dossier' + (sous.length > 1 ? 's' : '') : ''))),
+      jauge),
+    el('div', { className: 'ligne fich-barre' },
+      el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
+        el('button', { className: 'btn', onclick: () => entree.click() }, '⬆︎ Ajouter des fichiers'), entree,
+        el('button', { className: 'btn btn-l', onclick: async () => { const n = await demanderTexte('Nouveau sous-dossier', '', 'Ex. Shooting décembre, Logos, Vidéos…'); if (!n) return; const { error } = await sb.from('dossiers').insert({ nom: n, parent_id: courant.id, espace: courant.espace }); if (error) return alerteErreur(error); rendu(); } }, '+ Sous-dossier'),
+        (courant.lien_externe || r.lien_externe) ? el('a', { className: 'btn btn-l btn-icloud', href: courant.lien_externe || r.lien_externe, target: '_blank', rel: 'noopener noreferrer' }, '☁︎ Originaux sur iCloud ↗') : null,
+        menu),
+      el('label', { className: 'origine', title: 'Par défaut, les photos sont réduites (2560 px, qualité 85 %) pour tenir dans le 1 Go gratuit.' }, origine, 'Garder la qualité d’origine')),
+    suivi,
+    sous.length ? el('div', { className: 'dos-grille petite' }, sous.map((d) => { const s = statsSous[d.id] || { n: 0, o: 0 }; return tuileDossier(d, s.n ? s.n + ' fichier' + (s.n > 1 ? 's' : '') : 'Vide', urls[s.couv], () => ouvrir(d.id)); })) : null,
+    F.length ? el('div', { className: 'fich-grille' }, F.map((f, k) => { const g = genreFichier(f.type, f.nom);
+      return el('button', { type: 'button', className: 'fich-tuile', title: f.nom, onclick: () => visionneuse(F.slice(), k, urls, () => rendu()) },
+        el('span', { className: 'fich-vig' }, urls[f.apercu] ? el('img', { src: urls[f.apercu], alt: '', loading: 'lazy' }) : el('span', { className: 'fich-ext' }, extFichier(f.nom)), g === 'video' ? el('span', { className: 'fich-play' }, '▶') : null),
+        el('span', { className: 'fich-nom' }, f.nom), el('span', { className: 'info' }, tailleLisible(f.taille))); }))
+      : el('div', { className: 'vide fich-depot' }, el('p', {}, 'Glisse tes photos, vidéos ou documents ici'), el('p', { className: 'info' }, 'ou clique sur « Ajouter des fichiers ». 50 Mo maximum par fichier : les grosses vidéos restent sur iCloud.')));
+  // glisser-déposer depuis le Finder
+  zone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); zone.classList.add('survol'); } });
+  zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('survol'); });
+  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('survol'); if (e.dataTransfer.files.length) envoyerFichiers(e.dataTransfer.files, courant, suivi, origine.checked); });
+  return [el('main', {}, zone)];
+}
+
 /* ---------- squelette commun : même menu que le QG ---------- */
 const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
-  menu: 'M4 7h16 M4 12h16 M4 17h16', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
+  menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['crm', 'Contacts', 'users', false]]],
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['crm', 'Contacts', 'users', false], ['fichiers', 'Fichiers', 'folder', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
@@ -1886,9 +2146,10 @@ function icone(nom, couleur, taille = 17) {
 const lienActif = (id) => ['festival', 'brasserie', 'agence'].includes(id) ? etat.page === 'espaces' && (etat.espacePage || 'festival') === id : etat.page === id;
 function aller(id) {
   if (['festival', 'brasserie', 'agence'].includes(id)) { etat.page = 'espaces'; etat.espacePage = id; } else etat.page = id;
+  if (id === 'fichiers') etat.dossier = null;
   etat.menuOuvert = false; rendu(); window.scrollTo(0, 0);
 }
-const CLES_HIST = ['page', 'espacePage', 'espace', 'filtreEnt', 'filtreEntFil', 'ongletContacts', 'vue'];
+const CLES_HIST = ['page', 'espacePage', 'espace', 'filtreEnt', 'filtreEntFil', 'ongletContacts', 'vue', 'dossier', 'filtreFich'];
 function noterHistorique() {
   if (etat.depuisHistorique) { etat.depuisHistorique = false; return; }
   const snap = {}; CLES_HIST.forEach((k) => { snap[k] = etat[k] == null ? null : etat[k]; });
@@ -1904,7 +2165,7 @@ window.addEventListener('popstate', async (e) => {
 });
 async function rendu() {
   noterHistorique();
-  if (!proprio() && !['crm', 'posts', 'recherche'].includes(etat.page)) etat.page = 'crm';
+  if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
   const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([, , , p]) => proprio() || !p)]).filter(([, l]) => l.length);
@@ -1927,7 +2188,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { journal: pageJournal, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { fichiers: pageFichiers, journal: pageJournal, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
@@ -2337,7 +2598,7 @@ async function ouvrirFiche(f) {
   } else blocNotes.append(el('p', { className: 'info' }, 'Enregistre la fiche pour ajouter des échanges, des rappels et des pièces jointes.'));
 
   const form = el('form', { className: 'panneau', onsubmit: enregistrer, role: 'dialog', 'aria-label': nouveau ? E.ajout : v.nom },
-    el('div', { className: 'actions entete' }, el('h2', {}, nouveau ? E.ajout : v.nom), el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
+    el('div', { className: 'actions entete' }, el('h2', {}, nouveau ? E.ajout : v.nom), !nouveau ? el('button', { type: 'button', className: 'btn btn-l', title: 'Photos, vidéos et documents de ce client', onclick: () => { fermer(true); ouvrirDossierFiche(f); } }, '📁 Fichiers') : null, el('button', { type: 'button', className: 'btn btn-l', onclick: () => fermer() }, 'Fermer')),
     zonePhoto,
     el('div', { className: 'grille' },
       el('label', { className: 'large' }, 'Nom', champs.nom),

@@ -702,3 +702,57 @@ html .page-ajout-fichier{border-color:#34343A}
 .mois-case.avec-pub{overflow:visible}
 .lg.pub{background:linear-gradient(90deg,#3B2A5C,#7A3E5A);color:#FFF}
 @media (max-width:700px){.ruban-pub{font-size:0;min-height:5px;padding:0}.pub-chiffres{grid-template-columns:repeat(2,1fr)}}
+
+/* Fichiers : drive par client */
+.fich-tete{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.jauge-fich{display:flex;flex-direction:column;gap:5px;min-width:200px}
+.jauge-barre{height:6px;border-radius:99px;background:#ECE7E1;overflow:hidden}.jauge-barre i{display:block;height:100%;border-radius:99px}
+.fich-barre{justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.dos-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.dos-grille.petite{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:18px}
+.dos-tuile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;background:#FFF;border:1px solid #ECE7E1;border-radius:16px;padding:8px 8px 12px;cursor:pointer;font:inherit;color:inherit;text-align:left;transition:box-shadow .15s,transform .15s;min-width:0}
+.dos-tuile:hover{box-shadow:0 6px 20px #0000000f;transform:translateY(-1px)}
+.dos-couv{width:100%;aspect-ratio:4/3;border-radius:11px;background:color-mix(in srgb,var(--c) 10%,#FFF);display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:6px;border-bottom:3px solid var(--c)}
+.dos-grille.petite .dos-couv{aspect-ratio:16/9}
+.dos-couv img{width:100%;height:100%;object-fit:cover}
+.dos-nom{font-weight:600;font-size:14px;padding:0 4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dos-tuile .info{padding:0 4px;font-size:12px}
+.fich-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.fich-tuile{display:flex;flex-direction:column;gap:2px;background:none;border:0;padding:0;cursor:pointer;font:inherit;color:inherit;text-align:left;min-width:0}
+.fich-vig{position:relative;width:100%;aspect-ratio:1;border-radius:12px;background:#F4F1EC;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:4px;border:1px solid #ECE7E1}
+.fich-vig img{width:100%;height:100%;object-fit:cover;transition:transform .2s}.fich-tuile:hover .fich-vig img{transform:scale(1.03)}
+.fich-ext{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:13px;font-weight:700;color:#7A4A2E;background:#FFF;border:1px solid #E9DCD2;border-radius:8px;padding:8px 10px}
+.fich-play{position:absolute;inset:auto auto 8px 8px;width:28px;height:28px;border-radius:50%;background:#000000a6;color:#FFF;font-size:11px;display:flex;align-items:center;justify-content:center}
+.fich-nom{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fich-tuile .info{font-size:11.5px}
+.fil-ariane{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+.fil-ariane button{background:none;border:0;padding:2px 4px;color:#7A4A2E;font-weight:500;border-radius:6px}.fil-ariane button:hover{background:#F4EDE7}
+.fich-zone{border-radius:18px;transition:background .15s,outline-color .15s;outline:2px dashed transparent;outline-offset:6px}
+.fich-zone.survol{outline-color:#B4486E;background:#FBF3F6}
+.fich-depot{border:2px dashed #E3D8CF;border-radius:16px;padding:44px 20px}.fich-depot p{margin:4px 0}
+.fich-vide{display:flex;flex-direction:column;align-items:center;gap:4px}.fich-vide p{margin:2px 0}
+.origine{flex-direction:row;align-items:center;gap:6px;font-weight:400;color:#6B7280;font-size:12.5px;cursor:pointer}
+.btn-icloud{text-decoration:none;display:inline-flex;align-items:center}
+.fich-menu{position:relative}.fich-menu summary{list-style:none;cursor:pointer}.fich-menu summary::-webkit-details-marker{display:none}
+.fich-menu-liste{position:absolute;top:calc(100% + 6px);left:0;z-index:5;background:#FFF;border:1px solid #ECE7E1;border-radius:12px;box-shadow:0 10px 30px #0000001a;padding:6px;display:flex;flex-direction:column;min-width:210px}
+.fich-menu-liste button{background:none;border:0;text-align:left;padding:9px 10px;border-radius:8px;font-size:14px}.fich-menu-liste button:hover{background:#F4F1EC}.fich-menu-liste .danger{color:#B42318}
+.envoi-suivi{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}.envoi-suivi:empty{display:none}
+.envoi-ligne{display:flex;justify-content:space-between;gap:12px;background:#FFF;border:1px solid #ECE7E1;border-radius:10px;padding:8px 12px;font-size:13px}
+.envoi-nom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.envoi-ligne .erreur{margin:0;font-size:12.5px}.ok-envoi{color:#3F7D4E;font-size:12.5px;white-space:nowrap}
+.visio{background:#FFF;border-radius:20px;padding:18px;width:min(1100px,96vw);max-height:94vh;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px #00000040}
+.visio-titre{margin:0;font-size:17px;word-break:break-word}
+.visio-corps{display:flex;align-items:center;gap:10px;min-height:0;flex:1}
+.visio-media{flex:1;display:flex;align-items:center;justify-content:center;min-height:200px;min-width:0}
+.visio-media img,.visio-media video{max-width:100%;max-height:70vh;border-radius:12px;object-fit:contain;background:#F4F1EC}
+.visio-doc{display:flex;flex-direction:column;align-items:center;gap:14px;padding:40px}.visio-doc a{text-decoration:none}
+.visio-fl{border:1px solid #ECE7E1;background:#FFF;border-radius:50%;width:42px;height:42px;font-size:24px;line-height:1;flex:none;color:#374151}
+@media (max-width:700px){.dos-grille{grid-template-columns:1fr 1fr;gap:10px}.fich-grille{grid-template-columns:repeat(3,1fr);gap:8px}.visio-fl{display:none}.jauge-fich{min-width:0;width:100%}}
+@media (prefers-color-scheme:dark){
+  .dos-tuile,.envoi-ligne,.fich-menu-liste,.visio,.visio-fl{background:#202024;border-color:#2F2F35;color:#E7E7EA}
+  .dos-couv{background:color-mix(in srgb,var(--c) 18%,#202024)}
+  .fich-vig,.visio-media img,.visio-media video{background:#26262B;border-color:#2F2F35}
+  .fich-ext{background:#202024;border-color:#3A3A40;color:#F0A07F}
+  .jauge-barre{background:#2F2F35}
+  .fil-ariane button{color:#F0A07F}.fil-ariane button:hover,.fich-menu-liste button:hover{background:#2A2A30}
+  .fich-depot{border-color:#3A3A40}.fich-zone.survol{background:#2A1F25}
+}
