@@ -86,15 +86,23 @@ function ecranCode(email) {
 }
 
 async function deconnexion(message) {
-  await sb.auth.signOut();
+  // « local » : ne déconnecte que cet appareil (sans ça, Supabase coupe toutes les sessions, Mac et téléphone compris).
+  await sb.auth.signOut({ scope: 'local' });
   Object.assign(etat, { session: null, role: null, fiches: [], ouverte: null });
   ecranConnexion(message || '');
 }
 
 /* ---------- données ---------- */
 async function chargerRole() {
-  const { data, error } = await sb.from('membres').select('role, prenom').maybeSingle();
-  if (error || !data) return false;
+  // Une coupure réseau (Mac qui sort de veille, Wi-Fi qui revient) ne doit jamais déconnecter : on réessaie.
+  let data = null, error = null;
+  for (let essai = 0; essai < 6; essai++) {
+    ({ data, error } = await sb.from('membres').select('role, prenom').maybeSingle());
+    if (!error) break;
+    await new Promise((r) => setTimeout(r, 1500 * (essai + 1)));
+  }
+  if (error) return 'reseau';
+  if (!data) return false;
   etat.role = data.role; etat.prenom = data.prenom || '';
   if (!espacesVisibles().includes(etat.espace)) etat.espace = 'agence';
   return true;
@@ -2311,7 +2319,9 @@ async function ouvrirFiche(f) {
 /* ---------- démarrage ---------- */
 async function entrer(session) {
   etat.session = session;
-  if (!(await chargerRole())) { await deconnexion('Ce compte n’a pas accès au CRM.'); return; }
+  const r = await chargerRole();
+  if (r === 'reseau') { etat.session = null; app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, el('form', {}, el('h1', {}, 'Pas de connexion internet'), el('p', {}, 'Le QG réessaie tout seul dès que le réseau revient. Tu restes connectée.')))); setTimeout(async () => { const { data } = await sb.auth.getSession(); if (data.session) entrer(data.session); }, 10000); return; }
+  if (!r) { await deconnexion('Ce compte n’a pas accès au CRM.'); return; }
   reArmer();
   await chargerReleves();
   await chargerFiches(); rendu();
