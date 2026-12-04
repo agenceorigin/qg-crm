@@ -395,12 +395,15 @@ function evtPost(x) {
   return el('button', { className: 'evt-post ' + etatP, title: x.t + (etatP === 'programme' ? ' · programmé sur le réseau' : etatP === 'publie' ? ' · publié' : ' · à programmer'), onclick: x.clic || null, style: '--c:' + (ENT[x.ent] || ENT.perso)[2] },
     vignette, el('span', { className: 'evt-txt' }, el('b', {}, etatP === 'programme' ? '📅 ' : etatP === 'publie' ? '✓ ' : ''), x.t));
 }
-function calendrierMois(mois, items, onJour) { // mois : 'AAAA-MM' ; items : [{ d, t, ent, ok?, clic? }]
+function calendrierMois(mois, items, onJour, bandes) { // mois : 'AAAA-MM' ; items : [{ d, t, ent, ok?, clic? }] ; bandes : pubs [{ debut, fin, t, clic }]
   const [a, m] = mois.split('-').map(Number), prem = new Date(a, m - 1, 1, 12), nbJ = new Date(a, m, 0).getDate(), dec = (prem.getDay() + 6) % 7, auj = aujourdhui();
   const cases = [...Array(dec)].map(() => el('div', { className: 'mois-case vide' }));
   for (let j = 1; j <= nbJ; j++) { const d = mois + '-' + String(j).padStart(2, '0'); const l = items.filter((x) => x.d === d);
-    cases.push(el('div', { className: 'mois-case' + (d === auj ? ' auj' : ''), onclick: onJour ? (e) => { if (e.target === e.currentTarget || e.target.classList.contains('mois-num')) onJour(d); } : null },
-      el('span', { className: 'mois-num' }, String(j)),
+    const lundi = new Date(d + 'T12:00:00').getDay() === 1;
+    const rubans = (bandes || []).filter((b) => d >= b.debut && d <= b.fin).map((b) => { const debut = d === b.debut, fin = d === b.fin, label = debut || lundi || j === 1;
+      return el('button', { type: 'button', className: 'ruban-pub' + (debut ? ' debut' : '') + (fin ? ' fin' : '') + (d < auj ? ' passe' : ''), title: b.t, onclick: b.clic || null }, label ? '📣 ' + b.t : '\u00a0'); });
+    cases.push(el('div', { className: 'mois-case' + (d === auj ? ' auj' : '') + (rubans.length ? ' avec-pub' : ''), onclick: onJour ? (e) => { if (e.target === e.currentTarget || e.target.classList.contains('mois-num')) onJour(d); } : null },
+      el('span', { className: 'mois-num' }, String(j)), ...rubans,
       ...l.slice(0, 3).map((x) => x.post ? evtPost(x) : el('button', { className: 'mois-evt' + (x.ok ? ' ok' : ''), title: x.t, style: 'background:' + (ENT[x.ent] || ENT.perso)[1] + ';color:' + (ENT[x.ent] || ENT.perso)[2], onclick: x.clic || null }, (x.ok ? '✓ ' : '') + x.t)),
       l.length > 3 ? el('span', { className: 'info', style: 'font-size:11px' }, '+' + (l.length - 3)) : null)); }
   return el('div', { className: 'mois' }, ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((x) => el('div', { className: 'mois-tete' }, x)), cases);
@@ -1047,8 +1050,52 @@ async function telechargerVisuels(p) {
   return l.length;
 }
 
+/* ---------- publicités (Meta…) : vitrine sur le calendrier de posts ---------- */
+const nbJours = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+function etatPub(c) {
+  const auj = aujourdhui();
+  if (c.statut === 'arretee') return ['Arrêtée', 'arretee'];
+  if (auj < c.debut) return ['Programmée', 'prog'];
+  if (auj > c.fin) return ['Terminée', 'finie'];
+  if (c.statut === 'examen' && nbJours(c.debut, auj) < 2) return ['En examen chez Meta', 'examen'];
+  return ['En diffusion', 'live'];
+}
+function vitrinePubs(liste) {
+  if (!liste.length) return null;
+  return el('section', { className: 'pubs-vitrine' }, liste.map((c) => {
+    const [txt, cls] = etatPub(c), total = Math.max(1, nbJours(c.debut, c.fin) + 1), fait = Math.min(total, Math.max(0, nbJours(c.debut, aujourdhui()) + 1));
+    const reste = Math.max(0, total - fait), r = c.resultats || {};
+    return el('article', { className: 'pub-carte', onclick: () => ouvrirPub(c) },
+      el('div', { className: 'pub-haut' }, el('span', { className: 'pub-tag' }, '📣 Publicité'), el('span', { className: 'pub-etat ' + cls }, el('i', {}), txt)),
+      el('div', { className: 'pub-client' }, c.client),
+      el('h3', { className: 'pub-titre' }, c.titre),
+      el('div', { className: 'pub-chiffres' },
+        el('div', {}, el('b', {}, (c.budget || 0) + ' €'), el('span', {}, 'budget total')),
+        el('div', {}, el('b', {}, r.appels != null ? String(r.appels) : '—'), el('span', {}, c.objectif || 'résultats')),
+        el('div', {}, el('b', {}, r.depense != null ? r.depense + ' €' : '—'), el('span', {}, 'dépensé')),
+        el('div', {}, el('b', {}, cls === 'finie' ? '✓' : String(reste)), el('span', {}, cls === 'finie' ? 'terminée' : 'jours restants'))),
+      el('div', { className: 'pub-frise' }, el('div', { style: 'width:' + Math.round(fait / total * 100) + '%' })),
+      el('div', { className: 'pub-bas' }, el('span', {}, dateCourte(c.debut) + ' → ' + dateCourte(c.fin)),
+        el('span', { className: 'pub-reseaux' }, (c.reseaux || []).map((x) => el('span', { className: 'pub-reseau' }, x)))),
+      (c.variantes || []).length ? el('div', { className: 'pub-ab' }, c.variantes.map((v, i) => [i ? el('span', { className: 'pub-vs' }, 'vs') : null, el('span', { className: 'pub-var' }, v)])) : null);
+  }));
+}
+function ouvrirPub(c) {
+  const [txt] = etatPub(c), r = c.resultats || {};
+  const ligne = (k, v) => v ? el('div', { className: 'ligne-info' }, el('span', { className: 'info' }, k), el('b', {}, v)) : null;
+  const corps = el('div', { className: 'pile', style: 'gap:10px' },
+    el('div', {}, el('span', { className: 'pub-tag' }, '📣 Publicité · ' + txt), el('h2', { style: 'margin:8px 0 2px' }, c.titre), el('p', { className: 'info', style: 'margin:0' }, c.client)),
+    ligne('Période', dateFr(c.debut) + ' → ' + dateFr(c.fin)), ligne('Budget', (c.budget || 0) + ' € au total'), ligne('Objectif', c.objectif), ligne('Zone', c.zone), ligne('Âge', c.age), ligne('Réseaux', (c.reseaux || []).join(' + ')),
+    ligne('Versions comparées', (c.variantes || []).join(' vs ')), ligne('Résultats', r.appels != null ? r.appels + ' ' + (c.objectif || '') + (r.depense != null ? ' · ' + r.depense + ' € dépensés' : '') + (r.maj ? ' (au ' + dateCourte(r.maj) + ')' : '') : 'pas encore relevés'),
+    c.note && el('p', { className: 'note-post' }, c.note),
+    c.lien && el('a', { className: 'btn', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir dans le Gestionnaire de publicités ↗'));
+  const voile = el('div', { className: 'voile', onclick: (e) => { if (e.target === voile) voile.remove(); } }, el('form', { onsubmit: (e) => e.preventDefault() }, corps, el('button', { type: 'button', className: 'btn btn-l', onclick: () => voile.remove() }, 'Fermer')));
+  document.body.append(voile);
+}
+
 async function pagePosts() {
   const { data } = await sb.from('posts').select('*').order('jour');
+  const pubs = ((await contenuQG('pubs')).donnees || {}).campagnes || [];
   const liste = (data || []).filter((p) => !etat.filtrePosts || etat.filtrePosts === 'tout' || p.espace === etat.filtrePosts);
   const espacesPosts = proprio() ? [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients']];
   const enReserve = (p) => /^Réserve d’idées/.test(p.note || '');
@@ -1084,12 +1131,15 @@ async function pagePosts() {
       const prog = liste.filter((p) => !enReserve(p)), pubM = prog.filter((p) => p.jour.startsWith(mois));
       const recapP = el('div', { className: 'tuiles' }, el('div', { className: 'tuile' }, el('span', {}, 'Ce mois-ci'), el('b', {}, String(pubM.length))), el('div', { className: 'tuile' }, el('span', {}, 'Publiés'), el('b', {}, String(pubM.filter((p) => p.publie).length))),
         el('div', { className: 'tuile' + (prog.some((p) => !p.publie && p.jour < aujourdhui()) ? ' retard' : '') }, el('span', {}, 'En retard'), el('b', {}, String(prog.filter((p) => !p.publie && p.jour < aujourdhui()).length))), el('div', { className: 'tuile' }, el('span', {}, 'En réserve'), el('b', {}, String(reserve.length))));
+      const pubsVues = pubs.filter((c) => !etat.filtrePosts || etat.filtrePosts === 'tout' || c.espace === etat.filtrePosts);
+      const pubsMois = pubsVues.filter((c) => c.debut <= mois + '-31' && c.fin >= mois + '-01');
+      const vitrine = vitrinePubs(pubsVues.filter((c) => c.fin >= aujourdhui()).length ? pubsVues.filter((c) => c.fin >= aujourdhui()) : pubsMois);
       let corps;
-      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', [el('div', { className: 'legende-posts' }, el('span', { className: 'lg afaire' }, 'À programmer'), el('span', { className: 'lg programme' }, '📅 Programmé sur le réseau'), el('span', { className: 'lg publie' }, '✓ Publié')), calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, post: p, clic: () => modifierPost(p) })))]);
+      if (vue === 'calendrier') corps = bloc('Calendrier', 'clique un post pour l’ouvrir', [el('div', { className: 'legende-posts' }, el('span', { className: 'lg afaire' }, 'À programmer'), el('span', { className: 'lg programme' }, '📅 Programmé sur le réseau'), el('span', { className: 'lg publie' }, '✓ Publié'), pubsMois.length ? el('span', { className: 'lg pub' }, '📣 Publicité en cours') : null), calendrierMois(mois, prog.map((p) => ({ d: p.jour, t: (p.client || ENT[p.espace][0]) + ' · ' + p.sujet, ent: p.espace, post: p, clic: () => modifierPost(p) })), null, pubsMois.map((c) => ({ debut: c.debut, fin: c.fin, t: c.client + ' · ' + c.titre, clic: () => ouvrirPub(c) })))]);
       else if (vue === 'tableau') corps = bloc('Tous les posts', String(prog.length), tableauNotion([['Date', '80px'], ['Sujet'], ['Entité', '120px'], ['Réseau', '130px'], ['Visuel', '70px'], ['Statut', '100px']],
         prog.map((p) => ({ cellules: [dateCourte(p.jour), el('b', {}, p.sujet), chip(p.espace, p.client || null), el('span', { className: 'info' }, p.reseau + (p.format ? ' · ' + p.format : '')), p.nb_visuels ? '🖼 ' + p.nb_visuels : el('span', { className: 'prio p-semaine' }, 'à faire'), p.publie ? el('span', { className: 'pastille froid' }, '✓ Publié') : badgePrio(niveauPrio(p.jour)).cloneNode(true)], detail: carteP(p) }))));
       else corps = Object.keys(semaines).sort().map((k) => bloc('Semaine du ' + dateFr(k), String(semaines[k].length), el('div', { className: 'grille-cartes' }, semaines[k].map(carteP))));
-      return el('main', {}, el('div', { className: 'tableau large' }, recapP, nav, corps,
+      return el('main', {}, el('div', { className: 'tableau large' }, recapP, vitrine, nav, corps,
       reserve.length ? bloc('Réserve d’idées', String(reserve.length), el('p', { className: 'info', style: 'margin:0' }, 'Posts gardés de côté pour les jours sans idée. Change la date et retire la note « Réserve d’idées » pour les programmer.'), el('div', { className: 'grille-cartes' }, reserve.map(carteP))) : null,
       el('details', { className: 'info' }, el('summary', { style: 'cursor:pointer' }, 'Règles brasserie'), 'Mention « L’abus d’alcool est dangereux pour la santé, à consommer avec modération », pas de bière associée au sport ni aux riders, musiques de la Meta Sound Collection uniquement.'))); })()];
 }
