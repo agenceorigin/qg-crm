@@ -1095,7 +1095,8 @@ function ouvrirPub(c) {
 
 async function pagePosts() {
   const { data } = await sb.from('posts').select('*').order('jour');
-  const pubs = ((await contenuQG('pubs')).donnees || {}).campagnes || [];
+  const { data: ag } = await sb.from('espaces_contenu').select('donnees').eq('cle', 'agence').maybeSingle();
+  const pubs = ((ag && ag.donnees) || {}).pubs || []; // campagnes de pub rangées dans l'espace Agence
   const liste = (data || []).filter((p) => !etat.filtrePosts || etat.filtrePosts === 'tout' || p.espace === etat.filtrePosts);
   const espacesPosts = proprio() ? [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients']];
   const enReserve = (p) => /^Réserve d’idées/.test(p.note || '');
