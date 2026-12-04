@@ -2100,7 +2100,7 @@ async function pageFichiers() {
   const zone = el('div', { className: 'tableau large fich-zone' },
     el('nav', { className: 'fil-ariane', 'aria-label': 'Emplacement' },
       el('button', { type: 'button', onclick: () => ouvrir(null) }, 'Fichiers'),
-      chemin.map((d, k) => [el('span', { className: 'info' }, '›'), k === chemin.length - 1 ? el('b', {}, d.nom) : el('button', { type: 'button', onclick: () => ouvrir(d.id) }, d.nom)])),
+      chemin.map((d, k) => [el('span', { className: 'info' }, '›'), k === chemin.length - 1 ? el('b', {}, d.nom) : el('button', { type: 'button', onclick: () => ouvrir(d.id) }, d.nom)]).flat()),
     el('div', { className: 'fich-tete' },
       el('div', {}, el('h1', { className: 'bonjour', style: 'display:flex;align-items:center;gap:10px' }, icone('folder', couleurEnt(courant.espace), 26), courant.nom),
         el('p', { className: 'info', style: 'margin:4px 0 0' }, (ENT_FICH[courant.espace] || [''])[0] + ' · ' + F.length + ' fichier' + (F.length > 1 ? 's' : '') + (sous.length ? ' · ' + sous.length + ' sous-dossier' + (sous.length > 1 ? 's' : '') : ''))),
