@@ -2869,35 +2869,46 @@ const nouvelleTache = (f, service, val) => sb.from('client_taches').insert({ fic
 const majTache = (id, val) => sb.from('client_taches').update({ ...val, maj_le: new Date().toISOString() }).eq('id', id);
 const pastQui = (q) => q ? el('span', { className: 'qui qui-' + q }, (QUI.find(([k]) => k === q) || [0, q])[1]) : null;
 
-// Rendez-vous : prise de notes en direct, enregistrée au fil de l'eau
+// Rendez-vous : on écrit, on touche « Envoyer », la note arrive dans le fil en dessous (le brouillon est gardé sur l'appareil)
 async function vueRdv(f, T, recharger) {
-  const { data: notes } = await sb.from('notes').select('id, texte, date_echange, cree_le, type').eq('fiche_id', f.id).eq('type', 'rdv').order('date_echange', { ascending: false }).limit(20);
-  const auj = aujourdhui(); let courante = (notes || []).find((n) => n.date_echange === auj);
-  const etatSauv = el('span', { className: 'info' }, courante ? 'Enregistré' : 'Les notes s’enregistrent toutes seules');
-  const zoneTexte = el('textarea', { className: 'rdv-notes', placeholder: 'Sujets évoqués, idées, décisions, ce que le client veut…\n\nAstuce : une ligne qui commence par « [] » devient une tâche.', value: courante ? courante.texte : '' });
+  const { data: notes } = await sb.from('notes').select('id, texte, date_echange, cree_le, type').eq('fiche_id', f.id).eq('type', 'rdv').order('date_echange', { ascending: false }).order('cree_le', { ascending: false }).limit(40);
+  const auj = aujourdhui(); const cle = 'qg_brouillon_rdv_' + f.id;
+  const lire = () => { try { return localStorage.getItem(cle) || ''; } catch (e) { return ''; } };
+  const garder = (t) => { try { if (t) localStorage.setItem(cle, t); else localStorage.removeItem(cle); } catch (e) { /* stockage indisponible */ } };
+  const etatSauv = el('span', { className: 'info' }, lire() ? 'Brouillon gardé' : '');
+  const zoneTexte = el('textarea', { className: 'rdv-notes', placeholder: 'Sujets évoqués, idées, décisions, ce que le client veut…\n\nAstuce : une ligne qui commence par « [] » devient une tâche.', value: lire() });
   let minut = null;
-  const sauver = async () => {
-    const t = zoneTexte.value.trim(); if (!t) return; etatSauv.textContent = 'Enregistrement…';
-    if (courante) await sb.from('notes').update({ texte: t }).eq('id', courante.id);
-    else { const { data } = await sb.from('notes').insert({ fiche_id: f.id, texte: t, type: 'rdv', date_echange: auj, privee: false }).select('id, texte, date_echange').single(); courante = data; }
-    etatSauv.textContent = 'Enregistré à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  zoneTexte.addEventListener('input', () => { clearTimeout(minut); minut = setTimeout(() => { garder(zoneTexte.value.trim() ? zoneTexte.value : ''); etatSauv.textContent = zoneTexte.value.trim() ? 'Brouillon gardé' : ''; }, 600); });
+  const btnEnvoyer = el('button', { type: 'button', className: 'btn', onclick: () => envoyer() }, '➤ Envoyer');
+  const envoyer = async () => {
+    const t = zoneTexte.value.trim(); if (!t) { zoneTexte.focus(); return; }
+    btnEnvoyer.disabled = true; etatSauv.textContent = 'Envoi…';
+    const { error } = await sb.from('notes').insert({ fiche_id: f.id, texte: t, type: 'rdv', date_echange: auj, privee: false });
+    btnEnvoyer.disabled = false;
+    if (error) { etatSauv.textContent = 'Envoi impossible, ton texte est gardé.'; console.error(error); return; }
+    garder(''); recharger('rdv');
   };
-  zoneTexte.addEventListener('input', () => { clearTimeout(minut); etatSauv.textContent = '…'; minut = setTimeout(sauver, 1200); });
+  zoneTexte.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); envoyer(); } });
   const versTaches = async () => {
-    await sauver(); const lignes = zoneTexte.value.split('\n').filter((l) => /^\s*\[\s*\]/.test(l)).map((l) => l.replace(/^\s*\[\s*\]\s*/, '').trim()).filter(Boolean);
+    const lignes = zoneTexte.value.split('\n').filter((l) => /^\s*\[\s*\]/.test(l)).map((l) => l.replace(/^\s*\[\s*\]\s*/, '').trim()).filter(Boolean);
     if (!lignes.length) { window.alert('Aucune ligne qui commence par [] dans tes notes.'); return; }
     const svc = (await sb.from('client_espace').select('services').eq('fiche_id', f.id).maybeSingle()).data; const s0 = (svc && svc.services && svc.services[0]) || servicesDevines(f)[0] || 'cm';
     for (const l of lignes) await nouvelleTache(f, s0, { titre: l, qui: 'moi' });
-    zoneTexte.value = zoneTexte.value.replace(/^(\s*)\[\s*\]/gm, '$1[✓]'); await sauver();
+    zoneTexte.value = zoneTexte.value.replace(/^(\s*)\[\s*\]/gm, '$1[✓]'); garder(zoneTexte.value);
     window.alert(lignes.length + ' tâche(s) ajoutée(s) dans « ' + SERVICES[s0].nom + ' ».');
   };
-  const anciennes = (notes || []).filter((n) => n !== courante && n.date_echange !== auj);
+  const heure = (n) => n.cree_le ? new Date(n.cree_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const fil = (notes || []);
   return el('div', { className: 'esp-corps' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { style: 'margin:0' }, 'Rendez-vous du ' + dateFr(auj)), etatSauv),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { style: 'margin:0' }, 'Nouvelle note · ' + dateFr(auj)), etatSauv),
     zoneTexte,
-    el('div', { className: 'ligne', style: 'gap:8px' }, el('button', { type: 'button', className: 'btn', onclick: versTaches }, '☑ Transformer les lignes [] en tâches')),
-    anciennes.length ? el('div', { className: 'pile' }, el('h3', { style: 'margin:8px 0 0' }, 'Rendez-vous précédents'),
-      anciennes.map((n) => el('details', { className: 'rdv-ancien' }, el('summary', {}, el('b', {}, dateFr(n.date_echange)), ' · ', titreCourt(n.texte, 70)), el('div', { className: 'journal-texte' }, n.texte)))) : null);
+    el('div', { className: 'ligne', style: 'gap:8px;justify-content:space-between' },
+      el('button', { type: 'button', className: 'btn btn-l', onclick: versTaches }, '☑ Lignes [] → tâches'),
+      el('span', { className: 'ligne', style: 'gap:8px;align-items:center' }, el('span', { className: 'info' }, '⌘ + Entrée'), btnEnvoyer)),
+    fil.length ? el('div', { className: 'pile rdv-fil' }, el('h3', { style: 'margin:8px 0 0' }, 'Fil des rendez-vous · ' + fil.length),
+      fil.map((n, i) => el('details', { className: 'rdv-ancien', open: i < 3 || n.date_echange === auj },
+        el('summary', {}, el('b', {}, n.date_echange === auj ? 'Aujourd’hui' : dateFr(n.date_echange)), heure(n) ? ' · ' + heure(n) : '', ' · ', titreCourt(n.texte, 70)),
+        el('div', { className: 'journal-texte' }, n.texte)))) : null);
 }
 
 // Kanban (community management, identité, shooting…) : glisser une carte d'une colonne à l'autre
