@@ -386,7 +386,7 @@ async function pageCrm() {
 }
 
 /* ---------- autres pages : accueil, qui est qui, posts, réseaux ---------- */
-const ENT = { oes: ['Festival', '#E3EDFC', '#1E4F9C'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#EDE7F6', '#4C3A86'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
+const ENT = { oes: ['Festival', '#E3EDFC', '#1E4F9C'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#FDE8D7', '#A04A0B'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
   agence: ['Agence', '#F5E1E7', '#7A1A37'], clients: ['Client agence', '#F5E1E7', '#7A1A37'], brasserie: ['Brasserie', '#FFF3CC', '#7A5600'], festival: ['Festival', '#E3EDFC', '#1E4F9C'] };
 const chip = (k, texte) => { const e = ENT[k] || ENT.perso; return el('span', { className: 'pastille', style: 'background:' + e[1] + ';color:' + e[2] }, texte || e[0]); };
 const jourFr = (d) => { const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d + 'T12:00:00')); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -954,7 +954,7 @@ async function chargerFil(jours = 14) {
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
 }
-const VIF = { oes: '#2F6FD6', bc: '#E8A600', ao: '#8B1E3F', ve: '#7C5CFF', cn: '#0EA5A4', perso: '#3E9B5B', auto: '#64748B' };
+const VIF = { oes: '#2F6FD6', bc: '#E8A600', ao: '#8B1E3F', ve: '#7C5CFF', cn: '#F07C1A', perso: '#3E9B5B', auto: '#64748B' };
 const LETTRE = { oes: 'F', bc: 'B', ao: 'A', ve: 'V', cn: 'C', perso: 'P', auto: '⚙' };
 const vif = (k) => VIF[k] || VIF.perso;
 const badgeEnt = (k, titre) => el('span', { className: 'badge-ent', style: 'background:' + vif(k), title: titre || '' }, LETTRE[k] || '•');
