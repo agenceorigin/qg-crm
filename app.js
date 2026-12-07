@@ -6,11 +6,11 @@ import { URL_SUPABASE, CLE_PUBLIQUE, MINUTES_INACTIVITE } from './config.js';
 const sb = createClient(URL_SUPABASE, CLE_PUBLIQUE, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const ESPACES = {
-  agence: { nom: 'Agence Origin', couleur: '#B4486E', ajout: 'Nouveau client',
+  agence: { nom: 'Agence Origin', couleur: '#8B1E3F', ajout: 'Nouveau client',
     etapes: ['Prospect', 'Contacté', 'Proposition', 'Négociation', 'Client actif', 'Ancien client'] },
-  festival: { nom: 'Ours en Scène', couleur: '#B5573A', ajout: 'Nouveau partenaire',
+  festival: { nom: 'Ours en Scène', couleur: '#2F6FD6', ajout: 'Nouveau partenaire',
     etapes: ['À démarcher', 'Contacté', 'Proposition', 'Contrat envoyé', 'Signé & encaissé'] },
-  brasserie: { nom: 'Brasserie Caquot', couleur: '#B8862F', ajout: 'Nouvelle demande',
+  brasserie: { nom: 'Brasserie Caquot', couleur: '#D99A00', ajout: 'Nouvelle demande',
     etapes: ['Demande reçue', 'Devis envoyé', 'Relancé', 'Confirmé', 'Facturé'] }
 };
 const CHALEUR = { chaud: 'Chaud', tiede: 'Tiède', froid: 'Froid' };
@@ -386,8 +386,8 @@ async function pageCrm() {
 }
 
 /* ---------- autres pages : accueil, qui est qui, posts, réseaux ---------- */
-const ENT = { oes: ['Festival', '#FDE4DA', '#9A3A1C'], bc: ['Brasserie', '#FBF0D5', '#7A5A10'], ao: ['Agence', '#F6E1EA', '#8A2F55'], cn: ['Charcutier', '#EDE7F6', '#4C3A86'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#F3F4F6', '#374151'],
-  agence: ['Agence', '#F6E1EA', '#8A2F55'], clients: ['Client agence', '#EDE7F6', '#4C3A86'], brasserie: ['Brasserie', '#FBF0D5', '#7A5A10'], festival: ['Festival', '#FDE4DA', '#9A3A1C'] };
+const ENT = { oes: ['Festival', '#E3EDFC', '#1E4F9C'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#EDE7F6', '#4C3A86'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
+  agence: ['Agence', '#F5E1E7', '#7A1A37'], clients: ['Client agence', '#F5E1E7', '#7A1A37'], brasserie: ['Brasserie', '#FFF3CC', '#7A5600'], festival: ['Festival', '#E3EDFC', '#1E4F9C'] };
 const chip = (k, texte) => { const e = ENT[k] || ENT.perso; return el('span', { className: 'pastille', style: 'background:' + e[1] + ';color:' + e[2] }, texte || e[0]); };
 const jourFr = (d) => { const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d + 'T12:00:00')); return t.charAt(0).toUpperCase() + t.slice(1); };
 const ajouterJours = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -954,7 +954,7 @@ async function chargerFil(jours = 14) {
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
 }
-const VIF = { oes: '#F26B21', bc: '#E8A600', ao: '#D63384', ve: '#7C5CFF', cn: '#0EA5A4', perso: '#9CA3AF', auto: '#64748B' };
+const VIF = { oes: '#2F6FD6', bc: '#E8A600', ao: '#8B1E3F', ve: '#7C5CFF', cn: '#0EA5A4', perso: '#3E9B5B', auto: '#64748B' };
 const LETTRE = { oes: 'F', bc: 'B', ao: 'A', ve: 'V', cn: 'C', perso: 'P', auto: '⚙' };
 const vif = (k) => VIF[k] || VIF.perso;
 const badgeEnt = (k, titre) => el('span', { className: 'badge-ent', style: 'background:' + vif(k), title: titre || '' }, LETTRE[k] || '•');
@@ -1919,7 +1919,7 @@ async function pageValider() {
         el('button', { className: 'btn btn-l', onclick: async () => { if (E[r.id] !== 'refusee' && !(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, 'Refuser'))); };
   const ordre = ['urgent', 'important', 'utile'];
   const triees = ouvertes.slice().sort((x, y) => ordre.indexOf(x.prio) - ordre.indexOf(y.prio));
-  const pill = (map, k) => { const v = map[k] || [k, '#F3F4F6', '#374151']; return el('span', { className: 'pastille', style: 'background:' + v[1] + ';color:' + v[2] }, v[0]); };
+  const pill = (map, k) => { const v = map[k] || [k, '#F3F4F6', '#374151'], e = map === ESP && ENT[k]; return el('span', { className: 'pastille', style: 'background:' + (e ? e[1] : v[1]) + ';color:' + (e ? e[2] : v[2]) }, v[0]); };
   const actions = (r) => el('div', { className: 'ligne', style: 'gap:4px;flex-wrap:nowrap' },
     el('button', { className: 'btn mini', title: 'Valider', onclick: () => choisir(r.id, 'validee') }, '✓'),
     el('button', { className: 'btn btn-l mini', title: 'Plus tard', onclick: () => choisir(r.id, 'plus_tard') }, '⏸'),
@@ -2516,7 +2516,7 @@ const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', downlo
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
-const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
+const ACC = { accueil: '#7A4A2E', festival: '#2F6FD6', brasserie: '#D99A00', agence: '#8B1E3F', veilleuse: '#6A55E0' };
 const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false], ['fichiers', 'Fichiers', 'folder', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
