@@ -182,7 +182,15 @@ function alerteErreur(error) {
 }
 
 /* ---------- écran principal ---------- */
-function filtrees() {
+function filtrees() { return appliquerFT(filtreesBase()); }
+function appliquerFT(l) { const F = etat.ftFiches; if (!F || etat.vue === 'trombi') return l; const auj = aujourdhui();
+  l = l.filter((f) => F.f === 'tout' || (F.f === 'retard' ? f.echeance && f.echeance < auj : f.chaleur === F.f));
+  if (F.t === 'echeance') l = l.slice().sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999'));
+  else if (F.t === 'az') l = l.slice().sort((a, b) => parNom(a.nom, b.nom)); else if (F.t === 'za') l = l.slice().sort((a, b) => parNom(b.nom, a.nom));
+  else if (F.t === 'maj') l = l.slice().sort((a, b) => String(b.maj_le || '').localeCompare(String(a.maj_le || '')));
+  else if (F.t === 'etape') l = l.slice().sort((a, b) => (b.etape || 0) - (a.etape || 0));
+  return l; }
+function filtreesBase() {
   const r = etat.recherche.trim().toLowerCase();
   return r ? etat.fiches.filter((f) => [f.nom, f.description, f.source, f.prochaine_action].join(' ').toLowerCase().includes(r)) : etat.fiches;
 }
@@ -356,7 +364,12 @@ async function pageCrm() {
     rech,
     onglet !== 'autres' ? el('div', { className: 'vues' }, [['trombi', 'Trombinoscope'], ['pipeline', 'Par étape'], ['liste', 'Liste']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String(vue === k), style: vue === k ? 'background:#374151' : '', onclick: () => { etat.vue = k; rendu(); } }, t))) : null,
     onglet !== 'autres' ? el('label', { className: 'archives', style: 'flex-direction:row;align-items:center;gap:6px' }, el('input', { type: 'checkbox', checked: etat.archives, style: 'width:auto', onchange: async (e) => { etat.archives = e.target.checked; await chargerFiches(); rendu(); } }), 'Voir les archivées') : null);
-  if (vue !== 'trombi') return [nav, barre, el('main', {}, vueCourante())];
+  if (vue !== 'trombi') {
+    const FL = filtreTri('fiches-' + onglet, [['tout', 'Toutes', fiches.length], ['chaud', 'Chaudes', fiches.filter((f) => f.chaleur === 'chaud').length], ['tiede', 'Tièdes', fiches.filter((f) => f.chaleur === 'tiede').length], ['froid', 'Froides', fiches.filter((f) => f.chaleur === 'froid').length], ['retard', 'En retard', fiches.filter((f) => f.echeance && f.echeance < aujourdhui()).length]],
+      [['etape', 'Par étape'], ['echeance', 'Prochaine échéance'], ['az', 'Nom A → Z'], ['za', 'Nom Z → A'], ['maj', 'Modifiées récemment']], E.couleur);
+    etat.ftFiches = FL;
+    return [nav, barre, FL.barre, el('main', {}, vueCourante())];
+  }
 
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [];
     return el('button', { className: 'trombi', onclick: () => ouvrirFiche(f) },
@@ -378,12 +391,48 @@ async function pageCrm() {
   const etapes = (ESPACES[onglet] || {}).etapes || [];
   const ordre = [...etapes.keys()].reverse().filter((i) => !(onglet === 'agence' && i === 5)).concat(onglet === 'agence' ? [5] : []);
   const titreEtape = (i) => onglet === 'agence' ? (i === 4 ? 'Clients' : i === 5 ? 'Anciens clients' : etapes[i]) : etapes[i];
-  const blocsF = ordre.map((i) => { const l = fichesVis.filter((f) => f.etape === i); return l.length ? bloc(titreEtape(i), String(l.length), el('div', { className: 'grille-trombi' }, l.map(carteFiche))) : null; }).filter(Boolean);
-  const groupes = [...new Set(persVis.map((x) => x.groupe || x.section || 'Autres'))];
-  const blocsP = groupes.map((g) => { const l = persVis.filter((x) => (x.groupe || x.section || 'Autres') === g); return bloc(g, String(l.length), el('div', { className: 'grille-trombi petite' }, l.map(cartePers))); });
+  const grp = (x) => x.groupe || x.section || 'Autres';
+  const groupes = [...new Set(persVis.map(grp))];
+  const libFiches = onglet === 'festival' ? 'Partenaires suivis' : onglet === 'brasserie' ? 'Demandes suivies' : onglet === 'agence' ? 'Clients suivis' : 'Fiches suivies';
+  const FT = filtreTri('contacts-' + onglet,
+    [['tout', 'Tout', fichesVis.length + persVis.length], ...(fichesVis.length ? [['fiches', libFiches, fichesVis.length]] : []), ...groupes.map((g) => ['g:' + g, courtGroupe(g), persVis.filter((x) => grp(x) === g).length])],
+    [['categorie', 'Par catégorie'], ['az', 'Nom A → Z'], ['za', 'Nom Z → A'], ['societe', 'Par entreprise'], ['echeance', 'Prochaine échéance']], E.couleur);
+  const voirF = FT.f === 'tout' || FT.f === 'fiches', voirG = (g) => FT.f === 'tout' || FT.f === 'g:' + g;
+  const nomP = (x) => [x.prenom, x.nom].filter(Boolean).join(' ');
+  const trierF = (l) => FT.t === 'az' ? l.slice().sort((a, b) => parNom(a.nom, b.nom)) : FT.t === 'za' ? l.slice().sort((a, b) => parNom(b.nom, a.nom)) : FT.t === 'echeance' ? l.slice().sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999')) : l;
+  const trierP = (l) => FT.t === 'az' ? l.slice().sort((a, b) => parNom(nomP(a), nomP(b))) : FT.t === 'za' ? l.slice().sort((a, b) => parNom(nomP(b), nomP(a))) : FT.t === 'societe' ? l.slice().sort((a, b) => parNom(a.societe || '~', b.societe || '~') || parNom(nomP(a), nomP(b))) : l;
+  let blocsF = [], blocsP = [];
+  if (FT.t === 'categorie' || FT.t === 'echeance') {
+    blocsF = voirF ? ordre.map((i) => { const l = trierF(fichesVis.filter((f) => f.etape === i)); return l.length ? bloc(titreEtape(i), String(l.length), el('div', { className: 'grille-trombi' }, l.map(carteFiche))) : null; }).filter(Boolean) : [];
+    blocsP = groupes.filter(voirG).map((g) => { const l = trierP(persVis.filter((x) => grp(x) === g)); return bloc(courtGroupe(g), String(l.length), el('div', { className: 'grille-trombi petite' }, l.map(cartePers))); });
+  } else { // un seul trombinoscope trié, toutes catégories filtrées confondues
+    const tous = [...(voirF ? fichesVis.map((f) => ({ n: f.nom, s: '', c: () => carteFiche(f) })) : []), ...persVis.filter((x) => voirG(grp(x))).map((x) => ({ n: nomP(x), s: x.societe || '', c: () => cartePers(x) }))];
+    tous.sort((a, b) => FT.t === 'za' ? parNom(b.n, a.n) : FT.t === 'societe' ? (parNom(a.s || '~', b.s || '~') || parNom(a.n, b.n)) : parNom(a.n, b.n));
+    if (tous.length) blocsP = [bloc(FT.t === 'societe' ? 'Par entreprise' : 'Par nom', String(tous.length), el('div', { className: 'grille-trombi petite' }, tous.map((x) => x.c())))];
+  }
   const vide = !blocsF.length && !blocsP.length;
-  return [nav, barre, el('main', {}, el('div', { className: 'tableau large' }, ...blocsF, ...blocsP, vide ? el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact ici pour l’instant.') : null))];
+  return [nav, barre, FT.barre, el('main', {}, el('div', { className: 'tableau large' }, ...blocsF, ...blocsP, vide ? el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Rien dans ce filtre.') : null))];
 }
+
+
+/* ---------- barre commune « Filtrer · Trier » (une par liste, mémorisée sur l'appareil) ---------- */
+const lireFT = (cle) => { try { return JSON.parse(localStorage.getItem('qg_ft_' + cle) || '{}'); } catch (e) { return {}; } };
+const ecrireFT = (cle, v) => { try { localStorage.setItem('qg_ft_' + cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } };
+// filtres : [[id, libellé, nombre?]] (le premier = tout) ; tris : [[id, libellé]]. Renvoie { f, t, barre }.
+function filtreTri(cle, filtres, tris, couleur) {
+  const m = lireFT(cle);
+  const f = filtres.some(([k]) => k === m.f) ? m.f : filtres[0][0];
+  const tr = tris.some(([k]) => k === m.t) ? m.t : tris[0][0];
+  const maj = (champ, v) => { ecrireFT(cle, Object.assign({}, m, { f, t: tr }, { [champ]: v })); rendu(); };
+  const barre = el('div', { className: 'ft' },
+    filtres.length > 1 ? el('div', { className: 'ft-filtres', role: 'group', 'aria-label': 'Filtrer' }, el('span', { className: 'ft-lib' }, 'Filtrer'),
+      filtres.map(([k, lib, n]) => el('button', { type: 'button', className: 'ft-puce', 'aria-pressed': String(f === k), style: f === k ? 'background:' + (couleur || '#374151') + ';border-color:' + (couleur || '#374151') + ';color:#FFFFFF' : '', onclick: () => maj('f', k) }, lib, n != null ? el('span', { className: 'ft-n' }, String(n)) : null))) : null,
+    tris.length > 1 ? el('label', { className: 'ft-tri' }, el('span', { className: 'ft-lib' }, 'Trier'),
+      el('select', { 'aria-label': 'Trier', onchange: (e) => maj('t', e.target.value) }, tris.map(([k, lib]) => el('option', { value: k, selected: tr === k }, lib)))) : null);
+  return { f, t: tr, barre };
+}
+const parNom = (a, b) => String(a || '').localeCompare(String(b || ''), 'fr', { sensitivity: 'base' });
+const courtGroupe = (g) => String(g || 'Autres').replace(/\s*\(.*\)\s*/g, '').replace(/^Les référents de commission$/i, 'Référents de commission').trim();
 
 /* ---------- autres pages : accueil, qui est qui, posts, réseaux ---------- */
 const ENT = { oes: ['Festival', '#E3EDFC', '#1E4F9C'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#FDE8D7', '#A04A0B'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
@@ -848,7 +897,14 @@ async function pageQuestions() {
   const Q = data || [], auj = aujourdhui(), nb = (s) => Q.filter((q) => q.statut === s).length;
   const fs = etat.filtreQ === 'repondue' || etat.filtreQ === 'toutes' ? etat.filtreQ : 'ouvertes';
   const vis = Q.filter((q) => fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'repondue' ? q.statut === 'repondue' : true);
-  const cols = {}; vis.forEach((q) => { const p = q.a_qui || 'À définir'; (cols[p] = cols[p] || []).push(q); });
+  const ENTQ = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie'], ['agence', 'Agence'], ['perso', 'Perso']];
+  const FQ = filtreTri('questions', [['tout', 'Tout', vis.length], ...ENTQ.map(([k, t]) => [k, t, vis.filter((q) => (q.espace || 'perso') === k).length]).filter((x) => x[2]), ['retard', 'En retard', vis.filter((q) => q.echeance && q.echeance < auj).length]],
+    [['nombre', 'Plus de questions d’abord'], ['echeance', 'Échéance la plus proche'], ['az', 'Personne A → Z'], ['recent', 'Ajoutées récemment']], '#7A4A2E');
+  const vis2 = vis.filter((q) => FQ.f === 'tout' || (FQ.f === 'retard' ? q.echeance && q.echeance < auj : (q.espace || 'perso') === FQ.f));
+  const triQ = (l) => FQ.t === 'recent' ? l.slice().sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le))) : FQ.t === 'echeance' ? l.slice().sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999')) : l;
+  const cols = {}; triQ(vis2).forEach((q) => { const p = q.a_qui || 'À définir'; (cols[p] = cols[p] || []).push(q); });
+  const minEch = (qs) => qs.reduce((m, q) => (q.echeance && q.echeance < m ? q.echeance : m), '9999');
+  const triCols = (a, b) => FQ.t === 'az' ? parNom(a[0], b[0]) : FQ.t === 'echeance' ? minEch(a[1]).localeCompare(minEch(b[1])) : FQ.t === 'recent' ? String(b[1][0].cree_le).localeCompare(String(a[1][0].cree_le)) : b[1].length - a[1].length;
   const ICO_S = { posee: '⏳', repondue: '✓', abandonnee: '–' };
   const tuile = (q) => { const k = kEnt(q.espace), retard = q.echeance && q.echeance < auj && ['a_poser', 'posee'].includes(q.statut);
     return el('button', { className: 'qt qt-' + q.statut, style: '--c:' + vif(k), title: q.texte, onclick: () => ouvrirQuestion(q) },
@@ -860,7 +916,8 @@ async function pageQuestions() {
       el('div', { className: 'q-seg' }, [['ouvertes', 'En cours'], ['repondue', 'Répondues'], ['toutes', 'Toutes']].map(([k, t]) => el('button', { className: fs === k ? 'actif' : '', onclick: () => { etat.filtreQ = k; rendu(); } }, t))),
       el('button', { className: 'btn q-plus', onclick: () => nouvelleQuestion(Q) }, '+ Question')),
     el('div', { className: 'q-kpis' }, kpi(nb('a_poser'), 'à poser', nb('a_poser') ? 'chaud' : ''), kpi(nb('posee'), 'en attente'), kpi(nb('repondue'), 'répondues', 'ok')),
-    Object.keys(cols).length ? el('div', { className: 'qb' }, Object.entries(cols).sort((a, b) => b[1].length - a[1].length).map(([p, qs]) =>
+    FQ.barre,
+    Object.keys(cols).length ? el('div', { className: 'qb' }, Object.entries(cols).sort(triCols).map(([p, qs]) =>
       el('section', { className: 'qb-col' },
         el('header', {}, el('span', { className: 'qb-av', style: 'background:' + couleurNom(p) }, initiales(p)),
           el('div', {}, el('b', {}, p.replace(/\s*\(.*\)/, '')), (p.match(/\((.*)\)/) || [])[1] ? el('small', {}, (p.match(/\((.*)\)/) || [])[1]) : null),
@@ -1706,9 +1763,14 @@ async function noterVentePartenaire(P, offreChoisie, vente) {
 function blocPartenaires2027(D) {
   const P = D.partenaires_2027;
   if (!P || !(P.offres || []).length) return null;
-  const C = calculPartenaires(P), fam = etat.famPart || 'tout', dispo = !!etat.dispoPart;
+  const C = calculPartenaires(P);
+  const FP = filtreTri('offres-partenaires', [...FAM_PART.map(([k, t]) => [k, t, k === 'tout' ? C.offres.length : C.offres.filter((o) => o.fam === k).length]), ['dispo', 'Disponibles', C.offres.filter((o) => { const r = C.restant(o); return r == null || r > 0; }).length], ['vendu', 'Vendues', C.offres.filter((o) => C.ventesDe(o.n).length).length], ['flou', 'Quantité ?', C.nbFlou]],
+    [['num', 'Numéro'], ['prix', 'Prix croissant'], ['prixd', 'Prix décroissant'], ['restant', 'Plus de places restantes'], ['az', 'Nom A → Z']], '#B5573A');
+  const fam = FAM_PART.some(([k]) => k === FP.f) ? FP.f : 'tout';
+  const filtreSpecial = (o) => FP.f === 'dispo' ? (C.restant(o) == null || C.restant(o) > 0) : FP.f === 'vendu' ? C.ventesDe(o.n).length > 0 : FP.f === 'flou' ? (!o.prend && o.stock == null) : true;
+  const triO = (a, b) => FP.t === 'prix' ? a.prix - b.prix || a.n - b.n : FP.t === 'prixd' ? b.prix - a.prix || a.n - b.n : FP.t === 'az' ? parNom(a.nom, b.nom) : FP.t === 'restant' ? ((C.restant(b) ?? -1) - (C.restant(a) ?? -1)) || a.n - b.n : a.n - b.n;
   const pct = C.potentiel ? Math.min(1, C.vendu / C.potentiel) : 0;
-  const lignes = C.offres.filter((o) => fam === 'tout' || o.fam === fam).filter((o) => { const r = C.restant(o); return !dispo || r == null || r > 0; }).map((o) => {
+  const lignes = C.offres.filter((o) => fam === 'tout' || o.fam === fam).filter(filtreSpecial).slice().sort(triO).map((o) => {
     const r = C.restant(o), t = C.total(o), s = ST_PART[C.statut(o)], h = HOSPI_PART[o.prix] || [0, 0], vs = C.ventesDe(o.n);
     const unite = o.unite || 'emplacement';
     const reste = r == null ? 'quantité à clarifier' : t === 1 ? (r ? 'disponible' : 'vendu') : r + ' sur ' + t + ' ' + unite + (t > 1 ? 's' : '');
@@ -1733,9 +1795,7 @@ function blocPartenaires2027(D) {
       el('div', { className: 'tuile' }, el('span', {}, 'Emplacements libres'), el('b', {}, C.nbLibres + ' / ' + C.nbTotal), el('span', {}, C.nbOptions + ' en option')),
       el('div', { className: 'tuile' }, el('span', {}, 'Banderoles vendues'), el('b', {}, C.bandVendues + ' / ' + C.bandTotal), el('span', {}, C.nbFlou + ' offres sans quantité, hors total'))),
     el('div', { className: 'jauge-fond', style: 'margin:4px 0 2px' }, el('i', { style: 'width:' + Math.round(pct * 100) + '%;background:#B5573A' })),
-    el('div', { className: 'ligne', style: 'justify-content:space-between;gap:8px' },
-      el('div', { className: 'ligne', style: 'gap:6px' }, FAM_PART.map(([k, t]) => el('button', { type: 'button', className: 'onglet', 'aria-pressed': String(fam === k), style: fam === k ? 'background:#B5573A' : '', onclick: () => { etat.famPart = k; rendu(); } }, t))),
-      el('label', { className: 'ligne', style: 'gap:6px;cursor:pointer' }, el('input', { type: 'checkbox', checked: dispo, style: 'width:auto', onchange: (e) => { etat.dispoPart = e.target.checked; rendu(); } }), el('span', { className: 'info' }, 'Seulement le disponible'))),
+    FP.barre,
     tableauNotion([['N°', '52px'], ['Offre'], ['Prix TTC', '110px'], ['Restant', '190px'], ['Statut', '120px']], lignes, 'Rien avec ce filtre.'),
     el('div', { className: 'grille-cartes' },
       el('div', { className: 'carte' }, el('b', {}, 'Journal des ventes'),
@@ -1811,7 +1871,18 @@ async function pageEspaces() {
           return el('div', { className: 'retro-mois' + (i === ic ? ' actuel' : '') }, el('p', { className: 'retro-nom' }, m.mois.replace(/ 20\d\d$/, ''), i === ic ? el('span', { style: 'color:#D9603B' }, ' · maintenant') : null),
             el('div', { className: 'retro-barre' }, el('i', { style: 'width:' + (m.etapes.length ? fa / m.etapes.length * 100 : 0) + '%' })),
             m.etapes.map((e) => el('label', { className: 'retro-etape' + (faits['r:' + m.mois + ':' + e] ? ' faite' : '') }, el('input', { type: 'checkbox', checked: !!faits['r:' + m.mois + ':' + e], onchange: () => basculer('r:' + m.mois + ':' + e) }), el('span', {}, e)))); }))))];
-    const [hero, stats, , budget, part, grille, retro] = tous;
+    const [hero, stats, , budget, part, , retro] = tous;
+    const FC = filtreTri('commissions', [['tout', 'Toutes', comm.length], ['prio', 'Priorité', comm.filter((x) => x.prioritaire).length], ['suivre', 'À suivre', comm.filter((x) => !x.prioritaire).length], ['trouver', 'Référent à trouver', aTrouver.length], ['moi', 'Les miennes', comm.filter((x) => /toi|camille/i.test(x.referent)).length]],
+      [['numero', 'Numéro de commission'], ['prio', 'Priorités d’abord'], ['az', 'Nom A → Z'], ['referent', 'Référent A → Z']], '#B5573A');
+    const listeC = comm.map((x, i) => [x, i]).filter(([x]) => FC.f === 'tout' || (FC.f === 'prio' ? x.prioritaire : FC.f === 'suivre' ? !x.prioritaire : FC.f === 'trouver' ? aTrouver.includes(x) : /toi|camille/i.test(x.referent)))
+      .sort((a, b) => FC.t === 'prio' ? (b[0].prioritaire ? 1 : 0) - (a[0].prioritaire ? 1 : 0) || a[1] - b[1] : FC.t === 'az' ? parNom(a[0].nom, b[0].nom) : FC.t === 'referent' ? parNom(a[0].referent, b[0].referent) : a[1] - b[1]);
+    const grille = el('div', {}, FC.barre, listeC.length ? el('section', { className: 'grille-commissions', id: 'commissions' }, listeC.map(([x, i]) => { const ic2 = ICOS[x.nom] || ['⭐', '#F3F4F6'];
+        return el('article', { className: 'commission', title: x.mission || '' },
+          el('div', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap' }, el('span', { className: 'com-ico', style: 'background:' + ic2[1] }, ic2[0]),
+            el('div', { style: 'flex:1;min-width:0' }, el('p', { className: 'com-num' }, 'Commission ' + String(i).padStart(2, '0')), el('p', { className: 'com-nom' }, x.nom)),
+            el('span', { className: 'prio ' + (x.prioritaire ? 'p-urgent' : 'p-tard') }, x.prioritaire ? 'Priorité' : 'À suivre')),
+          el('p', { className: 'com-ref' }, '👤 ' + x.referent),
+          el('div', { className: 'com-etape' }, el('span', { className: 'info' }, 'Prochaine étape · '), coche('c:' + x.nom, x.prochaine))); })) : el('p', { className: 'info' }, 'Aucune commission dans ce filtre.'));
     const Pp = D.partenaires_2027, Cp = Pp && (Pp.offres || []).length ? calculPartenaires(Pp) : null;
     const ONG = [['commissions', '🧭 Commissions', comm.length], ['partenaires', '🤝 Partenaires', Cp ? Math.round(Cp.potentiel ? Cp.vendu / Cp.potentiel * 100 : 0) + ' %' : null], ['budget', '💶 Budget', null], ['retro', '🗓️ Rétroplanning', tf + '/' + tt]];
     const ong = ONG.some(([x]) => x === etat.ongletFest) ? etat.ongletFest : 'commissions';
