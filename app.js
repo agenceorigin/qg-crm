@@ -36,6 +36,16 @@ const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const proprio = () => etat.role === 'proprietaire';
 const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : ['agence'];
 
+/* ---------- thème clair / sombre, choisi à la main (clair par défaut) ---------- */
+const themeChoisi = () => { try { return localStorage.getItem('qg_theme') === 'sombre' ? 'sombre' : 'clair'; } catch (e) { return 'clair'; } };
+const appliquerTheme = () => { const t = themeChoisi(); document.documentElement.classList.toggle('sombre', t === 'sombre'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'sombre' ? '#18181B' : '#7A4A2E'; };
+appliquerTheme();
+function boutonTheme() {
+  const t = themeChoisi();
+  return el('div', { className: 'theme-choix', role: 'group', 'aria-label': 'Apparence' },
+    [['clair', '☀️ Clair'], ['sombre', '🌙 Sombre']].map(([k, txt]) => el('button', { className: t === k ? 'actif' : '', 'aria-pressed': String(t === k), onclick: () => { try { localStorage.setItem('qg_theme', k); } catch (e) {} appliquerTheme(); rendu(); } }, txt)));
+}
+
 /* ---------- inactivité : déconnexion automatique ---------- */
 let minuteur;
 const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') !== '0'; } catch (e) { return true; } }; // connectée en permanence par défaut ; coupable dans le menu
@@ -587,7 +597,7 @@ async function pageAccueil() {
     duJour.length > 7 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir les ' + duJour.length) : null,
     el('details', { className: 'plus-details' }, el('summary', {}, 'Tout le reste (' + elemsF.length + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
-    el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
     cartes,
     el('div', { className: 'deux-col' }, el('div', { className: 'col' }, listeJour), el('div', { className: 'col' }, blocCalendrierMois((R.agenda && R.agenda.items) || [], auj))),
     blocNouveautes(fil),
