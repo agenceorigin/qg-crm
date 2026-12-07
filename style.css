@@ -1062,3 +1062,7 @@ html.sombre .carnet-feuille{background:#1E1C19;border-color:#3A322A}
 html.sombre .carnet-notes{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#3A322A 31px,#3A322A 32px)}
 html.sombre .carnet-actions{background:#1C1C20EE;border-color:#2F2F35}
 html.sombre .carnet-medias figure{background:#26262B}html.sombre .carnet-depot{border-color:#3A322A}
+button.jr-chiffre{font:inherit;color:inherit;text-align:left;cursor:pointer;transition:.15s}
+button.jr-chiffre:hover{transform:translateY(-2px);box-shadow:0 8px 20px #0000000F}
+.jr-chiffre.actif{border-color:#7A4A2E;box-shadow:0 0 0 2px #7A4A2E33}
+.jr-filtre{align-self:flex-start;border:1px solid;border-radius:99px;padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer;color:inherit}

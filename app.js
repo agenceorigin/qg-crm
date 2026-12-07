@@ -919,7 +919,8 @@ function ouvrirFil(x) {
 async function pageJournal() {
   await chargerReleves();
   const ev = await chargerFil(30), fe = etat.filtreEntFil || 'tout';
-  const vis = ev.filter((x) => fe === 'tout' || entFil(x) === fe);
+  const fqui = etat.filtreQuiFil || '';
+  const vis = ev.filter((x) => (fe === 'tout' || entFil(x) === fe) && (!fqui || (fqui === 'pb' ? x.qui === 'auto' && !expliquerAuto(x).ok : x.qui === fqui)));
   const auj = aujourdhui(), jour = (q) => { const d = new Date(q); return isNaN(d) ? '?' : d.toLocaleDateString('fr-CA'); };
   // dernier passage de chaque tâche automatique : s'il a un souci, il remonte en haut
   const derniers = {}; ev.filter((x) => x.qui === 'auto').forEach((x) => { if (!derniers[x.type]) derniers[x.type] = x; });
@@ -941,9 +942,10 @@ async function pageJournal() {
   return [el('main', {}, el('div', { className: 'tableau' },
     el('h1', { className: 'bonjour' }, 'Journal'),
     el('div', { className: 'jr-chiffres' },
-      [['📝', 'par toi', compte('qg')], ['🤖', 'agents', compte('agent')], ['⏰', 'automatique', compte('auto')]].map(([i, t, n]) =>
-        el('div', { className: 'jr-chiffre' }, el('span', { className: 'jr-ico' }, i), el('b', {}, String(n)), el('span', {}, t))),
-      el('div', { className: 'jr-chiffre' + (soucis.length ? ' pb' : ' ok') }, el('span', { className: 'jr-ico' }, soucis.length ? '⚠' : '✓'), el('b', {}, String(soucis.length)), el('span', {}, soucis.length ? 'à regarder' : 'tout va bien'))),
+      [['qg', '📝', 'par toi', compte('qg')], ['agent', '🤖', 'agents', compte('agent')], ['auto', '⏰', 'automatique', compte('auto')]].map(([q, i, t, n]) =>
+        el('button', { className: 'jr-chiffre' + (fqui === q ? ' actif' : ''), title: 'Afficher seulement : ' + t, onclick: () => { etat.filtreQuiFil = fqui === q ? '' : q; rendu(); } }, el('span', { className: 'jr-ico' }, i), el('b', {}, String(n)), el('span', {}, t))),
+      el('button', { className: 'jr-chiffre' + (soucis.length ? ' pb' : ' ok') + (fqui === 'pb' ? ' actif' : ''), onclick: () => { if (soucis.length === 1) return ouvrirFil(soucis[0]); etat.filtreQuiFil = fqui === 'pb' ? '' : 'pb'; rendu(); } }, el('span', { className: 'jr-ico' }, soucis.length ? '⚠' : '✓'), el('b', {}, String(soucis.length)), el('span', {}, soucis.length ? 'à regarder' : 'tout va bien'))),
+    fqui ? el('button', { className: 'q-filtre-qui jr-filtre', onclick: () => { etat.filtreQuiFil = ''; rendu(); } }, 'Filtre : ' + ({ qg: 'par toi', agent: 'agents', auto: 'automatique', pb: 'à regarder' })[fqui] + ' ✕') : null,
     soucis.length ? el('div', { className: 'jr-soucis' }, soucis.map((x) => el('button', { className: 'jr-puce pb', onclick: () => ouvrirFil(x) }, '⚠ ' + x.type))) : null,
     el('div', { className: 'q-onglets' },
       el('button', { className: fe === 'tout' ? 'actif' : '', onclick: () => { etat.filtreEntFil = 'tout'; rendu(); } }, 'Tout', el('span', {}, String(ev.length))),
