@@ -880,3 +880,4 @@ html .page-ajout-fichier{border-color:#34343A}
   .jr-auto{background:#19191C}.jr-type{color:#A1A1AA}.jr-puce.ok{border-color:#24402F;color:#9AD7AE}.jr-puce.pb{border-color:#5A2C26;background:#2A1C1C;color:#F2A69B}
   .va-atoi{background:#26211D;color:#D9A784}.va-chiffre{color:#D9A784}.va-total{background:#8A5A3C}
 }
+@media (prefers-color-scheme:dark){.ent-pastille{background:#1C1C20;border-color:#2F2F35;color:#E5E7EB}.ent-pastille b{color:#F4F4F5}}

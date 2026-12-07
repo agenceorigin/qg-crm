@@ -636,7 +636,7 @@ function texteRiche(t) {
     return el('section', { className: 'riche-bloc' }, titre ? el('h4', {}, titre) : null, items);
   }));
 }
-const apercu = (t, n = 150) => { const s = String(t || '').replace(/(✅|🔎|👉)\s*[^:]{2,30}:\s*/g, '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const apercu = (t, n = 150) => { const s = String(t || '').replace(/(^|\n)\s*[-•]\s+/g, ' ').replace(/(✅|🔎|👉)\s*[^:]{2,30}:\s*/g, '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 function prochainPassage() { const d = new Date(), h = d.getHours(); const pas = [8, 10, 12, 14, 16, 18, 20].find((x) => x > h || (x === h && d.getMinutes() < 37)); return pas != null ? pas + ' h 37' : 'demain 8 h 37'; }
 const initiales = (n) => String(n || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).map((m) => m[0]).join('').slice(0, 2).toUpperCase();
 async function demandeAgent(texte, espace) {
@@ -789,7 +789,12 @@ async function chargerFil(jours = 14) {
   demR.forEach((d) => ev.push({ q: d.repondu_le, qui: 'agent', type: d.statut === 'a_valider' ? 'À valider' : 'Réponse d’agent', texte: court(d.texte), long: d.reponse || d.texte, ent: d.espace, page: d.statut === 'a_valider' ? 'valider' : 'claude' }));
   mem.forEach((m) => ev.push({ q: m.cree_le, qui: 'agent', type: m.source === 'agent' ? 'Agent a retenu' : 'Consigne agents', texte: court(m.texte), ent: m.espace }));
   notes.forEach((n) => ev.push({ q: n.cree_le, qui: 'qg', type: 'Échange noté', texte: ((n.fiches && n.fiches.nom) ? n.fiches.nom + ' · ' : '') + court(n.texte), ent: n.fiches && n.fiches.espace }));
-  questions.forEach((q) => (Array.isArray(q.historique) ? q.historique : []).forEach((h) => { if (h && h.quand && h.quand >= depuis) ev.push({ q: h.quand, qui: 'qg', type: /Réponse/.test(h.quoi) ? 'Réponse obtenue' : 'Question · ' + String(h.quoi || '').toLowerCase(), texte: (q.a_qui ? q.a_qui + ' · ' : '') + court(q.texte), long: q.texte + (q.reponse && /Réponse/.test(h.quoi) ? '\n\nRéponse : ' + q.reponse : ''), ent: q.espace, page: 'questions' }); }));
+  const grpQ = {}; questions.forEach((q) => (Array.isArray(q.historique) ? q.historique : []).forEach((h) => { if (!h || !h.quand || h.quand < depuis) return;
+    const cle = (h.quoi || '') + '|' + String(h.quand).slice(0, 16); (grpQ[cle] = grpQ[cle] || []).push({ q, h }); }));
+  Object.values(grpQ).forEach((L) => { const { h } = L[0], rep = /Réponse/.test(h.quoi || ''), quoi = String(h.quoi || '').split(' · ')[0];
+    ev.push({ q: h.quand, qui: 'qg', type: rep ? 'Réponse obtenue' : L.length > 1 ? L.length + ' questions' : 'Question', ent: L[0].q.espace, page: 'questions',
+      texte: L.length > 1 ? quoi + ' : ' + [...new Set(L.map((x) => (x.q.a_qui || '').replace(/\s*\(.*\)/, '')).filter(Boolean))].join(', ') : court(L[0].q.texte),
+      long: L.map((x) => '- ' + x.q.texte + (x.q.a_qui ? ' (à ' + x.q.a_qui + ')' : '') + (rep && x.q.reponse ? '\n  Réponse : ' + x.q.reponse : '')).join('\n') }); });
   const J = (etat.releves && etat.releves.journal && etat.releves.journal.items) || [];
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
@@ -818,9 +823,9 @@ const NOMS_CLAIRS = [[/admin(istration)? du site/i, 'l’admin de ton site agenc
 function expliquerAuto(x) {
   const t = String(x.long || x.texte || ''), aFaire = [];
   const reco = [...t.matchAll(/(?:reconnexion|connexion)[^.;\n]*?(?:nécessaire|à refaire|demandée)[^.;\n]*/gi)].map((m) => m[0]).join(' ');
-  const services = NOMS_CLAIRS.filter(([re]) => re.test(reco)).map(([, n]) => n);
+  const services = NOMS_CLAIRS.filter(([re]) => re.test(reco)).map(([, n]) => n).filter((n) => !/Veilleuse/.test(n)); // Veilleuse n'est pas prioritaire : jamais signalée
   if (services.length) aFaire.push('Te reconnecter à : ' + services.join(', ') + '.');
-  else if (reco) aFaire.push('Une connexion est à refaire (voir le détail technique).');
+  else if (reco.replace(/(l.)?admin(istration)?\s+(de\s+)?veilleuse|veilleuse|reconnexion|connexion|nécessaire|à refaire|demandée|\bet\b|[\s,;:()]/gi, '').length > 2) aFaire.push('Une connexion est à refaire (voir le détail technique).');
   if (/non mis à jour|pas mis à jour|en attente/i.test(t) && !aFaire.length) aFaire.push('Une mise à jour n’a pas pu se faire : regarde le détail technique.');
   const val = (t.match(/(\d+)\s+demandes?[^.]*?à valider/i) || [])[1];
   if (val) aFaire.push(val + ' réponse' + (val > 1 ? 's' : '') + ' à valider dans « À valider ».');
