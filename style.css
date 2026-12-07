@@ -1117,3 +1117,4 @@ html.sombre .rdv-points button{background:#2F2F35}
   .pn{width:100%}
   .carnet-medias{grid-template-columns:repeat(2,1fr)}
 }
+.micro-flottant[hidden],.micro-bulle[hidden]{display:none!important}
