@@ -654,6 +654,57 @@ async function demandeAgent(texte, espace) {
   if (error) { alerteErreur(error); return null; } return data.id;
 }
 
+/* ---------- carnet : chaque élément s'ouvre comme une page de carnet (notes, photos, vidéos) ---------- */
+const cleSure = (c) => String(c).replace(/[^a-zA-Z0-9_-]/g, '_');
+const titreLong = (t) => String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+·\s*/, '').trim();
+async function transmettreNotes(D) {
+  const { data: c } = await sb.from('carnet').select('notes, medias, notes_transmises').eq('cle', D.cle).maybeSingle();
+  const n = ((c && c.notes) || '').trim(); if (!n || n === (c.notes_transmises || '').trim()) return;
+  const m = ((c && c.medias) || []).length;
+  const id = await demandeAgent('Camille a écrit des notes dans la page de carnet de « ' + D.titre + ' » (élément ' + D.cle + ' de son QG).\nSes notes : « ' + n.slice(0, 2500) + ' »' + (m ? '\n(' + m + ' photo(s) ou vidéo(s) jointe(s) dans ce carnet.)' : '') +
+    '\nGarde-les en historique pour cet élément : retiens ce qui est utile pour plus tard (mémoire des agents, espace ' + (D.espace || 'tous') + '), et dis si cela change quelque chose dans le QG (tâches, relances, décisions). Rien n’est envoyé ni publié, tu ne contactes personne.', D.espace);
+  if (id) await sb.from('carnet').update({ notes_transmises: n }).eq('cle', D.cle);
+}
+// Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
+function pageCarnetDe(D, titre, surTitre, contenu, pied) {
+  etat.carnetDef = Object.assign({ retour: etat.page === 'carnet' ? (etat.carnetDef && etat.carnetDef.retour) || 'accueil' : etat.page, titre, sur: surTitre, contenu, pied }, D);
+  etat.page = 'carnet'; rendu(); window.scrollTo(0, 0);
+  return () => { const r = etat.carnetDef.retour; transmettreNotes(etat.carnetDef); etat.page = r; };
+}
+async function pageCarnet() {
+  const D = etat.carnetDef; if (!D) { etat.page = 'accueil'; return pageAccueil(); }
+  const { data: c } = await sb.from('carnet').select('*').eq('cle', D.cle).maybeSingle();
+  const k = kEnt(D.espace), medias = (c && c.medias) || [];
+  const statut = el('span', { className: 'carnet-statut' }, c && c.maj_le ? 'Enregistré · ' + heureCourte(c.maj_le) : '');
+  let minut;
+  const sauver = async (champs) => { statut.textContent = 'Enregistrement…';
+    const { error } = await sb.from('carnet').upsert(Object.assign({ cle: D.cle, titre: D.titre, espace: D.espace || null, maj_le: new Date().toISOString() }, champs));
+    statut.textContent = error ? '⚠ Pas enregistré' : 'Enregistré ✓'; if (error) alerteErreur(error); };
+  const zone = el('textarea', { className: 'carnet-notes', placeholder: 'Écris ici ce que tu veux : ce qu’on t’a dit, ce que tu as décidé, une idée, un rappel…\nLes agents le garderont en historique pour cet élément.', oninput: () => { clearTimeout(minut); statut.textContent = '…'; minut = setTimeout(() => sauver({ notes: zone.value }), 700); } }, (c && c.notes) || '');
+  const fichier = el('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, onchange: async () => {
+    const L = [...fichier.files]; if (!L.length) return; statut.textContent = 'Envoi de ' + L.length + ' fichier' + (L.length > 1 ? 's' : '') + '…';
+    const ajout = [];
+    for (const f of L) { const chemin = 'carnet/' + cleSure(D.cle) + '/' + Date.now() + '-' + f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const { error } = await sb.storage.from('visuels').upload(chemin, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (error) { alerteErreur(error); continue; } ajout.push({ chemin, nom: f.name, type: f.type || '', quand: new Date().toISOString() }); }
+    await sauver({ notes: zone.value, medias: medias.concat(ajout) }); rendu(); } });
+  const urls = {}; if (medias.length) { const { data } = await sb.storage.from('visuels').createSignedUrls(medias.map((m) => m.chemin), 3600); (data || []).forEach((u) => { if (u.signedUrl) urls[u.path] = u.signedUrl; }); }
+  const retirer = async (m) => { if (!confirm('Retirer « ' + m.nom + ' » de ce carnet ?')) return; await sb.storage.from('visuels').remove([m.chemin]); await sauver({ notes: zone.value, medias: medias.filter((x) => x.chemin !== m.chemin) }); rendu(); };
+  const retour = () => { clearTimeout(minut); const r = D.retour || 'accueil'; (zone.value !== ((c && c.notes) || '') ? sauver({ notes: zone.value }) : Promise.resolve()).then(() => transmettreNotes(D)); etat.page = r; rendu(); window.scrollTo(0, 0); };
+  return [el('main', {}, el('div', { className: 'tableau carnet-page' },
+    el('div', { className: 'carnet-haut' }, el('button', { className: 'carnet-retour', onclick: retour }, '← Retour'), chip(k), el('span', { className: 'info' }, D.sur || '')),
+    el('h1', { className: 'carnet-titre' }, D.titre),
+    el('div', { className: 'carnet-contenu' }, D.contenu),
+    el('section', { className: 'carnet-feuille' },
+      el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, '✍️ Mes notes'), statut), zone,
+      el('div', { className: 'carnet-medias-tete' }, el('h3', {}, '📷 Photos et vidéos'), el('button', { className: 'btn btn-l mini', onclick: () => fichier.click() }, '+ Ajouter'), fichier),
+      medias.length ? el('div', { className: 'carnet-medias' }, medias.map((m) => { const u = urls[m.chemin];
+        return el('figure', {}, !u ? el('div', { className: 'carnet-media-vide' }, '…') : /^video/.test(m.type) ? el('video', { src: u, controls: true, preload: 'metadata' }) : el('a', { href: u, target: '_blank', rel: 'noopener' }, el('img', { src: u, alt: m.nom })),
+          el('button', { className: 'carnet-retirer', title: 'Retirer', 'aria-label': 'Retirer ' + m.nom, onclick: () => retirer(m) }, '✕')); }))
+        : el('button', { className: 'carnet-depot', onclick: () => fichier.click() }, 'Ajoute des photos ou des vidéos (jusqu’à 50 Mo chacune)')),
+    D.pied && D.pied.filter(Boolean).length ? el('div', { className: 'carnet-actions' }, D.pied) : null))];
+}
+
 /* ---------- questions à poser : à qui, pourquoi, contexte et trace des réponses ---------- */
 const STATUT_Q = { a_poser: ['À poser', 'q-s-poser'], posee: ['En attente', 'q-s-attente'], repondue: ['Répondue', 'q-s-ok'], abandonnee: ['Abandonnée', 'q-s-off'] };
 const ENT_Q = [['festival', 'Festival'], ['brasserie', 'Brasserie'], ['agence', 'Agence'], ['perso', 'Perso']];
@@ -706,7 +757,7 @@ async function ouvrirQuestion(q) {
     ['a_poser', 'posee'].includes(q.statut) ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'abandonnee' }, { quoi: 'Question abandonnée' }) }, 'Plus besoin') : null,
     q.statut !== 'a_poser' ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'a_poser' }, { quoi: 'Remise à poser' }) }, '↺ À reposer') : null];
   contenu.unshift(el('p', { className: 'q-question' }, q.texte));
-  fermer = panneau((q.icone ? q.icone + ' ' : '') + titreQ(q), s[0] + (q.a_qui ? ' · ' + q.a_qui : ''), contenu, pied);
+  fermer = pageCarnetDe({ cle: 'question:' + q.id, espace: q.espace }, (q.icone ? q.icone + ' ' : '') + titreQ(q), s[0] + (q.a_qui ? ' · ' + q.a_qui : ''), contenu, pied);
 }
 async function demandeContexte(q) {
   const id = await demandeAgent('Contexte d’une question de mon QG (onglet Questions) : « ' + q.texte + ' »' + (q.a_qui ? ', à poser à ' + q.a_qui : '') + (q.pourquoi ? '. Ce que j’ai noté : ' + q.pourquoi : '') + '.\n' +
@@ -1767,7 +1818,7 @@ async function pageValider() {
   const ESP_K = { festival: 'oes', brasserie: 'bc', agence: 'ao', veilleuse: 've' };
   const valDem = async (d, statut) => { if (statut === 'refusee' && !(await demanderMotif(d.espace, 'Réponse refusée : ' + titreCourt(d.texte, 80)))) return; await sb.from('demandes').update({ statut }).eq('id', d.id); rendu(); };
   const lireDem = (d) => { const k = ESP_K[d.espace] || 'perso', agent = (String(d.texte).match(/^Agent ([^·]+)·/) || [])[1];
-    const fermer = panneau(titreCourt(d.texte, 90), '🤖 ' + (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '') + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : ''),
+    const fermer = pageCarnetDe({ cle: 'demande:' + d.id, espace: d.espace }, titreLong(d.texte), '🤖 ' + (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '') + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : ''),
       el('div', { className: 'pile', style: 'gap:12px' }, texteRiche(d.reponse || ''),
         el('details', { className: 'expl-tech' }, el('summary', {}, 'Ce qui avait été demandé'), el('div', { className: 'journal-texte' }, d.texte))),
       [el('button', { className: 'btn', onclick: () => { fermer(); valDem(d, 'validee'); } }, '✓ C’est bon'), el('button', { className: 'btn btn-l', onclick: () => { fermer(); valDem(d, 'refusee'); } }, '✕ Refuser')]); };
@@ -1776,13 +1827,13 @@ async function pageValider() {
     return el('article', { className: 'va-carte', style: '--c:' + vif(k) },
       el('button', { className: 'va-ouvrir', onclick: () => lireDem(d) },
         el('span', { className: 'va-sur' }, badgeEnt(k), (ENT[k] || ENT.perso)[0]),
-        el('b', { className: 'va-titre' }, titreCourt(d.texte, 46)),
+        el('b', { className: 'va-titre' }, titreLong(d.texte)),
         aToi ? el('span', { className: 'va-signal' }, '👉 Une action pour toi') : null),
       el('div', { className: 'va-actions' },
         el('button', { className: 'va-rond ok', title: 'C’est bon', 'aria-label': 'C’est bon', onclick: () => valDem(d, 'validee') }, '✓'),
         el('button', { className: 'va-rond', title: 'Refuser', 'aria-label': 'Refuser', onclick: () => valDem(d, 'refusee') }, '✕'),
         el('button', { className: 'va-lire', onclick: () => lireDem(d) }, 'Lire →'))); };
-  const lireProp = (r) => { const fermer = panneau(r.titre, 'Proposition · ' + r.agent,
+  const lireProp = (r) => { const fermer = pageCarnetDe({ cle: 'reco:' + r.id, espace: r.esp }, r.titre, 'Proposition · ' + r.agent,
       el('div', { className: 'pile', style: 'gap:12px' },
         el('div', { className: 'q-meta' }, pill(PRIO, r.prio), pill(ESP, r.esp), r.temps ? el('span', { className: 'q-date' }, '⏱ ' + r.temps) : null),
         el('div', { className: 'q-carte' }, el('h3', {}, '📊 Constat'), el('p', {}, el('b', { className: 'va-chiffre' }, r.chiffre + ' '), r.constat)),
@@ -2406,7 +2457,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
