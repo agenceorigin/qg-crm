@@ -1073,3 +1073,47 @@ button.jr-chiffre:hover{transform:translateY(-2px);box-shadow:0 8px 20px #000000
 .micro-bulle{position:fixed;z-index:300;max-width:300px;background:#1F2937;color:#FFF;font-size:13px;padding:7px 11px;border-radius:12px;box-shadow:0 6px 18px #0003}
 input.avec-micro,textarea.avec-micro{padding-right:46px}
 html.sombre .micro-flottant{background:#26262B;border-color:#3A3A40}
+
+/* ---------- accueil : tuiles du jour, questions du jour ---------- */
+.aj-liste{display:flex;flex-direction:column;gap:10px}
+.aj-tuile{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #ECECF1;border-left:4px solid var(--c);border-radius:16px;background:#FFF;transition:.15s}
+.aj-tuile:hover{box-shadow:0 6px 16px #0000000D}
+.aj-tuile input[type=checkbox]{width:22px!important;height:22px;accent-color:#2E8B57;flex:none;cursor:pointer}
+.aj-case{width:22px;text-align:center;flex:none}
+.aj-corps{flex:1;min-width:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:0}
+.aj-t{font-weight:600;font-size:14.5px;line-height:1.35}.aj-corps small{font-size:12.5px;color:#9CA3AF}.aj-corps small.rouge{color:#D64545;font-weight:600}
+.aj-emo{font-size:18px;flex:none;opacity:.85}
+.qj{background:linear-gradient(135deg,#FFF6EE,#FFFDF9);border:1px solid #F2DFCD;border-radius:22px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.qj-tete{display:flex;align-items:center;justify-content:space-between}.qj-tete h3{margin:0;font-size:17px}
+.qj-personnes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.qj-p{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;border:1px solid #EFE2D4;background:#FFF;font:inherit;color:inherit;cursor:pointer;text-align:left;transition:.15s}
+.qj-p:hover{transform:translateY(-2px);box-shadow:0 8px 18px #7A4A2E14}
+.qj-nom{flex:1;display:flex;flex-direction:column;font-weight:700;font-size:15.5px}.qj-nom small{font-weight:400;color:#8A7B6E;font-size:13px}
+.qj-go{width:34px;height:34px;border-radius:50%;background:#7A4A2E;color:#FFF;display:grid;place-items:center;font-size:12px}
+.qb-rdv{border:0;background:#F6EEE6;color:#7A4A2E;font:inherit;font-weight:600;font-size:14px;padding:11px;border-radius:14px;cursor:pointer}
+.qb-rdv:hover{background:#EFE2D4}
+/* ---------- mode rendez-vous ---------- */
+.rdv-points{display:flex;gap:6px;flex-wrap:wrap}
+.rdv-points button{width:28px;height:8px;border-radius:99px;border:0;background:#E7E1DA;cursor:pointer;padding:0}
+.rdv-points button.vu{background:#C9A88E}.rdv-points button.actuel{background:#7A4A2E;width:44px}
+.rdv-carte{background:#FFF;border:1px solid #ECECF1;border-top:6px solid var(--c);border-radius:24px;padding:28px;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.rdv-ico{font-size:44px;line-height:1}
+.rdv-carte h1{margin:0;font-size:26px;line-height:1.3;letter-spacing:-.01em}
+.rdv-carte details{width:100%}
+.rdv-reponse{min-height:150px;font-size:17px;line-height:1.5;border-radius:18px;padding:16px 50px 16px 18px}
+html.sombre .aj-tuile,html.sombre .qj-p,html.sombre .rdv-carte{background:#1C1C20;border-color:#2F2F35}
+html.sombre .qj{background:#211D1A;border-color:#3A322A}html.sombre .qb-rdv{background:#2E2420;color:#E5C9B5}
+html.sombre .rdv-points button{background:#2F2F35}
+/* ---------- téléphone ---------- */
+@media (max-width:700px){
+  .q-tete{gap:10px}.q-tete h1{flex-basis:100%}.q-seg{flex:1}.q-seg button{flex:1;padding:8px 6px;font-size:13px}
+  .q-kpis{gap:8px}.qk{min-width:0;padding:14px;flex-direction:column;gap:2px}.qk b{font-size:28px}.qk span{font-size:12.5px}
+  .jr-chiffres{grid-template-columns:repeat(2,1fr);gap:8px}.jr-chiffre{padding:12px}.jr-chiffre .jr-ico{width:34px;height:34px;font-size:18px}.jr-chiffre b{font-size:22px}
+  .jr-grille,.va-grille,.qj-personnes{grid-template-columns:1fr}
+  .carnet-titre{font-size:22px}.carnet-feuille{padding:16px}.carnet-actions{bottom:8px;padding:10px}.carnet-actions .btn{flex:1;padding:12px 10px;font-size:14px}
+  .rdv-carte{padding:20px}.rdv-carte h1{font-size:21px}
+  .va-hero .va-total{padding:8px 14px}.va-total b{font-size:24px}
+  .theme-choix button{padding:7px 10px;font-size:13px}
+  .pn{width:100%}
+  .carnet-medias{grid-template-columns:repeat(2,1fr)}
+}
