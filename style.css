@@ -1089,7 +1089,7 @@ html.sombre .micro-flottant{background:#26262B;border-color:#3A3A40}
 .qj-p{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;border:1px solid #EFE2D4;background:#FFF;font:inherit;color:inherit;cursor:pointer;text-align:left;transition:.15s}
 .qj-p:hover{transform:translateY(-2px);box-shadow:0 8px 18px #7A4A2E14}
 .qj-nom{flex:1;display:flex;flex-direction:column;font-weight:700;font-size:15.5px}.qj-nom small{font-weight:400;color:#8A7B6E;font-size:13px}
-.qj-go{width:34px;height:34px;border-radius:50%;background:#7A4A2E;color:#FFF;display:grid;place-items:center;font-size:12px}
+.qj-go{flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:#7A4A2E;color:#FFF;display:grid;place-items:center;font-size:12px}
 .qb-rdv{border:0;background:#F6EEE6;color:#7A4A2E;font:inherit;font-weight:600;font-size:14px;padding:11px;border-radius:14px;cursor:pointer}
 .qb-rdv:hover{background:#EFE2D4}
 /* ---------- mode rendez-vous ---------- */
@@ -1140,3 +1140,9 @@ html.sombre .part-cases i{background:#3A3A40}html.sombre .part-vente{border-colo
 .ft-tri{display:flex;align-items:center;gap:6px;flex:none}.ft-tri select{width:auto;min-height:36px;padding:6px 10px;font-size:13.5px}
 html.sombre .ft{background:#202024;border-color:#2F2F35}html.sombre .ft-puce{background:#2A2A30;border-color:#3A3A40;color:#E7E7EA}
 @media (max-width:700px){.ft-filtres{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.ft-puce{flex:none}}
+
+.avatars-groupe{display:flex;justify-content:center;align-items:center}
+.avatars-groupe>*{border:3px solid #FFF;box-sizing:content-box}
+.avatars-groupe>*+*{margin-left:-14px}
+html.sombre .avatars-groupe>*{border-color:#1C1C20}
+.qj-p .qb-av{flex:0 0 44px}.qj-nom{min-width:0}

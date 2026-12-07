@@ -98,11 +98,15 @@ function reArmer() { clearTimeout(minuteur); if (etat.session && !confiance()) m
 ['click', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, reArmer, { passive: true }));
 
 /* ---------- connexion par code reçu par e-mail ---------- */
+const enAppli = () => { try { return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; } };
 function ecranConnexion(message = '') {
   let email = '';
   const err = el('p', { className: 'erreur', role: 'alert' }, message);
   const champ = el('input', { type: 'email', required: true, autocomplete: 'email', placeholder: 'ton@adresse.fr' });
-  const bouton = el('button', { className: 'btn', type: 'submit' }, 'Recevoir mon lien');
+  // Appli posée sur l'écran d'accueil (iPhone) : elle a sa propre mémoire, séparée de Safari.
+  // Le lien de l'e-mail s'ouvre dans Safari et la connexion y reste : ici on passe donc par le code.
+  const appli = enAppli();
+  const bouton = el('button', { className: 'btn', type: 'submit' }, appli ? 'Recevoir mon code' : 'Recevoir mon lien');
   const form = el('form', { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; bouton.disabled = true;
     email = champ.value.trim().toLowerCase();
@@ -114,7 +118,7 @@ function ecranConnexion(message = '') {
   } },
     el('div', { className: 'logo' }, 'QG'),
     el('h1', {}, 'Ton CRM'),
-    el('p', {}, 'Entre ton adresse e-mail : tu reçois un lien de connexion. Pas de mot de passe à retenir.'),
+    el('p', {}, appli ? 'Entre ton adresse e-mail : tu reçois un code à recopier ici. Une seule fois : ensuite l’appli reste connectée.' : 'Entre ton adresse e-mail : tu reçois un lien de connexion. Pas de mot de passe à retenir.'),
     el('label', {}, 'Adresse e-mail', champ), bouton, err);
   app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, form));
   champ.focus();
@@ -132,7 +136,7 @@ function ecranCode(email) {
   } },
     el('div', { className: 'logo' }, 'QG'),
     el('h1', {}, 'Regarde tes e-mails'),
-    el('p', {}, 'Un e-mail a été envoyé à ' + email + '. Ouvre-le sur cet appareil et touche « Log In » : tu arrives directement dans ton CRM. Si l’e-mail contient un code à 6 chiffres, tu peux aussi l’entrer ci-dessous.'),
+    el('p', {}, enAppli() ? 'E-mail envoyé à ' + email + '. Ne touche pas le lien (il ouvrirait Safari) : recopie le code ici, puis reviens dans l’appli.' : 'Un e-mail a été envoyé à ' + email + '. Ouvre-le sur cet appareil et touche « Log In » : tu arrives directement dans ton CRM. Si l’e-mail contient un code, tu peux aussi l’entrer ci-dessous.'),
     el('label', {}, 'Code', champ), bouton, err,
     el('button', { type: 'button', className: 'btn btn-l', onclick: () => ecranConnexion() }, 'Changer d’adresse'));
   app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, form));
@@ -340,7 +344,8 @@ async function pageCrm() {
   const vue = onglet === 'autres' ? 'trombi' : etat.vue;
   // personnes de l'entité
   let pers = [];
-  if (proprio()) { const { data } = await sb.from('personnes').select('*').order('ordre'); pers = (data || []).filter((x) => SECTIONS_ENT(x.section, x.groupe) === onglet); }
+  let toutesPers = [];
+  if (proprio()) { const { data } = await sb.from('personnes').select('*').order('ordre'); toutesPers = data || []; pers = toutesPers.filter((x) => SECTIONS_ENT(x.section, x.groupe) === onglet); }
   const sections = [...new Set(pers.map((x) => x.section).filter(Boolean))];
   const r = normNom(etat.recherche);
   const fiches = onglet === 'autres' ? [] : etat.fiches || [];
@@ -351,8 +356,9 @@ async function pageCrm() {
   const contactsDe = {}; pers.forEach((x) => { const f = lien(x); if (f) (contactsDe[f.id] = contactsDe[f.id] || []).push(x); });
   const persVis = pers.filter((x) => !lien(x) && (!r || normNom([x.prenom, x.nom, x.role, x.societe, x.sujet, x.groupe, x.email].join(' ')).includes(r)));
   const fichesVis = fiches.filter((f) => !r || normNom([f.nom, f.description, f.prochaine_action, ...(contactsDe[f.id] || []).map(texteP)].join(' ')).includes(r));
-  const photos = {}; const chemins = persVis.filter((x) => x.photo).map((x) => x.photo);
+  const photos = {}; const chemins = [...new Set([...persVis, ...(persVis.some(membresGroupe) ? toutesPers : [])].filter((x) => x.photo).map((x) => x.photo))];
   if (chemins.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(chemins, 3600); (u || []).forEach((x) => { if (x.signedUrl) photos[x.path] = x.signedUrl; }); }
+  noterPortraits(toutesPers, photos);
 
   const ongletsE = [...espacesVisibles(), ...(proprio() ? ['autres'] : [])];
   const nav = el('nav', { className: 'onglets sous', 'aria-label': 'Entités' }, ongletsE.map((k) => { const on = k === onglet, c = (ESPACES[k] || { couleur: '#374151' }).couleur;
@@ -382,7 +388,7 @@ async function pageCrm() {
       statutFiche(f),
       f.prochaine_action ? el('span', { className: 'trombi-sujet' }, '→ ' + f.prochaine_action) : null); };
   const cartePers = (x) => el('button', { className: 'trombi', onclick: () => fichePersonne(x, sections) },
-    avatarPersonne(x, photos[x.photo], 72),
+    avatarsPersonne(x, photos[x.photo], 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
@@ -1279,11 +1285,12 @@ async function pageAnnuaire() {
   const vis = liste.filter((p) => r ? [p.prenom, p.nom, p.role, p.societe, p.sujet, p.savoir, p.groupe, p.email, p.telephone].join(' ').toLowerCase().includes(r) : p.section === etat.section);
   const groupes = [...new Set(vis.map((p) => p.groupe || 'Sans groupe'))];
   const photos = {};
-  const chemins = vis.filter((p) => p.photo).map((p) => p.photo);
+  const chemins = [...new Set([...vis, ...(vis.some(membresGroupe) ? liste : [])].filter((p) => p.photo).map((p) => p.photo))];
   if (chemins.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(chemins, 3600); (u || []).forEach((x) => { if (x.signedUrl) photos[x.path] = x.signedUrl; }); }
+  noterPortraits(liste, photos);
   const rech = el('input', { type: 'search', placeholder: 'Chercher une personne, une entreprise…', value: etat.rechercheAnnuaire || '', oninput: (e) => { etat.rechercheAnnuaire = e.target.value; clearTimeout(etat.tAnn); etat.tAnn = setTimeout(rendu, 250); } });
   const carte = (p) => el('button', { className: 'trombi', onclick: () => fichePersonne(p, sections) },
-    avatarPersonne(p, photos[p.photo], 84),
+    avatarsPersonne(p, photos[p.photo], 84),
     el('b', { className: 'trombi-nom' }, [p.prenom, p.nom].filter(Boolean).join(' ')),
     p.role ? el('span', { className: 'trombi-role' }, p.role) : null,
     p.societe ? el('span', { className: 'info' }, p.societe) : null,
@@ -1292,6 +1299,28 @@ async function pageAnnuaire() {
     !r && el('nav', { className: 'onglets sous' }, sections.map((s) => el('button', { className: 'onglet', 'aria-pressed': String(s === etat.section), style: s === etat.section ? 'background:#374151' : '', onclick: () => { etat.section = s; rendu(); } }, s + ' · ' + liste.filter((p) => p.section === s).length))),
     el('main', {}, el('div', { className: 'tableau large' }, groupes.length ? groupes.map((g) => bloc(g, String(vis.filter((p) => (p.groupe || 'Sans groupe') === g).length),
       el('div', { className: 'grille-trombi' }, vis.filter((p) => (p.groupe || 'Sans groupe') === g).map(carte)))) : el('p', { className: 'info' }, 'Personne ne correspond.')))];
+}
+// Fiches à plusieurs personnes (« Mauve, Alexandra et Céline ») : une bulle par personne, avec sa photo si elle a sa propre fiche.
+function membresGroupe(x) {
+  const t = [x.prenom, x.nom].filter(Boolean).join(' ').replace(/\(.*?\)/g, '').split('·').pop();
+  const m = t.split(/\s*,\s*|\s+et\s+|\s*&\s*/i).map((s) => s.trim()).filter(Boolean);
+  return m.length > 1 ? m : null;
+}
+function noterPortraits(liste, photos) {
+  etat.portraits = (liste || []).filter((x) => x.photo && photos[x.photo] && !membresGroupe(x))
+    .map((x) => ({ n: normNom([x.prenom, x.nom].filter(Boolean).join(' ').replace(/\(.*?\)/g, '').split('·').pop()), url: photos[x.photo] }));
+}
+function portraitDe(nom) {
+  const [p, s] = normNom(nom).split(' ');
+  if (!p) return null;
+  const ok = (etat.portraits || []).filter((x) => { const [a, b] = x.n.split(' '); return a === p && (!s || (b || '')[0] === s[0]); });
+  return ok.length === 1 ? ok[0].url : null;
+}
+function avatarsPersonne(p, url, taille) {
+  const m = membresGroupe(p);
+  if (!m) return avatarPersonne(p, url, taille);
+  const t = Math.round(taille * (m.length > 2 ? 0.62 : 0.74));
+  return el('span', { className: 'avatars-groupe', title: m.join(', ') }, m.map((n) => avatarPersonne({ nom: n }, portraitDe(n), t)));
 }
 function avatarPersonne(p, url, taille) {
   const ini = ((p.prenom || '')[0] || '') + ((p.nom || '?')[0] || '');
