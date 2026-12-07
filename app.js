@@ -1747,7 +1747,9 @@ function blocPartenaires2027(D) {
       el('div', { className: 'carte' }, el('b', {}, 'Historique des prix'),
         el('div', { className: 'pile', style: 'gap:8px' }, hist.map((x) => el('div', {}, el('div', { className: 'ligne', style: 'justify-content:space-between;flex-wrap:nowrap' }, el('span', {}, x.quoi), el('b', { style: 'flex:none;color:' + (x.sens < 0 ? '#B45309' : x.sens > 0 ? '#7A4A2E' : '#6B7280') }, x.ecart || '')), el('span', { className: 'info' }, x.quand + ' · ' + x.detail))))),
       (P.questions || []).length ? el('div', { className: 'carte' }, el('b', {}, 'À clarifier avant de vendre'),
-        el('div', { className: 'pile', style: 'gap:6px' }, P.questions.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, q.n + ' '), q.t)))) : null),
+        el('div', { className: 'pile', style: 'gap:6px' }, P.questions.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, q.n + ' '), q.t)))) : null,
+      (P.coquilles || []).length ? el('div', { className: 'carte' }, el('b', {}, 'Fautes à signaler à la commission'),
+        el('div', { className: 'pile', style: 'gap:6px' }, P.coquilles.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, 'p. ' + q.page + ' '), el('span', { className: 'info' }, '(offre ' + q.offre + ') '), '« ' + q.ecrit + ' » → ' + q.correct)))) : null),
     (P.historique || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Historique des modifications (' + P.historique.length + ')'),
       el('div', { className: 'pile', style: 'gap:4px;margin-top:8px' }, P.historique.slice().reverse().map((x) => el('p', { className: 'info', style: 'margin:0' }, heureCourte(x.quand) + ' · ' + x.quoi)))) : null);
 }
