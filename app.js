@@ -695,7 +695,8 @@ async function ouvrirQuestion(q) {
     q.statut !== 'abandonnee' ? el('button', { className: 'btn' + (q.statut === 'a_poser' ? ' btn-l' : ''), onclick: (e) => { blocRep.hidden = false; e.target.hidden = true; zone.focus(); } }, q.statut === 'repondue' ? '✎ Modifier la réponse' : '💬 Noter la réponse') : null,
     ['a_poser', 'posee'].includes(q.statut) ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'abandonnee' }, { quoi: 'Question abandonnée' }) }, 'Plus besoin') : null,
     q.statut !== 'a_poser' ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'a_poser' }, { quoi: 'Remise à poser' }) }, '↺ À reposer') : null];
-  fermer = panneau(q.texte, s[0] + (q.a_qui ? ' · ' + q.a_qui : ''), contenu, pied);
+  contenu.unshift(el('p', { className: 'q-question' }, q.texte));
+  fermer = panneau((q.icone ? q.icone + ' ' : '') + titreQ(q), s[0] + (q.a_qui ? ' · ' + q.a_qui : ''), contenu, pied);
 }
 async function demandeContexte(q) {
   const id = await demandeAgent('Contexte d’une question de mon QG (onglet Questions) : « ' + q.texte + ' »' + (q.a_qui ? ', à poser à ' + q.a_qui : '') + (q.pourquoi ? '. Ce que j’ai noté : ' + q.pourquoi : '') + '.\n' +
@@ -706,16 +707,17 @@ async function demandeContexte(q) {
 function nouvelleQuestion(Q) {
   const fTexte = el('textarea', { rows: 2, placeholder: 'La question à poser…', maxLength: 500 });
   const fQui = el('input', { placeholder: 'À qui ?', maxLength: 80, list: 'liste-qui' });
+  const fTitre = el('input', { placeholder: 'En 2-3 mots (ex. Accès brasserie)', maxLength: 40 });
   const fPourquoi = el('textarea', { rows: 3, placeholder: 'Pourquoi tu te la poses (ce que tu sais, d’où ça vient)…', maxLength: 1500 });
   const fEnt = el('select', {}, ENT_Q.map(([k, t]) => el('option', { value: k }, t)));
   const fDate = el('input', { type: 'date' });
   let fermer;
   const ajouter = async () => { const t = fTexte.value.trim(); if (!t) return fTexte.focus();
-    const { data, error } = await sb.from('questions').insert({ texte: t, a_qui: fQui.value.trim() || null, pourquoi: fPourquoi.value.trim() || null, espace: fEnt.value, echeance: fDate.value || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] }).select('*').single();
+    const { data, error } = await sb.from('questions').insert({ texte: t, titre: fTitre.value.trim() || null, a_qui: fQui.value.trim() || null, pourquoi: fPourquoi.value.trim() || null, espace: fEnt.value, echeance: fDate.value || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] }).select('*').single();
     if (error) return alerteErreur(error);
     await demandeContexte(data); fermer(); rendu(); };
   fermer = panneau('Nouvelle question', 'Questions', el('div', { className: 'pile', style: 'gap:12px' },
-    el('label', { className: 'q-champ' }, 'Question', fTexte), el('label', { className: 'q-champ' }, 'À qui', fQui),
+    el('label', { className: 'q-champ' }, 'Question', fTexte), el('label', { className: 'q-champ' }, 'Titre court', fTitre), el('label', { className: 'q-champ' }, 'À qui', fQui),
     el('div', { className: 'ligne', style: 'gap:10px' }, el('label', { className: 'q-champ', style: 'flex:1' }, 'Entité', fEnt), el('label', { className: 'q-champ', style: 'flex:1' }, 'Pour quand', fDate)),
     el('label', { className: 'q-champ' }, 'Pourquoi', fPourquoi),
     el('datalist', { id: 'liste-qui' }, [...new Set(Q.map((q) => q.a_qui).filter(Boolean))].map((p) => el('option', { value: p }))),
@@ -723,49 +725,33 @@ function nouvelleQuestion(Q) {
     [el('button', { className: 'btn', onclick: ajouter }, 'Ajouter la question')]);
   fTexte.focus();
 }
+const titreQ = (q) => q.titre || titreCourt(q.texte, 28);
+const couleurNom = (n) => { const P = ['#C0623A', '#B8862F', '#7A5AA8', '#3E8A7A', '#B4486E', '#4A6FA5']; let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return P[h % P.length]; };
 async function pageQuestions() {
   const { data, error } = await sb.from('questions').select('*').order('echeance', { nullsFirst: false }).order('cree_le');
   if (error) return pageVide('Questions', 'Les questions n’ont pas pu se charger. Recharge la page.');
-  const Q = data || [], auj = aujourdhui();
-  const ouvertes = Q.filter((q) => ['a_poser', 'posee'].includes(q.statut));
-  const nb = (s) => Q.filter((q) => q.statut === s).length;
-  const utiles = Q.filter((q) => q.statut !== 'abandonnee').length, rep = nb('repondue');
-  const fs = etat.filtreQ || 'ouvertes', fq = etat.filtreQui || 'tous';
-  const vis = Q.filter((q) => (fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'toutes' ? true : q.statut === fs) && (fq === 'tous' || (q.a_qui || 'Personne précise') === fq));
-  const personnes = {}; ouvertes.forEach((q) => { const p = q.a_qui || 'Personne précise'; (personnes[p] = personnes[p] || []).push(q); });
-  const r = 30, circ = 2 * Math.PI * r, part = utiles ? rep / utiles : 0;
-  const anneau = svgEl('svg', { viewBox: '0 0 80 80', class: 'q-anneau', role: 'img', 'aria-label': rep + ' questions répondues sur ' + utiles },
-    svgEl('circle', { cx: 40, cy: 40, r, fill: 'none', class: 'anneau-fond', 'stroke-width': 9 }),
-    part > 0 && svgEl('circle', { cx: 40, cy: 40, r, fill: 'none', stroke: '#7A4A2E', 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-dasharray': (circ * part).toFixed(1) + ' ' + circ.toFixed(1), transform: 'rotate(-90 40 40)' }),
-    svgEl('text', { x: 40, y: 45, 'text-anchor': 'middle', class: 'anneau-chiffre', style: 'font-size:17px' }, rep + '/' + utiles));
-  const ligne = (q) => { const k = kEnt(q.espace), s = STATUT_Q[q.statut] || STATUT_Q.a_poser, retard = q.echeance && q.echeance < auj && ['a_poser', 'posee'].includes(q.statut);
-    return el('button', { className: 'q-ligne', style: '--c:' + vif(k), onclick: () => ouvrirQuestion(q) },
-      el('span', { className: 'q-point', title: NOM_ENT[k] }),
-      el('span', { className: 'q-texte' }, q.texte, q.statut === 'repondue' && q.reponse ? el('small', {}, '💬 ' + apercu(q.reponse, 110)) : null),
-      el('span', { className: 'q-statut ' + s[1] }, s[0]),
-      q.echeance && ['a_poser', 'posee'].includes(q.statut) ? el('span', { className: 'q-jour' + (retard ? ' retard' : '') }, new Date(q.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) : el('span', { className: 'q-jour' }),
-      el('span', { className: 'q-fleche' }, '›')); };
-  const groupes = {}; vis.forEach((q) => { const p = q.a_qui || 'Personne précise'; (groupes[p] = groupes[p] || []).push(q); });
-  return [el('main', {}, el('div', { className: 'tableau' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap' },
-      enTete('Questions', 'Ce que tu dois demander, à qui, et pourquoi.'),
-      el('button', { className: 'btn', onclick: () => nouvelleQuestion(Q) }, '+ Nouvelle question')),
-    el('div', { className: 'q-haut' },
-      el('div', { className: 'q-progres' }, anneau, el('div', {}, el('b', {}, nb('a_poser') + ' à poser'), el('span', {}, nb('posee') + ' en attente de réponse'), el('span', {}, rep + ' répondue' + (rep > 1 ? 's' : '')))),
-      el('div', { className: 'q-personnes' }, Object.entries(personnes).sort((a, b) => b[1].length - a[1].length).map(([p, qs]) => {
-        const ents = [...new Set(qs.map((q) => kEnt(q.espace)))];
-        return el('button', { className: 'q-personne' + (fq === p ? ' actif' : ''), onclick: () => { etat.filtreQui = fq === p ? 'tous' : p; rendu(); } },
-          el('span', { className: 'q-avatar grand', style: 'background:' + vif(ents[0]) }, initiales(p)),
-          el('span', { className: 'q-p-nom' }, p.replace(/\s*\(.*\)/, ''), el('small', {}, (p.match(/\((.*)\)/) || [])[1] || ents.map((e) => NOM_ENT[e]).join(' · '))),
-          el('b', {}, String(qs.length))); }))),
-    el('div', { className: 'q-onglets' }, [['ouvertes', 'En cours', ouvertes.length], ['repondue', 'Répondues', rep], ['abandonnee', 'Abandonnées', nb('abandonnee')], ['toutes', 'Toutes', Q.length]].map(([k, t, n]) =>
-      el('button', { className: fs === k ? 'actif' : '', onclick: () => { etat.filtreQ = k; rendu(); } }, t, el('span', {}, String(n)))),
-      fq !== 'tous' ? el('button', { className: 'q-filtre-qui', onclick: () => { etat.filtreQui = 'tous'; rendu(); } }, fq.replace(/\s*\(.*\)/, '') + ' ✕') : null),
-    Object.keys(groupes).length ? Object.entries(groupes).map(([p, qs]) => el('section', { className: 'q-groupe' },
-      el('h3', {}, el('span', { className: 'q-avatar' }, initiales(p)), p, el('small', {}, qs.length + ' question' + (qs.length > 1 ? 's' : ''))),
-      el('div', { className: 'q-liste' }, qs.map(ligne))))
-      : el('p', { className: 'vide' }, fs === 'ouvertes' ? 'Aucune question en cours 🎉' : 'Aucune question ici.'),
-    el('p', { className: 'info', style: 'text-align:center;margin:4px 0 0' }, 'Clique une question pour voir son contexte, sa réponse et son historique.')))];
+  const Q = data || [], auj = aujourdhui(), nb = (s) => Q.filter((q) => q.statut === s).length;
+  const fs = etat.filtreQ === 'repondue' || etat.filtreQ === 'toutes' ? etat.filtreQ : 'ouvertes';
+  const vis = Q.filter((q) => fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'repondue' ? q.statut === 'repondue' : true);
+  const cols = {}; vis.forEach((q) => { const p = q.a_qui || 'À définir'; (cols[p] = cols[p] || []).push(q); });
+  const ICO_S = { posee: '⏳', repondue: '✓', abandonnee: '–' };
+  const tuile = (q) => { const k = kEnt(q.espace), retard = q.echeance && q.echeance < auj && ['a_poser', 'posee'].includes(q.statut);
+    return el('button', { className: 'qt qt-' + q.statut, style: '--c:' + vif(k), title: q.texte, onclick: () => ouvrirQuestion(q) },
+      el('span', { className: 'qt-ico' }, q.icone || '❓'), el('span', { className: 'qt-titre' }, titreQ(q)),
+      ICO_S[q.statut] ? el('span', { className: 'qt-etat' }, ICO_S[q.statut]) : retard ? el('span', { className: 'qt-retard', title: 'En retard' }) : null); };
+  const kpi = (n, t, cl) => el('div', { className: 'qk ' + (cl || '') }, el('b', {}, String(n)), el('span', {}, t));
+  return [el('main', {}, el('div', { className: 'tableau q-page' },
+    el('div', { className: 'q-tete' }, el('h1', { className: 'bonjour' }, 'Questions'),
+      el('div', { className: 'q-seg' }, [['ouvertes', 'En cours'], ['repondue', 'Répondues'], ['toutes', 'Toutes']].map(([k, t]) => el('button', { className: fs === k ? 'actif' : '', onclick: () => { etat.filtreQ = k; rendu(); } }, t))),
+      el('button', { className: 'btn q-plus', onclick: () => nouvelleQuestion(Q) }, '+ Question')),
+    el('div', { className: 'q-kpis' }, kpi(nb('a_poser'), 'à poser', nb('a_poser') ? 'chaud' : ''), kpi(nb('posee'), 'en attente'), kpi(nb('repondue'), 'répondues', 'ok')),
+    Object.keys(cols).length ? el('div', { className: 'qb' }, Object.entries(cols).sort((a, b) => b[1].length - a[1].length).map(([p, qs]) =>
+      el('section', { className: 'qb-col' },
+        el('header', {}, el('span', { className: 'qb-av', style: 'background:' + couleurNom(p) }, initiales(p)),
+          el('div', {}, el('b', {}, p.replace(/\s*\(.*\)/, '')), (p.match(/\((.*)\)/) || [])[1] ? el('small', {}, (p.match(/\((.*)\)/) || [])[1]) : null),
+          el('span', { className: 'qb-nb' }, String(qs.length))),
+        el('div', { className: 'qb-tuiles' }, qs.map(tuile)))))
+      : el('div', { className: 'q-vide' }, el('span', {}, fs === 'ouvertes' ? '🎉' : '🗂️'), fs === 'ouvertes' ? 'Aucune question en cours' : 'Rien ici pour l’instant')))];
 }
 
 /* ---------- journal : tout ce qui s'ajoute dans le QG, dans l'ordre ---------- */
@@ -881,32 +867,30 @@ async function pageJournal() {
   const compte = (qui) => dAuj.filter((x) => x.qui === qui).length;
   const parJour = {}; vis.forEach((x) => (parJour[jour(x.q)] = parJour[jour(x.q)] || []).push(x));
   const heure = (q) => { const d = new Date(q); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(d); };
-  const ligne = (x) => { const k = entFil(x);
-    return el('button', { className: 'jr-ligne', style: '--c:' + vif(k), onclick: () => ouvrirFil(x) },
-      el('span', { className: 'jr-heure' }, heure(x.q)), el('span', { className: 'jr-point' }),
-      el('span', { className: 'jr-corps' }, el('span', { className: 'jr-type' }, QUI_FIL[x.qui][0] + ' ' + x.type + (k !== 'perso' && k !== 'auto' ? ' · ' + NOM_ENT[k] : '')), el('span', { className: 'jr-titre' }, titreCourt(x.texte, 90))),
-      el('span', { className: 'q-fleche' }, '›')); };
+  const EMO = (x) => x.qui === 'agent' ? (x.type === 'À valider' ? '🟠' : x.type === 'Demande aux agents' ? '📨' : /retenu|Consigne/.test(x.type) ? '🧠' : '🤖')
+    : /Réponse obtenue/.test(x.type) ? '💡' : /question/i.test(x.type) ? '❓' : x.type === 'Fiche créée' ? '🆕' : x.type === 'Fiche modifiée' ? '✏️' : x.type === 'Échange noté' ? '💬' : x.type === 'Tâche' ? '✅' : '📝';
+  const ligne = (x) => { const k = entFil(x), titre = /^\d+ questions$/.test(x.type) ? x.type + ' ajoutées' : titreCourt(x.texte, 48);
+    return el('button', { className: 'jr-tuile', style: '--c:' + vif(k), title: x.type + ' · ' + (x.texte || ''), onclick: () => ouvrirFil(x) },
+      el('span', { className: 'jr-emo' }, EMO(x)), el('span', { className: 'jr-t' }, titre), el('span', { className: 'jr-h' }, heure(x.q))); };
   const blocAuto = (its) => { const vus = {}; its.forEach((x) => { if (!vus[x.type]) vus[x.type] = x; });
-    return el('div', { className: 'jr-auto' }, el('span', { className: 'jr-auto-titre' }, '⏰ Tâches automatiques'),
+    return el('div', { className: 'jr-auto' }, el('span', { className: 'jr-auto-titre' }, '⏰'),
       el('div', { className: 'jr-auto-puces' }, Object.values(vus).map((x) => { const ok = expliquerAuto(x).ok;
-        return el('button', { className: 'jr-puce ' + (ok ? 'ok' : 'pb'), onclick: () => ouvrirFil(x), title: TACHES_AUTO[x.type] || '' }, (ok ? '✓ ' : '⚠ ') + x.type, el('small', {}, heure(x.q))); }))); };
+        return el('button', { className: 'jr-puce ' + (ok ? 'ok' : 'pb'), onclick: () => ouvrirFil(x), title: TACHES_AUTO[x.type] || '' }, (ok ? '✓ ' : '⚠ ') + x.type); }))); };
   const nomJour = (d) => d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : jourFr(d);
   return [el('main', {}, el('div', { className: 'tableau' },
-    enTete('Journal', 'Tout ce qui s’est passé dans ton QG, jour par jour.'),
+    el('h1', { className: 'bonjour' }, 'Journal'),
     el('div', { className: 'jr-chiffres' },
-      [['📝', 'Ajouté par toi', compte('qg')], ['🤖', 'Fait par les agents', compte('agent')], ['⏰', 'Tâches automatiques', compte('auto')]].map(([i, t, n]) =>
-        el('div', { className: 'jr-chiffre' }, el('span', { className: 'jr-ico' }, i), el('b', {}, String(n)), el('span', {}, t + ' aujourd’hui'))),
-      el('div', { className: 'jr-chiffre' + (soucis.length ? ' pb' : ' ok') }, el('span', { className: 'jr-ico' }, soucis.length ? '⚠' : '✓'), el('b', {}, String(soucis.length)), el('span', {}, soucis.length ? 'à regarder' : 'tout fonctionne'))),
-    soucis.length ? el('section', { className: 'jr-alerte' }, el('h3', {}, '⚠ À regarder'),
-      soucis.map((x) => { const e = expliquerAuto(x);
-        return el('button', { className: 'jr-alerte-ligne', onclick: () => ouvrirFil(x) }, el('b', {}, x.type), el('span', {}, e.aFaire[0] || 'Il y a un souci.'), el('span', { className: 'q-fleche' }, '›')); })) : null,
+      [['📝', 'par toi', compte('qg')], ['🤖', 'agents', compte('agent')], ['⏰', 'automatique', compte('auto')]].map(([i, t, n]) =>
+        el('div', { className: 'jr-chiffre' }, el('span', { className: 'jr-ico' }, i), el('b', {}, String(n)), el('span', {}, t))),
+      el('div', { className: 'jr-chiffre' + (soucis.length ? ' pb' : ' ok') }, el('span', { className: 'jr-ico' }, soucis.length ? '⚠' : '✓'), el('b', {}, String(soucis.length)), el('span', {}, soucis.length ? 'à regarder' : 'tout va bien'))),
+    soucis.length ? el('div', { className: 'jr-soucis' }, soucis.map((x) => el('button', { className: 'jr-puce pb', onclick: () => ouvrirFil(x) }, '⚠ ' + x.type))) : null,
     el('div', { className: 'q-onglets' },
       el('button', { className: fe === 'tout' ? 'actif' : '', onclick: () => { etat.filtreEntFil = 'tout'; rendu(); } }, 'Tout', el('span', {}, String(ev.length))),
       Object.entries(compteParEnt(ev)).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('button', { className: fe === k ? 'actif' : '', style: '--c:' + vif(k), onclick: () => { etat.filtreEntFil = fe === k ? 'tout' : k; rendu(); } }, el('i', { className: 'jr-dot' }), NOM_ENT[k] || k, el('span', {}, String(n))))),
     Object.keys(parJour).length ? Object.entries(parJour).map(([d, its]) => { const autres = its.filter((x) => x.qui !== 'auto'), autos = its.filter((x) => x.qui === 'auto');
       return el('section', { className: 'jr-jour' },
-        el('h3', {}, nomJour(d), el('small', {}, its.length + ' élément' + (its.length > 1 ? 's' : ''))),
-        el('div', { className: 'jr-liste' }, autres.map(ligne), autos.length ? blocAuto(autos) : null)); })
+        el('h3', {}, nomJour(d)),
+        autres.length ? el('div', { className: 'jr-grille' }, autres.map(ligne)) : null, autos.length ? blocAuto(autos) : null); })
       : el('p', { className: 'vide' }, 'Rien pour l’instant.')))];
 }
 
@@ -1272,7 +1256,7 @@ function vitrinePubs(liste) {
       el('div', { className: 'pub-frise' }, el('div', { style: 'width:' + Math.round(fait / total * 100) + '%' })),
       el('div', { className: 'pub-bas' }, el('span', {}, dateCourte(c.debut) + ' → ' + dateCourte(c.fin)),
         el('span', { className: 'pub-reseaux' }, (c.reseaux || []).map((x) => el('span', { className: 'pub-reseau' }, x)))),
-      (c.variantes || []).length ? el('div', { className: 'pub-ab' }, c.variantes.map((v, i) => [i ? el('span', { className: 'pub-vs' }, 'vs') : null, el('span', { className: 'pub-var' }, v)])) : null);
+      (c.variantes || []).length ? el('div', { className: 'pub-ab' }, c.variantes.map((v, i) => [i ? el('span', { className: 'pub-vs' }, 'vs') : null, el('span', { className: 'pub-var' }, v)]).flat()) : null);
   }));
 }
 function ouvrirPub(c) {
@@ -1284,7 +1268,7 @@ function ouvrirPub(c) {
     ligne('Versions comparées', (c.variantes || []).join(' vs ')), ligne('Résultats', r.appels != null ? r.appels + ' ' + (c.objectif || '') + (r.depense != null ? ' · ' + r.depense + ' € dépensés' : '') + (r.maj ? ' (au ' + dateCourte(r.maj) + ')' : '') : 'pas encore relevés'),
     c.note && el('p', { className: 'note-post' }, c.note),
     c.lien && el('a', { className: 'btn', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir dans le Gestionnaire de publicités ↗'));
-  const voile = el('div', { className: 'voile', onclick: (e) => { if (e.target === voile) voile.remove(); } }, el('form', { onsubmit: (e) => e.preventDefault() }, corps, el('button', { type: 'button', className: 'btn btn-l', onclick: () => voile.remove() }, 'Fermer')));
+  const voile = el('div', { className: 'voile', onclick: (e) => { if (e.target === voile) voile.remove(); } }, el('form', { className: 'panneau', role: 'dialog', 'aria-label': c.titre, onsubmit: (e) => e.preventDefault() }, corps, el('button', { type: 'button', className: 'btn btn-l', onclick: () => voile.remove() }, 'Fermer')));
   document.body.append(voile);
 }
 
@@ -1781,14 +1765,13 @@ async function pageValider() {
     const aToi = (String(d.reponse || '').match(/👉\s*[^:]{0,20}:\s*([^\n]+)/) || [])[1];
     return el('article', { className: 'va-carte', style: '--c:' + vif(k) },
       el('button', { className: 'va-ouvrir', onclick: () => lireDem(d) },
-        el('span', { className: 'va-sur' }, badgeEnt(k), (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : ''), d.repondu_le ? el('small', {}, dateCourte(d.repondu_le.slice(0, 10))) : null),
-        el('b', { className: 'va-titre' }, titreCourt(d.texte, 80)),
-        el('span', { className: 'va-apercu' }, apercu(d.reponse, 140)),
-        aToi ? el('span', { className: 'va-atoi' }, '👉 ' + apercu(aToi, 90)) : null),
+        el('span', { className: 'va-sur' }, badgeEnt(k), (ENT[k] || ENT.perso)[0]),
+        el('b', { className: 'va-titre' }, titreCourt(d.texte, 46)),
+        aToi ? el('span', { className: 'va-signal' }, '👉 Une action pour toi') : null),
       el('div', { className: 'va-actions' },
-        el('button', { className: 'btn mini', onclick: () => valDem(d, 'validee') }, '✓ C’est bon'),
-        el('button', { className: 'btn btn-l mini', onclick: () => lireDem(d) }, 'Lire'),
-        el('button', { className: 'btn btn-l mini', title: 'Refuser', 'aria-label': 'Refuser', onclick: () => valDem(d, 'refusee') }, '✕'))); };
+        el('button', { className: 'va-rond ok', title: 'C’est bon', 'aria-label': 'C’est bon', onclick: () => valDem(d, 'validee') }, '✓'),
+        el('button', { className: 'va-rond', title: 'Refuser', 'aria-label': 'Refuser', onclick: () => valDem(d, 'refusee') }, '✕'),
+        el('button', { className: 'va-lire', onclick: () => lireDem(d) }, 'Lire →'))); };
   const lireProp = (r) => { const fermer = panneau(r.titre, 'Proposition · ' + r.agent,
       el('div', { className: 'pile', style: 'gap:12px' },
         el('div', { className: 'q-meta' }, pill(PRIO, r.prio), pill(ESP, r.esp), r.temps ? el('span', { className: 'q-date' }, '⏱ ' + r.temps) : null),
@@ -1801,21 +1784,23 @@ async function pageValider() {
   const carteProp = (r) => { const k = ESP_K[r.esp] || 'perso';
     return el('article', { className: 'va-carte va-prop', style: '--c:' + vif(k) },
       el('button', { className: 'va-ouvrir', onclick: () => lireProp(r) },
-        el('span', { className: 'va-sur' }, pill(PRIO, r.prio), pill(ESP, r.esp), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid' }, 'plus tard') : null, r.temps ? el('small', {}, '⏱ ' + r.temps) : null),
-        el('b', { className: 'va-titre' }, r.titre),
-        el('span', { className: 'va-apercu' }, el('b', { className: 'va-chiffre' }, r.chiffre + ' '), apercu(r.constat, 110)),
-        el('span', { className: 'va-atoi' }, '→ ' + apercu(r.impact, 90))),
-      el('div', { className: 'va-actions' }, actions(r), el('button', { className: 'btn btn-l mini', onclick: () => lireProp(r) }, 'Détail'))); };
+        el('span', { className: 'va-sur' }, pill(PRIO, r.prio), r.temps ? el('small', {}, '⏱ ' + r.temps.replace(/gagnées?/, '').trim()) : null),
+        el('b', { className: 'va-titre' }, r.titre)),
+      el('div', { className: 'va-actions' },
+        el('button', { className: 'va-rond ok', title: 'Valider', 'aria-label': 'Valider', onclick: () => choisir(r.id, 'validee') }, '✓'),
+        el('button', { className: 'va-rond', title: 'Plus tard', 'aria-label': 'Plus tard', onclick: () => choisir(r.id, 'plus_tard') }, '⏸'),
+        el('button', { className: 'va-rond', title: 'Refuser', 'aria-label': 'Refuser', onclick: async () => { if (!(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, '✕'),
+        el('button', { className: 'va-lire', onclick: () => lireProp(r) }, 'Détail →'))); };
   const parE = {}; (dem || []).forEach((d) => { const k = ESP_K[d.espace] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
   triees.forEach((r) => { const k = ESP_K[r.esp] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
   const total = (dem || []).length + ouvertes.length;
   return [el('main', {}, el('div', { className: 'tableau large' },
-    el('div', { className: 'va-hero' }, el('div', {}, el('h1', { className: 'bonjour' }, 'À valider'), el('p', { className: 'info', style: 'margin:4px 0 0' }, total ? 'Les agents attendent ta décision. Clique une carte pour tout lire.' : 'Rien en attente 🎉')),
+    el('div', { className: 'va-hero' }, el('h1', { className: 'bonjour' }, 'À valider'),
       el('div', { className: 'va-total' }, el('b', {}, String(total)), el('span', {}, 'décision' + (total > 1 ? 's' : '')))),
     Object.keys(parE).length ? el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + vif(k) }, badgeEnt(k), (ENT[k] || ENT.perso)[0], el('b', {}, String(n))))) : null,
-    (dem || []).length ? el('section', { className: 'va-section' }, el('h3', {}, '🤖 Réponses des agents', el('small', {}, dem.length + ' à relire')),
+    (dem || []).length ? el('section', { className: 'va-section' }, el('h3', {}, '🤖 Réponses des agents', el('span', { className: 'qb-nb' }, String(dem.length))),
       el('div', { className: 'va-grille' }, dem.map(carteDem))) : null,
-    triees.length ? el('section', { className: 'va-section' }, el('h3', {}, '💡 Propositions', el('small', {}, triees.length + ' à décider')),
+    triees.length ? el('section', { className: 'va-section' }, el('h3', {}, '💡 Propositions', el('span', { className: 'qb-nb' }, String(triees.length))),
       el('div', { className: 'va-grille' }, triees.map(carteProp))) : null,
     traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),
       tableauNotion([['Décision', '110px'], ['Proposition'], ['Ce que l’agent a fait', '230px'], ['', '90px']], traitees.map((r) => { const sv = suivi(r);
