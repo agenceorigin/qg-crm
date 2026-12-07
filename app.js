@@ -20,6 +20,7 @@ const app = document.getElementById('app');
 
 /* ---------- petits outils (le texte est toujours inséré comme texte, jamais comme HTML) ---------- */
 function el(tag, attrs = {}, ...enfants) {
+  if (tag === 'textarea' && attrs.riche) return champRiche(attrs, enfants);
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
@@ -30,6 +31,65 @@ function el(tag, attrs = {}, ...enfants) {
   }
   for (const e of enfants.flat()) if (e != null && e !== false) n.append(e instanceof Node ? e : document.createTextNode(String(e)));
   return n;
+}
+/* ---------- texte mis en forme (gras, souligné, barré, surligné) ----------
+   Stocké en texte simple avec des marques lisibles par les agents : **gras**, __souligné__, ~~barré~~, ==surligné== */
+const echapHtml = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function marquesEnHtml(t, sautsEnBr) {
+  let h = echapHtml(t).replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/__([^\n]+?)__/g, '<u>$1</u>').replace(/~~([^\n]+?)~~/g, '<s>$1</s>').replace(/==([^\n]+?)==/g, '<mark>$1</mark>');
+  return sautsEnBr ? h.replace(/\n/g, '<br>') : h;
+}
+function enRiche(t) { // texte avec marques → nœud mis en forme (le texte est échappé avant : pas de HTML étranger)
+  if (!/\*\*|__|~~|==/.test(t)) return t;
+  const s = document.createElement('span'); s.innerHTML = marquesEnHtml(t, false); return s;
+}
+function htmlEnMarques(n) {
+  let out = '';
+  const env = (txt, m) => txt.split('\n').map((l) => { const a = l.match(/^\s*/)[0], z = l.slice(a.length).match(/\s*$/)[0], c = l.trim(); return c ? a + m + c + m + z : l; }).join('\n');
+  for (const c of n.childNodes) {
+    if (c.nodeType === 3) { out += c.nodeValue.replace(/ /g, ' '); continue; }
+    if (c.nodeType !== 1) continue;
+    const t = c.tagName, st = c.style || {};
+    if (t === 'BR') { out += '\n'; continue; }
+    let x = htmlEnMarques(c);
+    if (t === 'B' || t === 'STRONG' || st.fontWeight === 'bold' || +st.fontWeight >= 600) x = env(x, '**');
+    if (t === 'U' || (st.textDecorationLine || st.textDecoration || '').includes('underline')) x = env(x, '__');
+    if (t === 'S' || t === 'STRIKE' || t === 'DEL' || (st.textDecorationLine || st.textDecoration || '').includes('line-through')) x = env(x, '~~');
+    if (t === 'MARK') x = env(x, '==');
+    if (t === 'DIV' || t === 'P' || t === 'LI') { if (out && !out.endsWith('\n')) out += '\n'; out += x; }
+    else out += x;
+  }
+  return out;
+}
+function champRiche(attrs, enfants) {
+  const { riche, value, placeholder, className, style, rows, maxLength, oninput, ...reste } = attrs;
+  const zone = el('div', { className: 'riche-zone ' + (className || ''), contentEditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'data-placeholder': placeholder || '', style });
+  const ecrire = (v) => { zone.innerHTML = marquesEnHtml(v || '', true); };
+  ecrire(value != null ? value : enfants.flat().filter((e) => typeof e === 'string').join(''));
+  const surligner = () => {
+    const sel = window.getSelection(); if (!sel.rangeCount || sel.isCollapsed) return;
+    const r = sel.getRangeAt(0); if (!zone.contains(r.commonAncestorContainer)) return;
+    const dedans = (n) => { for (; n && n !== zone; n = n.parentNode) if (n.tagName === 'MARK') return n; return null; };
+    const deja = dedans(r.startContainer);
+    if (deja && deja === dedans(r.endContainer)) { deja.replaceWith(...deja.childNodes); return; }
+    const m = document.createElement('mark'); m.append(r.extractContents()); m.querySelectorAll('mark').forEach((x) => x.replaceWith(...x.childNodes)); r.insertNode(m);
+    sel.removeAllRanges(); const r2 = document.createRange(); r2.selectNodeContents(m); sel.addRange(r2);
+  };
+  const cmd = (c) => () => { try { document.execCommand('styleWithCSS', false, false); } catch (e) { /* ancien navigateur */ } document.execCommand(c); };
+  const effacer = () => { document.execCommand('removeFormat'); const sel = window.getSelection(); if (sel.rangeCount) zone.querySelectorAll('mark').forEach((m) => { if (sel.containsNode(m, true)) m.replaceWith(...m.childNodes); }); };
+  const outil = (contenu, titre, action) => el('button', { type: 'button', className: 'riche-btn', title: titre, 'aria-label': titre,
+    onmousedown: (e) => { e.preventDefault(); if (document.activeElement !== zone) zone.focus(); action(); zone.dispatchEvent(new Event('input', { bubbles: true })); } }, contenu);
+  const barre = el('div', { className: 'riche-barre', role: 'toolbar', 'aria-label': 'Mise en forme' },
+    outil(el('b', {}, 'G'), 'Gras (⌘B)', cmd('bold')), outil(el('u', {}, 'S'), 'Souligné (⌘U)', cmd('underline')),
+    outil(el('s', {}, 'ab'), 'Barré', cmd('strikeThrough')), outil(el('mark', {}, 'Surligner'), 'Surligner', surligner),
+    outil('⌫', 'Enlever la mise en forme', effacer));
+  zone.addEventListener('paste', (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, t); });
+  zone.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'u') { e.preventDefault(); cmd('underline')(); zone.dispatchEvent(new Event('input', { bubbles: true })); } });
+  const bloc = el('div', Object.assign({ className: 'riche' }, reste), barre, zone);
+  Object.defineProperty(bloc, 'value', { get: () => htmlEnMarques(zone).replace(/\n+$/, ''), set: (v) => ecrire(v) });
+  bloc.focus = () => zone.focus();
+  if (oninput) bloc.addEventListener('input', oninput);
+  return bloc;
 }
 const dateFr = (d) => d ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d)) : '';
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
@@ -54,12 +114,13 @@ function boutonTheme() {
   const bulle = el('div', { className: 'micro-bulle', hidden: true });
   document.body.append(micro, bulle);
   let champ = null, reco = null, ecoute = false;
-  const eligible = (n) => n && !n.readOnly && !n.disabled && (n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && ['text', 'search', ''].includes(n.getAttribute('type') || '')));
+  const riche = (n) => n && n.classList && n.classList.contains('riche-zone');
+  const eligible = (n) => n && (riche(n) || (!n.readOnly && !n.disabled && (n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && ['text', 'search', ''].includes(n.getAttribute('type') || '')))));
   const placer = () => {
     if (!champ || !document.body.contains(champ)) { if (!ecoute) micro.hidden = true; return; }
     const r = champ.getBoundingClientRect(), t = 34; if (!r.width) { micro.hidden = true; return; }
     micro.style.left = (r.right - t - 6) + 'px';
-    micro.style.top = (champ.tagName === 'TEXTAREA' ? r.bottom - t - 6 : r.top + (r.height - t) / 2) + 'px';
+    micro.style.top = (champ.tagName === 'TEXTAREA' || riche(champ) ? r.bottom - t - 6 : r.top + (r.height - t) / 2) + 'px';
     bulle.style.left = Math.max(8, r.right - 300) + 'px'; bulle.style.top = (parseFloat(micro.style.top) - 48) + 'px';
     micro.hidden = false;
   };
@@ -69,6 +130,8 @@ function boutonTheme() {
   micro.addEventListener('mousedown', (e) => e.preventDefault());
   const inserer = (texte) => {
     if (!champ || !texte) return;
+    if (riche(champ)) { champ.focus(); const avant = champ.innerText.replace(/\s+$/, ''); const debut = !avant || /[.!?]$/.test(avant);
+      document.execCommand('insertText', false, (avant ? ' ' : '') + (debut ? texte.charAt(0).toUpperCase() + texte.slice(1) : texte)); return; }
     const v = champ.value, d = champ.selectionStart != null ? champ.selectionStart : v.length, f = champ.selectionEnd != null ? champ.selectionEnd : d;
     const avant = v.slice(0, d), sep = avant && !/\s$/.test(avant) ? ' ' : '';
     const debutPhrase = !avant.trim() || /[.!?]\s*$/.test(avant);
@@ -716,10 +779,10 @@ async function pageAccueil() {
 // Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
 function avecLiens(texte) {
   const t = String(texte || ''), out = []; let i = 0; const re = /https:\/\/[^\s<>"')\]]+/g; let m;
-  while ((m = re.exec(t))) { if (m.index > i) out.push(t.slice(i, m.index)); let u = m[0].replace(/[.,;:!?»]+$/, '');
+  while ((m = re.exec(t))) { if (m.index > i) out.push(enRiche(t.slice(i, m.index))); let u = m[0].replace(/[.,;:!?»]+$/, '');
     let nom = 'lien'; try { const h = new URL(u).hostname; nom = /docs\.google|drive\.google/.test(h) ? 'Drive' : /mail\.google/.test(h) ? 'Gmail' : /notion/.test(h) ? 'Notion' : /canva/.test(h) ? 'Canva' : /calendar\.google/.test(h) ? 'Agenda' : /abby/.test(h) ? 'Abby' : /claude\.ai/.test(h) ? 'Claude' : h.replace(/^www\./, ''); } catch (e) {}
     out.push(el('a', { href: u, target: '_blank', rel: 'noopener', className: 'lien-doc', title: u }, '↗ Ouvrir · ' + nom)); i = m.index + u.length; }
-  if (i < t.length) out.push(t.slice(i));
+  if (i < t.length) out.push(enRiche(t.slice(i)));
   return out;
 }
 
@@ -789,7 +852,7 @@ async function pageCarnet() {
   const sauver = async (champs) => { statut.textContent = 'Enregistrement…';
     const { error } = await sb.from('carnet').upsert(Object.assign({ cle: D.cle, titre: D.titre, espace: D.espace || null, maj_le: new Date().toISOString() }, champs));
     statut.textContent = error ? '⚠ Pas enregistré' : 'Enregistré ✓'; if (error) alerteErreur(error); };
-  const zone = el('textarea', { className: 'carnet-notes', placeholder: 'Écris ici ce que tu veux : ce qu’on t’a dit, ce que tu as décidé, une idée, un rappel…\nLes agents le garderont en historique pour cet élément.', oninput: () => { clearTimeout(minut); statut.textContent = '…'; minut = setTimeout(() => sauver({ notes: zone.value }), 700); } }, (c && c.notes) || '');
+  const zone = el('textarea', { riche: true, className: 'carnet-notes', placeholder: 'Écris ici ce que tu veux : ce qu’on t’a dit, ce que tu as décidé, une idée, un rappel…\nLes agents le garderont en historique pour cet élément.', oninput: () => { clearTimeout(minut); statut.textContent = '…'; minut = setTimeout(() => sauver({ notes: zone.value }), 700); } }, (c && c.notes) || '');
   const fichier = el('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, onchange: async () => {
     const L = [...fichier.files]; if (!L.length) return; statut.textContent = 'Envoi de ' + L.length + ' fichier' + (L.length > 1 ? 's' : '') + '…';
     const ajout = [];
@@ -943,7 +1006,7 @@ async function pageRdv() {
   if (!L.length) return [el('main', {}, el('div', { className: 'tableau carnet-page' }, quitter, el('div', { className: 'q-vide' }, el('span', {}, '🎉'), 'Toutes les questions' + (qui ? ' pour ' + qui.replace(/\s*\(.*\)/, '') : '') + ' sont posées.')))];
   const i = Math.min(Math.max(etat.rdvI || 0, 0), L.length - 1), q = L[i], k = kEnt(q.espace);
   const aller = (n) => { etat.rdvI = n; rendu(); window.scrollTo(0, 0); };
-  const zone = el('textarea', { className: 'rdv-reponse', placeholder: 'Sa réponse… (clique sur 🎙️ pour la dicter)', maxLength: 2000 });
+  const zone = el('textarea', { riche: true, className: 'rdv-reponse', placeholder: 'Sa réponse… (clique sur 🎙️ pour la dicter)', maxLength: 2000 });
   const notee = async () => { const r = zone.value.trim(); if (!r) return zone.focus(); await noterReponse(q, r); };
   return [el('main', {}, el('div', { className: 'tableau carnet-page rdv' },
     el('div', { className: 'carnet-haut' }, quitter, qui ? el('span', { className: 'q-qui' }, el('span', { className: 'qb-av', style: 'width:30px;height:30px;font-size:12px;background:' + couleurNom(qui) }, initiales(qui)), qui) : null,
@@ -2876,7 +2939,7 @@ async function vueRdv(f, T, recharger) {
   const lire = () => { try { return localStorage.getItem(cle) || ''; } catch (e) { return ''; } };
   const garder = (t) => { try { if (t) localStorage.setItem(cle, t); else localStorage.removeItem(cle); } catch (e) { /* stockage indisponible */ } };
   const etatSauv = el('span', { className: 'info' }, lire() ? 'Brouillon gardé' : '');
-  const zoneTexte = el('textarea', { className: 'rdv-notes', placeholder: 'Sujets évoqués, idées, décisions, ce que le client veut…\n\nAstuce : une ligne qui commence par « [] » devient une tâche.', value: lire() });
+  const zoneTexte = el('textarea', { riche: true, className: 'rdv-notes', placeholder: 'Sujets évoqués, idées, décisions, ce que le client veut…\n\nAstuce : une ligne qui commence par « [] » devient une tâche.', value: lire() });
   let minut = null;
   zoneTexte.addEventListener('input', () => { clearTimeout(minut); minut = setTimeout(() => { garder(zoneTexte.value.trim() ? zoneTexte.value : ''); etatSauv.textContent = zoneTexte.value.trim() ? 'Brouillon gardé' : ''; }, 600); });
   const btnEnvoyer = el('button', { type: 'button', className: 'btn', onclick: () => envoyer() }, '➤ Envoyer');
@@ -2908,7 +2971,7 @@ async function vueRdv(f, T, recharger) {
     fil.length ? el('div', { className: 'pile rdv-fil' }, el('h3', { style: 'margin:8px 0 0' }, 'Fil des rendez-vous · ' + fil.length),
       fil.map((n, i) => el('details', { className: 'rdv-ancien', open: i < 3 || n.date_echange === auj },
         el('summary', {}, el('b', {}, n.date_echange === auj ? 'Aujourd’hui' : dateFr(n.date_echange)), heure(n) ? ' · ' + heure(n) : '', ' · ', titreCourt(n.texte, 70)),
-        el('div', { className: 'journal-texte' }, n.texte)))) : null);
+        el('div', { className: 'journal-texte' }, avecLiens(n.texte))))) : null);
 }
 
 // Kanban (community management, identité, shooting…) : glisser une carte d'une colonne à l'autre
@@ -2943,7 +3006,7 @@ async function fichiersTache(id) {
 }
 function editerTache(t, service, recharger, cols) {
   const D = Object.assign({ checklist: [], liens: [] }, t.donnees || {});
-  const titre = el('input', { value: t.titre, className: 'page-titre' }), details = el('textarea', { value: t.details || '', placeholder: 'Écris ici : idées, texte du post, consignes… (comme une page Notion)', className: 'page-texte' });
+  const titre = el('input', { value: t.titre, className: 'page-titre' }), details = el('textarea', { riche: true, value: t.details || '', placeholder: 'Écris ici : idées, texte du post, consignes… (comme une page Notion)', className: 'page-texte' });
   const ech = el('input', { type: 'date', value: t.echeance || '' }), deb = el('input', { type: 'date', value: t.debut || '' });
   const qui = el('select', {}, QUI.map(([k, n]) => el('option', { value: k, selected: t.qui === k }, n)));
   const col = el('select', {}, (cols || COLS_KANBAN).map(([k, n]) => el('option', { value: k, selected: t.colonne === k }, n)));
@@ -3147,7 +3210,7 @@ async function ouvrirFiche(f) {
   const blocNotes = el('div', { className: 'bloc' }, el('h3', {}, 'Historique des échanges'));
   let blocRappels = null, blocPieces = null;
   if (!nouveau) {
-    const zone = el('textarea', { placeholder: 'Ce qui s’est dit, ce qui a été décidé…', maxLength: 4000 });
+    const zone = el('textarea', { riche: true, placeholder: 'Ce qui s’est dit, ce qui a été décidé…', maxLength: 4000 });
     const type = el('select', { style: 'max-width:170px' }, Object.entries(TYPES).map(([k, [ic, t]]) => el('option', { value: k }, ic + ' ' + t)));
     const quand = el('input', { type: 'date', value: aujourdhui(), style: 'max-width:170px' });
     const privee = proprio() ? el('input', { type: 'checkbox', style: 'width:auto' }) : null;
