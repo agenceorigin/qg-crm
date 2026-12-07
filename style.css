@@ -1066,3 +1066,10 @@ button.jr-chiffre{font:inherit;color:inherit;text-align:left;cursor:pointer;tran
 button.jr-chiffre:hover{transform:translateY(-2px);box-shadow:0 8px 20px #0000000F}
 .jr-chiffre.actif{border-color:#7A4A2E;box-shadow:0 0 0 2px #7A4A2E33}
 .jr-filtre{align-self:flex-start;border:1px solid;border-radius:99px;padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer;color:inherit}
+.micro-flottant{position:fixed;z-index:300;width:34px;height:34px;border-radius:50%;border:1px solid #E7E1DA;background:#FFF;cursor:pointer;font-size:16px;display:grid;place-items:center;box-shadow:0 2px 8px #0000001A;transition:transform .12s}
+.micro-flottant:hover{transform:scale(1.08)}
+.micro-flottant.ecoute{background:#D64545;border-color:#D64545;animation:microPulse 1.2s infinite}
+@keyframes microPulse{0%{box-shadow:0 0 0 0 #D6454566}70%{box-shadow:0 0 0 12px #D6454500}100%{box-shadow:0 0 0 0 #D6454500}}
+.micro-bulle{position:fixed;z-index:300;max-width:300px;background:#1F2937;color:#FFF;font-size:13px;padding:7px 11px;border-radius:12px;box-shadow:0 6px 18px #0003}
+input.avec-micro,textarea.avec-micro{padding-right:46px}
+html.sombre .micro-flottant{background:#26262B;border-color:#3A3A40}

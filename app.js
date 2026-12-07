@@ -46,6 +46,50 @@ function boutonTheme() {
     [['clair', '☀️ Clair'], ['sombre', '🌙 Sombre']].map(([k, txt]) => el('button', { className: t === k ? 'actif' : '', 'aria-pressed': String(t === k), onclick: () => { try { localStorage.setItem('qg_theme', k); } catch (e) {} appliquerTheme(); rendu(); } }, txt)));
 }
 
+/* ---------- dictée vocale : un micro sur chaque champ à remplir (reconnaissance du navigateur, gratuite) ---------- */
+(() => {
+  const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Reco) return;
+  const micro = el('button', { type: 'button', className: 'micro-flottant', 'aria-label': 'Dicter', title: 'Dicter : parle, j’écris', hidden: true }, '🎙️');
+  const bulle = el('div', { className: 'micro-bulle', hidden: true });
+  document.body.append(micro, bulle);
+  let champ = null, reco = null, ecoute = false;
+  const eligible = (n) => n && !n.readOnly && !n.disabled && (n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && ['text', 'search', ''].includes(n.getAttribute('type') || '')));
+  const placer = () => {
+    if (!champ || !document.body.contains(champ)) { if (!ecoute) micro.hidden = true; return; }
+    const r = champ.getBoundingClientRect(), t = 34;
+    micro.style.left = (r.right - t - 6) + 'px';
+    micro.style.top = (champ.tagName === 'TEXTAREA' ? r.bottom - t - 6 : r.top + (r.height - t) / 2) + 'px';
+    bulle.style.left = Math.max(8, r.right - 300) + 'px'; bulle.style.top = (parseFloat(micro.style.top) - 48) + 'px';
+    micro.hidden = false;
+  };
+  document.addEventListener('focusin', (e) => { if (eligible(e.target)) { if (ecoute && champ !== e.target) reco.stop(); champ = e.target; champ.classList.add('avec-micro'); placer(); } });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!ecoute && !eligible(document.activeElement)) micro.hidden = true; }, 200));
+  window.addEventListener('scroll', placer, true); window.addEventListener('resize', placer);
+  micro.addEventListener('mousedown', (e) => e.preventDefault());
+  const inserer = (texte) => {
+    if (!champ || !texte) return;
+    const v = champ.value, d = champ.selectionStart != null ? champ.selectionStart : v.length, f = champ.selectionEnd != null ? champ.selectionEnd : d;
+    const avant = v.slice(0, d), sep = avant && !/\s$/.test(avant) ? ' ' : '';
+    const debutPhrase = !avant.trim() || /[.!?]\s*$/.test(avant);
+    const t = debutPhrase ? texte.charAt(0).toUpperCase() + texte.slice(1) : texte;
+    champ.value = avant + sep + t + v.slice(f);
+    const pos = (avant + sep + t).length; try { champ.setSelectionRange(pos, pos); } catch (e) { /* champ sans sélection */ }
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  micro.addEventListener('click', () => {
+    if (ecoute) { reco.stop(); return; }
+    if (!champ) return;
+    reco = new Reco(); reco.lang = 'fr-FR'; reco.continuous = true; reco.interimResults = true;
+    reco.onresult = (e) => { let inter = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) inserer(r[0].transcript.trim()); else inter += r[0].transcript; }
+      bulle.textContent = inter ? '🎙️ ' + inter : ''; bulle.hidden = !inter; placer(); };
+    reco.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') alert('Pour dicter, autorise le micro pour Mon QG (une fenêtre te le demande, ou dans les réglages du navigateur).'); };
+    reco.onend = () => { ecoute = false; micro.classList.remove('ecoute'); micro.title = 'Dicter : parle, j’écris'; bulle.hidden = true; };
+    try { reco.start(); ecoute = true; micro.classList.add('ecoute'); micro.title = 'J’écoute… clique pour arrêter'; placer(); } catch (e) { console.error(e); }
+  });
+})();
+
 /* ---------- inactivité : déconnexion automatique ---------- */
 let minuteur;
 const confiance = () => { try { return localStorage.getItem('qg_appareil_confiance') !== '0'; } catch (e) { return true; } }; // connectée en permanence par défaut ; coupable dans le menu
