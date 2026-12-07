@@ -1778,17 +1778,18 @@ async function pageEspaces() {
     const F = etat.releves.finances_festival || null, Sy = (F && F.synthese) || {};
     const budgetVide = !F || !(F.postes || []).some((x) => x.prevu || x.depense) && !Object.values(Sy).some((v) => typeof v === 'number' && v);
     const tf = R.reduce((a, m) => a + m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length, 0), tt = R.reduce((a, m) => a + m.etapes.length, 0);
-    corps = [
+    const allerOnglet = (o) => () => { etat.ongletFest = o; rendu(); window.scrollTo(0, 0); };
+    const tous = [
       el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#7A3E28' }, 'Festival Ours en Scène'), el('h1', { className: 'hero-titre' }, 'Un chef de projet par commission'),
         el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 14px' }, comm.length + ' commissions, une prochaine étape chacune · ' + (D.lieu || 'Aix-les-Bains') + ' · 20 et 21 août 2027 (à confirmer)'),
         el('div', { className: 'ligne' }, el('button', { className: 'btn', style: 'background:#B5573A', onclick: () => { etat.page = 'cr'; etat.crEspace = 'festival'; rendu(); } }, 'Compte rendu de l’AG'), lienCrm)),
       el('section', { className: 'stats-esp' },
-        carteStat('Avant le festival', el('span', { style: 'font-size:14px' }, '20 et 21 août 2027'), { sombre: true, clic: versBloc('retro'), anneau: anneau(j != null ? 1 - j / 365 : 0, '#D9603B', '#4A2F48', j != null ? 'J-' + j : '–', 88, true) }),
-        carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#D9603B', clic: versBloc('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#D9603B', '#F7E4D8', String(nbPrio)) }),
-        carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#D9603B', clic: versBloc('retro') }),
-        carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#D9603B' : '#F0E3D9') })))], { accent: '#D9603B', clic: versBloc('commissions') }),
+        carteStat('Avant le festival', el('span', { style: 'font-size:14px' }, '20 et 21 août 2027'), { sombre: true, clic: allerOnglet('retro'), anneau: anneau(j != null ? 1 - j / 365 : 0, '#D9603B', '#4A2F48', j != null ? 'J-' + j : '–', 88, true) }),
+        carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#D9603B', clic: allerOnglet('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#D9603B', '#F7E4D8', String(nbPrio)) }),
+        carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#D9603B', clic: allerOnglet('retro') }),
+        carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#D9603B' : '#F0E3D9') })))], { accent: '#D9603B', clic: allerOnglet('commissions') }),
         (() => { const P = D.partenaires_2027; if (!P || !(P.offres || []).length) return null; const C = calculPartenaires(P), p = C.potentiel ? C.vendu / C.potentiel : 0;
-          return carteStat('Partenaires 2027', el('span', { className: 'info' }, euros(C.vendu) + ' sur ' + euros(C.potentiel) + ' · ' + C.nbLibres + ' places libres'), { accent: '#D9603B', clic: versBloc('partenaires'), anneau: anneau(p, '#D9603B', '#F7E4D8', Math.round(p * 100) + ' %') }); })(),
+          return carteStat('Partenaires 2027', el('span', { className: 'info' }, euros(C.vendu) + ' sur ' + euros(C.potentiel) + ' · ' + C.nbLibres + ' places libres'), { accent: '#D9603B', clic: allerOnglet('partenaires'), anneau: anneau(p, '#D9603B', '#F7E4D8', Math.round(p * 100) + ' %') }); })(),
         carteReseaux(M, ['oes', 'ours'], '#D9603B')),
       el('div', { id: 'budget' }), bloc('Budget 2027', F ? luLe({ lu: F.__lu }) : 'pas encore relevé',
         budgetVide ? el('p', { className: 'info' }, 'Le budget 2027 est encore vide dans ton classeur « Ours en Scène 2027 · recettes, dépenses et factures ». Dès que tu le remplis, les graphiques apparaissent ici (copie chaque matin).') : [
@@ -1810,6 +1811,13 @@ async function pageEspaces() {
           return el('div', { className: 'retro-mois' + (i === ic ? ' actuel' : '') }, el('p', { className: 'retro-nom' }, m.mois.replace(/ 20\d\d$/, ''), i === ic ? el('span', { style: 'color:#D9603B' }, ' · maintenant') : null),
             el('div', { className: 'retro-barre' }, el('i', { style: 'width:' + (m.etapes.length ? fa / m.etapes.length * 100 : 0) + '%' })),
             m.etapes.map((e) => el('label', { className: 'retro-etape' + (faits['r:' + m.mois + ':' + e] ? ' faite' : '') }, el('input', { type: 'checkbox', checked: !!faits['r:' + m.mois + ':' + e], onchange: () => basculer('r:' + m.mois + ':' + e) }), el('span', {}, e)))); }))))];
+    const [hero, stats, , budget, part, grille, retro] = tous;
+    const Pp = D.partenaires_2027, Cp = Pp && (Pp.offres || []).length ? calculPartenaires(Pp) : null;
+    const ONG = [['commissions', '🧭 Commissions', comm.length], ['partenaires', '🤝 Partenaires', Cp ? Math.round(Cp.potentiel ? Cp.vendu / Cp.potentiel * 100 : 0) + ' %' : null], ['budget', '💶 Budget', null], ['retro', '🗓️ Rétroplanning', tf + '/' + tt]];
+    const ong = ONG.some(([x]) => x === etat.ongletFest) ? etat.ongletFest : 'commissions';
+    const nav = el('nav', { className: 'onglets onglets-fest', 'aria-label': 'Rubriques du festival' }, ONG.map(([x, t, n]) => el('button', { type: 'button', className: 'onglet', 'aria-pressed': String(ong === x), style: ong === x ? 'background:#B5573A;color:#FFFFFF;border-color:#B5573A' : '', onclick: allerOnglet(x) }, t, n != null ? el('span', { className: 'onglet-n' }, String(n)) : null)));
+    corps = [hero, nav, ...({ commissions: [grille, stats], partenaires: [part || el('p', { className: 'info' }, 'Aucune offre partenaire chargée.')], budget: [budget], retro: [retro] })[ong]];
+
   } else if (k === 'brasserie') {
     const E = D.etiquettes || {};
     const jE = E.livraison ? Math.ceil((new Date(E.livraison + 'T12:00:00') - new Date()) / 86400000) : null;

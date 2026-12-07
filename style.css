@@ -1126,3 +1126,6 @@ html.sombre .rdv-points button{background:#2F2F35}
 .part-vente{flex-direction:row !important;align-items:center;gap:10px;width:100%;background:none;border:0;border-top:1px solid #F5F5F7;cursor:pointer;font:inherit;color:inherit;padding:8px 0}
 .champ{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}.champ span{font-size:12.5px;color:#6B7280}
 html.sombre .part-cases i{background:#3A3A40}html.sombre .part-vente{border-color:#2A2A30}
+
+.onglets-fest{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}.onglets-fest .onglet{font-size:15px;font-weight:600;padding:10px 16px;min-height:44px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.onglet-n{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.07)}.onglets-fest .onglet[aria-pressed="true"] .onglet-n{background:rgba(255,255,255,.25)}
