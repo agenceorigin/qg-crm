@@ -1625,6 +1625,133 @@ async function pageReseaux() {
 }
 
 
+/* ---------- Festival : offres partenaires (stock des emplacements, ventes, historique des prix) ----------
+   Données : espaces_contenu (cle 'festival') → donnees.partenaires_2027 = { source, offres, pools, ventes, prix_historique, questions }.
+   offre : { n, nom, prix, fam, stock (null = quantité à clarifier), band (banderoles par vente), unite, el, prend ({ pool: nb } pour un stock partagé) } */
+const ST_PART = { libre: ['Libre', '#F3F4F6', '#374151'], option: ['En option', '#FEF3C7', '#92400E'], confirme: ['Réservé', '#FDE7DF', '#9A3412'], paye: ['Payé', '#7A4A2E', '#FFFFFF'], complet: ['Complet', '#E5E7EB', '#4B5563'], flou: ['Quantité ?', '#FFF1EC', '#B5573A'] };
+const FAM_PART = [['tout', 'Tout'], ['band', 'Banderoles'], ['scene', 'Scène'], ['ecran', 'Écrans'], ['video', 'Vidéo & live'], ['web', 'Réseaux'], ['objet', 'Objets & accès']];
+const HOSPI_PART = { 500: [2, 1], 800: [3, 1], 1000: [4, 1], 1500: [6, 1], 2000: [8, 1], 2500: [10, 1], 3000: [12, 2], 4000: [16, 2], 5000: [20, 2], 6000: [22, 2], 8000: [32, 4], 10000: [36, 4] };
+function calculPartenaires(P) {
+  const offres = P.offres || [], pools = P.pools || {}, ventes = P.ventes || [];
+  const ventesDe = (n) => ventes.filter((v) => v.offre === n);
+  const qte = (n) => ventesDe(n).reduce((s, v) => s + (Number(v.qte) || 1), 0);
+  const usage = {}; Object.keys(pools).forEach((k) => { usage[k] = 0; });
+  offres.filter((o) => o.prend).forEach((o) => { const q = qte(o.n); Object.keys(o.prend).forEach((k) => { usage[k] = (usage[k] || 0) + o.prend[k] * q; }); });
+  const parPool = (o, base) => Math.min(...Object.keys(o.prend).map((k) => Math.floor(((pools[k] || 0) - (base ? 0 : usage[k] || 0)) / o.prend[k])));
+  const restant = (o) => o.prend ? Math.max(0, parPool(o, false)) : o.stock == null ? null : o.stock - qte(o.n);
+  const total = (o) => o.prend ? parPool(o, true) : o.stock;
+  const statut = (o) => { const r = restant(o), vs = ventesDe(o.n);
+    if (r === 0) return !vs.length ? 'complet' : vs.every((v) => v.statut === 'paye') ? 'paye' : 'confirme';
+    if (vs.some((v) => v.statut === 'option')) return 'option';
+    if (vs.length) return 'confirme';
+    return r == null ? 'flou' : 'libre'; };
+  const connues = offres.filter((o) => !o.prend && o.stock != null);
+  const sommePools = Object.values(pools).reduce((a, b) => a + b, 0), usePools = Object.values(usage).reduce((a, b) => a + b, 0);
+  const vendu = ventes.filter((v) => v.statut !== 'option').reduce((s, v) => s + (Number(v.montant) || 0), 0);
+  const encaisse = ventes.reduce((s, v) => s + (v.statut === 'paye' ? (Number(v.encaisse) || Number(v.montant) || 0) : (Number(v.encaisse) || 0)), 0);
+  const band = (o) => o && o.band ? o.band : 0;
+  return { offres, ventes, ventesDe, restant, total, statut, vendu, encaisse,
+    potentiel: connues.reduce((s, o) => s + o.stock * o.prix, 0) + (Number(P.max_pools) || 0),
+    nbTotal: connues.reduce((s, o) => s + o.stock, 0) + sommePools,
+    nbLibres: connues.reduce((s, o) => s + Math.max(0, restant(o)), 0) + Math.max(0, sommePools - usePools),
+    nbOptions: ventes.filter((v) => v.statut === 'option').length,
+    bandTotal: connues.reduce((s, o) => s + band(o) * o.stock, 0),
+    bandVendues: ventes.filter((v) => v.statut !== 'option').reduce((s, v) => s + band(offres.find((o) => o.n === v.offre)) * (Number(v.qte) || 1), 0),
+    nbFlou: offres.filter((o) => !o.prend && o.stock == null).length };
+}
+async function sauverPartenaires(modif) { // relit la ligne juste avant d'écrire, pour ne rien écraser
+  const { data, error } = await sb.from('espaces_contenu').select('donnees').eq('cle', 'festival').maybeSingle();
+  if (error || !data) { alerteErreur(error || { message: 'Contenu du festival introuvable' }); return false; }
+  const D = Object.assign({}, data.donnees || {}); const P = Object.assign({ ventes: [], historique: [] }, D.partenaires_2027 || {});
+  modif(P); P.maj_le = new Date().toISOString(); D.partenaires_2027 = P;
+  const { error: e2 } = await sb.from('espaces_contenu').update({ donnees: D }).eq('cle', 'festival');
+  if (e2) { alerteErreur(e2); return false; }
+  return true;
+}
+async function noterVentePartenaire(P, offreChoisie, vente) {
+  const { data: fiches } = await sb.from('fiches_vue').select('id, nom').eq('espace', 'festival').eq('archivee', false).order('nom');
+  const v = vente || {};
+  const idListe = 'liste-partenaires-oes';
+  const fEnt = el('input', { value: v.entreprise || '', list: idListe, placeholder: 'Nom de l’entreprise', required: true });
+  const fOffre = el('select', {}, (P.offres || []).map((o) => el('option', { value: String(o.n), selected: (v.offre || offreChoisie) === o.n }, String(o.n).padStart(2, '0') + ' · ' + o.nom + ' · ' + euros(o.prix))));
+  const fQte = el('input', { type: 'number', min: '1', step: '1', value: String(v.qte || 1) });
+  const fMontant = el('input', { type: 'number', min: '0', step: '50', value: String(v.montant || '') });
+  const fStatut = el('select', {}, [['option', 'En option (pas encore signé)'], ['confirme', 'Réservé (convention signée)'], ['paye', 'Payé']].map(([k, t]) => el('option', { value: k, selected: (v.statut || 'option') === k }, t)));
+  const fEnc = el('input', { type: 'number', min: '0', step: '50', value: String(v.encaisse || ''), placeholder: 'si paiement partiel' });
+  const fDate = el('input', { type: 'date', value: v.date || aujourdhui() });
+  const fNote = el('input', { value: v.note || '', placeholder: 'Facultatif' });
+  const err = el('p', { className: 'info', style: 'color:#9B2C1F;margin:0' });
+  const prixAuto = () => { const o = (P.offres || []).find((x) => x.n === Number(fOffre.value)); if (o) fMontant.value = String(o.prix * (Number(fQte.value) || 1)); };
+  fOffre.addEventListener('change', prixAuto); fQte.addEventListener('change', prixAuto); if (!v.montant) prixAuto();
+  const champ = (t, n) => el('label', { className: 'champ' }, el('span', {}, t), n);
+  const enregistrer = async () => {
+    const ent = fEnt.value.trim(); if (!ent) { err.textContent = 'Indique l’entreprise.'; return; }
+    const fi = (fiches || []).find((x) => normNom(x.nom) === normNom(ent));
+    const n = { id: v.id || ('v' + Date.now()), date: fDate.value || aujourdhui(), entreprise: ent, fiche_id: fi ? fi.id : (v.fiche_id || null), offre: Number(fOffre.value), qte: Math.max(1, Number(fQte.value) || 1), montant: Number(fMontant.value) || 0, statut: fStatut.value, encaisse: Number(fEnc.value) || 0, note: fNote.value.trim() || null };
+    const o = (P.offres || []).find((x) => x.n === n.offre), nomO = String(n.offre).padStart(2, '0') + ' · ' + (o ? o.nom : '');
+    const ok = await sauverPartenaires((Q) => {
+      Q.ventes = (Q.ventes || []).filter((x) => x.id !== n.id).concat([n]);
+      Q.historique = (Q.historique || []).concat([{ quand: new Date().toISOString(), quoi: (vente ? 'Vente modifiée' : 'Vente notée') + ' · ' + ent + ' · ' + nomO + ' · ' + euros(n.montant) + ' · ' + ST_PART[n.statut][0] }]);
+    });
+    if (ok) { fermer(); rendu(); }
+  };
+  const supprimer = vente ? el('button', { type: 'button', className: 'btn btn-danger', onclick: async () => { if (!confirm('Retirer cette vente ?')) return;
+    if (await sauverPartenaires((Q) => { Q.ventes = (Q.ventes || []).filter((x) => x.id !== v.id); Q.historique = (Q.historique || []).concat([{ quand: new Date().toISOString(), quoi: 'Vente retirée · ' + v.entreprise + ' · offre ' + v.offre }]); })) { fermer(); rendu(); } } }, 'Retirer') : null;
+  const fermer = panneau(vente ? 'Modifier la vente' : 'Noter une vente', 'Partenaires 2027',
+    el('div', { className: 'pile' }, el('datalist', { id: idListe }, (fiches || []).map((x) => el('option', { value: x.nom }))),
+      champ('Entreprise', fEnt), champ('Offre', fOffre), el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap' }, champ('Quantité', fQte), champ('Montant TTC (€)', fMontant)),
+      champ('Où en est-on ?', fStatut), el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap' }, champ('Déjà encaissé (€)', fEnc), champ('Date', fDate)), champ('Note', fNote), err),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;width:100%' }, supprimer || el('span'), el('button', { type: 'button', className: 'btn', style: 'background:#B5573A', onclick: enregistrer }, 'Enregistrer')));
+}
+function blocPartenaires2027(D) {
+  const P = D.partenaires_2027;
+  if (!P || !(P.offres || []).length) return null;
+  const C = calculPartenaires(P), fam = etat.famPart || 'tout', dispo = !!etat.dispoPart;
+  const pct = C.potentiel ? Math.min(1, C.vendu / C.potentiel) : 0;
+  const lignes = C.offres.filter((o) => fam === 'tout' || o.fam === fam).filter((o) => { const r = C.restant(o); return !dispo || r == null || r > 0; }).map((o) => {
+    const r = C.restant(o), t = C.total(o), s = ST_PART[C.statut(o)], h = HOSPI_PART[o.prix] || [0, 0], vs = C.ventesDe(o.n);
+    const unite = o.unite || 'emplacement';
+    const reste = r == null ? 'quantité à clarifier' : t === 1 ? (r ? 'disponible' : 'vendu') : r + ' sur ' + t + ' ' + unite + (t > 1 ? 's' : '');
+    const cases = t == null ? null : el('span', { className: 'part-cases', 'aria-hidden': 'true' }, Array.from({ length: Math.min(t, 10) }, (_, i) => el('i', { className: i < t - r ? 'pris' : '' })));
+    return { cellules: [el('b', { className: 'part-num' }, String(o.n).padStart(2, '0')), el('div', {}, el('b', {}, o.nom), el('div', { className: 'info' }, o.el || '')), el('b', {}, euros(o.prix)),
+      el('div', {}, cases, el('span', { className: 'info' }, reste)), el('span', { className: 'pastille', style: 'background:' + s[1] + ';color:' + s[2] }, s[0])],
+      detail: el('div', { className: 'part-detail' },
+        el('div', {}, el('span', { className: 'info' }, 'Mécénat / sponsoring'), el('p', {}, euros(o.prix - 50) + ' + 50 €')),
+        el('div', {}, el('span', { className: 'info' }, 'Contreparties'), el('p', {}, h[0] + ' invitations · ' + h[1] + ' parking' + (h[1] > 1 ? 's' : ''))),
+        o.band ? el('div', {}, el('span', { className: 'info' }, 'À produire'), el('p', {}, o.band + ' banderole' + (o.band > 1 ? 's' : '') + ' par vente')) : null,
+        el('div', {}, el('span', { className: 'info' }, 'Acheteurs'), el('p', {}, vs.length ? vs.map((v) => v.entreprise + ' (' + ST_PART[v.statut][0].toLowerCase() + ')').join(', ') : 'Personne pour l’instant')),
+        r !== 0 ? el('button', { type: 'button', className: 'btn btn-l mini', onclick: () => noterVentePartenaire(P, o.n) }, '+ Noter une vente') : null) };
+  });
+  const journal = (P.ventes || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+  const hist = (P.prix_historique || []);
+  return el('section', { className: 'bloc blanc', id: 'partenaires' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Offres partenaires 2027'),
+      el('div', { className: 'ligne', style: 'gap:8px' }, el('span', { className: 'info' }, P.source || ''), el('button', { type: 'button', className: 'btn', style: 'background:#B5573A', onclick: () => noterVentePartenaire(P) }, '+ Noter une vente'))),
+    el('div', { className: 'tuiles' },
+      el('div', { className: 'tuile' }, el('span', {}, 'Vendu'), el('b', {}, euros(C.vendu)), el('span', {}, 'sur ' + euros(C.potentiel) + ' possibles · ' + Math.round(pct * 100) + ' %')),
+      el('div', { className: 'tuile' }, el('span', {}, 'Encaissé'), el('b', {}, euros(C.encaisse)), el('span', {}, euros(Math.max(0, C.vendu - C.encaisse)) + ' à encaisser')),
+      el('div', { className: 'tuile' }, el('span', {}, 'Emplacements libres'), el('b', {}, C.nbLibres + ' / ' + C.nbTotal), el('span', {}, C.nbOptions + ' en option')),
+      el('div', { className: 'tuile' }, el('span', {}, 'Banderoles vendues'), el('b', {}, C.bandVendues + ' / ' + C.bandTotal), el('span', {}, C.nbFlou + ' offres sans quantité, hors total'))),
+    el('div', { className: 'jauge-fond', style: 'margin:4px 0 2px' }, el('i', { style: 'width:' + Math.round(pct * 100) + '%;background:#B5573A' })),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;gap:8px' },
+      el('div', { className: 'ligne', style: 'gap:6px' }, FAM_PART.map(([k, t]) => el('button', { type: 'button', className: 'onglet', 'aria-pressed': String(fam === k), style: fam === k ? 'background:#B5573A' : '', onclick: () => { etat.famPart = k; rendu(); } }, t))),
+      el('label', { className: 'ligne', style: 'gap:6px;cursor:pointer' }, el('input', { type: 'checkbox', checked: dispo, style: 'width:auto', onchange: (e) => { etat.dispoPart = e.target.checked; rendu(); } }), el('span', { className: 'info' }, 'Seulement le disponible'))),
+    tableauNotion([['N°', '52px'], ['Offre'], ['Prix TTC', '110px'], ['Restant', '190px'], ['Statut', '120px']], lignes, 'Rien avec ce filtre.'),
+    el('div', { className: 'grille-cartes' },
+      el('div', { className: 'carte' }, el('b', {}, 'Journal des ventes'),
+        journal.length ? el('div', { className: 'pile', style: 'gap:6px' }, journal.map((v) => { const o = C.offres.find((x) => x.n === v.offre) || {}; const s = ST_PART[v.statut] || ST_PART.option;
+          return el('button', { type: 'button', className: 'ligne-info part-vente', onclick: () => noterVentePartenaire(P, v.offre, v) }, el('span', { className: 'info', style: 'width:52px;flex:none' }, dateCourte(v.date)),
+            el('span', { style: 'flex:1;min-width:0;text-align:left' }, el('b', {}, v.entreprise), el('br'), el('span', { className: 'info' }, String(v.offre).padStart(2, '0') + ' · ' + (o.nom || '') + ((v.qte || 1) > 1 ? ' × ' + v.qte : ''))),
+            el('span', { style: 'text-align:right' }, el('b', {}, euros(v.montant)), el('br'), el('span', { className: 'pastille', style: 'background:' + s[1] + ';color:' + s[2] }, s[0]))); }))
+          : el('p', { className: 'info', style: 'margin:0' }, 'Aucune vente 2027 pour l’instant.')),
+      el('div', { className: 'carte' }, el('b', {}, 'Historique des prix'),
+        el('div', { className: 'pile', style: 'gap:8px' }, hist.map((x) => el('div', {}, el('div', { className: 'ligne', style: 'justify-content:space-between;flex-wrap:nowrap' }, el('span', {}, x.quoi), el('b', { style: 'flex:none;color:' + (x.sens < 0 ? '#B45309' : x.sens > 0 ? '#7A4A2E' : '#6B7280') }, x.ecart || '')), el('span', { className: 'info' }, x.quand + ' · ' + x.detail))))),
+      (P.questions || []).length ? el('div', { className: 'carte' }, el('b', {}, 'À clarifier avant de vendre'),
+        el('div', { className: 'pile', style: 'gap:6px' }, P.questions.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, q.n + ' '), q.t)))) : null),
+    (P.historique || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Historique des modifications (' + P.historique.length + ')'),
+      el('div', { className: 'pile', style: 'gap:4px;margin-top:8px' }, P.historique.slice().reverse().map((x) => el('p', { className: 'info', style: 'margin:0' }, heureCourte(x.quand) + ' · ' + x.quoi)))) : null);
+}
+
 /* ---------- espaces : Festival, Brasserie, Agence ---------- */
 async function pageEspaces() {
   const k = etat.espacePage || 'festival';
@@ -1658,6 +1785,8 @@ async function pageEspaces() {
         carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#D9603B', clic: versBloc('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#D9603B', '#F7E4D8', String(nbPrio)) }),
         carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#D9603B', clic: versBloc('retro') }),
         carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#D9603B' : '#F0E3D9') })))], { accent: '#D9603B', clic: versBloc('commissions') }),
+        (() => { const P = D.partenaires_2027; if (!P || !(P.offres || []).length) return null; const C = calculPartenaires(P), p = C.potentiel ? C.vendu / C.potentiel : 0;
+          return carteStat('Partenaires 2027', el('span', { className: 'info' }, euros(C.vendu) + ' sur ' + euros(C.potentiel) + ' · ' + C.nbLibres + ' places libres'), { accent: '#D9603B', clic: versBloc('partenaires'), anneau: anneau(p, '#D9603B', '#F7E4D8', Math.round(p * 100) + ' %') }); })(),
         carteReseaux(M, ['oes', 'ours'], '#D9603B')),
       el('div', { id: 'budget' }), bloc('Budget 2027', F ? luLe({ lu: F.__lu }) : 'pas encore relevé',
         budgetVide ? el('p', { className: 'info' }, 'Le budget 2027 est encore vide dans ton classeur « Ours en Scène 2027 · recettes, dépenses et factures ». Dès que tu le remplis, les graphiques apparaissent ici (copie chaque matin).') : [
@@ -1666,6 +1795,7 @@ async function pageEspaces() {
             el('div', { className: 'tuile' + (Sy.factures_retard ? ' retard' : '') }, el('span', {}, 'Factures en retard'), el('b', {}, String(Sy.factures_retard || 0))), el('div', { className: 'tuile' }, el('span', {}, 'Reçus fiscaux à faire'), el('b', {}, String(Sy.recus_a_faire || 0)))),
           barresBudget((F.postes || []).filter((x) => x.prevu || x.depense), '#B5573A')],
         el('a', { href: 'https://claude.ai/artifact/TA3T8pd4MRPfoamvxC2X6B', target: '_blank', rel: 'noopener', className: 'info' }, 'Ouvrir le classeur des finances ↗')),
+      blocPartenaires2027(D),
       el('section', { className: 'grille-commissions', id: 'commissions' }, comm.map((x, i) => { const ic2 = ICOS[x.nom] || ['⭐', '#F3F4F6'];
         return el('article', { className: 'commission', title: x.mission || '' },
           el('div', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap' }, el('span', { className: 'com-ico', style: 'background:' + ic2[1] }, ic2[0]),
