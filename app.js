@@ -57,7 +57,7 @@ function boutonTheme() {
   const eligible = (n) => n && !n.readOnly && !n.disabled && (n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && ['text', 'search', ''].includes(n.getAttribute('type') || '')));
   const placer = () => {
     if (!champ || !document.body.contains(champ)) { if (!ecoute) micro.hidden = true; return; }
-    const r = champ.getBoundingClientRect(), t = 34;
+    const r = champ.getBoundingClientRect(), t = 34; if (!r.width) { micro.hidden = true; return; }
     micro.style.left = (r.right - t - 6) + 'px';
     micro.style.top = (champ.tagName === 'TEXTAREA' ? r.bottom - t - 6 : r.top + (r.height - t) / 2) + 'px';
     bulle.style.left = Math.max(8, r.right - 300) + 'px'; bulle.style.top = (parseFloat(micro.style.top) - 48) + 'px';
@@ -899,12 +899,13 @@ async function pageRdv() {
 }
 async function blocQuestionsJour() {
   const { data } = await sb.from('questions').select('a_qui, espace, echeance, statut').in('statut', ['a_poser', 'posee']);
-  const lim = ajouterJours(2), L = (data || []).filter((q) => !q.echeance || q.echeance <= lim);
+  const lim = ajouterJours(7), L = (data || []).filter((q) => !q.echeance || q.echeance <= lim);
   if (!L.length) return null;
   const P = {}; L.forEach((q) => { const p = q.a_qui || 'À définir'; (P[p] = P[p] || []).push(q); });
-  const quand = L.some((q) => q.echeance && q.echeance <= aujourdhui()) ? 'aujourd’hui' : 'ces jours-ci';
+  const proche = L.map((q) => q.echeance).filter(Boolean).sort()[0];
+  const quand = !proche || proche <= aujourdhui() ? 'aujourd’hui' : proche === ajouterJours(1) ? 'demain' : jourFr(proche).toLowerCase().replace(/^(\S+)/, '$1');
   return el('section', { className: 'qj' },
-    el('div', { className: 'qj-tete' }, el('h3', {}, '❓ Questions à poser ' + quand), el('button', { className: 'va-lire', onclick: () => { etat.page = 'questions'; rendu(); } }, 'Tout voir →')),
+    el('div', { className: 'qj-tete' }, el('h3', {}, '❓ Questions à poser · ' + quand), el('button', { className: 'va-lire', onclick: () => { etat.page = 'questions'; rendu(); } }, 'Tout voir →')),
     el('div', { className: 'qj-personnes' }, Object.entries(P).sort((a, b) => b[1].length - a[1].length).map(([p, qs]) =>
       el('button', { className: 'qj-p', onclick: () => lancerRdv(p) }, el('span', { className: 'qb-av', style: 'background:' + couleurNom(p) }, initiales(p)),
         el('span', { className: 'qj-nom' }, p.replace(/\s*\(.*\)/, ''), el('small', {}, qs.length + ' question' + (qs.length > 1 ? 's' : ''))), el('span', { className: 'qj-go' }, '▶')))));
