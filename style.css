@@ -939,3 +939,8 @@ html .page-ajout-fichier{border-color:#34343A}
   .qb-nb{background:#2E2420;color:#E5C9B5}.va-rond{background:#232327;border-color:#34343A;color:#C4C4CC}.va-lire,.va-signal{color:#D9A784}
 }
 @media (max-width:760px){.qk b{font-size:32px}.qb{grid-template-columns:1fr}}
+.qt{align-items:flex-start}.qt-ico{margin-top:2px}
+.qt-corps{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.qt-corps .qt-titre{flex:none}
+.qt-q{font-size:12.5px;line-height:1.4;color:#8A8F98;font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.qt-etat,.qt-retard{margin-top:6px}
+@media (prefers-color-scheme:dark){.qt-q{color:#9A9AA3}}

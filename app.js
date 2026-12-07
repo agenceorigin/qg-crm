@@ -737,7 +737,7 @@ async function pageQuestions() {
   const ICO_S = { posee: '⏳', repondue: '✓', abandonnee: '–' };
   const tuile = (q) => { const k = kEnt(q.espace), retard = q.echeance && q.echeance < auj && ['a_poser', 'posee'].includes(q.statut);
     return el('button', { className: 'qt qt-' + q.statut, style: '--c:' + vif(k), title: q.texte, onclick: () => ouvrirQuestion(q) },
-      el('span', { className: 'qt-ico' }, q.icone || '❓'), el('span', { className: 'qt-titre' }, titreQ(q)),
+      el('span', { className: 'qt-ico' }, q.icone || '❓'), el('span', { className: 'qt-corps' }, el('span', { className: 'qt-titre' }, titreQ(q)), q.titre ? el('small', { className: 'qt-q' }, q.texte) : null),
       ICO_S[q.statut] ? el('span', { className: 'qt-etat' }, ICO_S[q.statut]) : retard ? el('span', { className: 'qt-retard', title: 'En retard' }) : null); };
   const kpi = (n, t, cl) => el('div', { className: 'qk ' + (cl || '') }, el('b', {}, String(n)), el('span', {}, t));
   return [el('main', {}, el('div', { className: 'tableau q-page' },
