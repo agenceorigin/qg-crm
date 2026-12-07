@@ -608,81 +608,164 @@ function avecLiens(texte) {
   return out;
 }
 
-/* ---------- questions à poser : à qui, pourquoi, et la trace des réponses ---------- */
-const STATUT_Q = { a_poser: ['À poser', 'retard'], posee: ['Posée · en attente', 'tiede'], repondue: ['Répondue', 'froid'], abandonnee: ['Abandonnée', 'froid'] };
+/* ---------- panneau latéral (détail au clic) et texte mis en forme ---------- */
+function panneau(titre, surTitre, contenu, pied) {
+  const echap = (e) => { if (e.key === 'Escape') fermer(); };
+  const fermer = () => { v.remove(); document.removeEventListener('keydown', echap); };
+  const v = el('div', { className: 'pn-voile', onclick: (e) => { if (e.target === v) fermer(); } },
+    el('aside', { className: 'pn', role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
+      el('div', { className: 'pn-tete' }, el('div', { style: 'flex:1;min-width:0' }, surTitre ? el('div', { className: 'pn-sur' }, surTitre) : null, el('h2', {}, titre)),
+        el('button', { className: 'pn-x', 'aria-label': 'Fermer', onclick: fermer }, '✕')),
+      el('div', { className: 'pn-corps' }, contenu),
+      pied ? el('div', { className: 'pn-pied' }, pied) : null));
+  document.addEventListener('keydown', echap); document.body.append(v);
+  return fermer;
+}
+const MAJ_TITRE = /^[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,}$/u;
+function texteRiche(t) {
+  const src = String(t || '').trim().replace(/\n(?=\s*(✅|🔎|👉))/g, '\n\n');
+  if (!src) return null;
+  return el('div', { className: 'riche' }, src.split(/\n\s*\n/).map((b) => {
+    const lignes = b.split('\n'); let titre = null;
+    if (MAJ_TITRE.test(lignes[0].trim())) { const s = lignes.shift().trim().toLowerCase(); titre = s.charAt(0).toUpperCase() + s.slice(1); }
+    else { const m = lignes[0].match(/^\s*(✅|🔎|👉)\s*([^:«]{2,30}):\s*(.*)$/); if (m) { titre = m[1] + ' ' + m[2].trim(); lignes[0] = m[3]; } }
+    const items = []; let liste = null;
+    lignes.forEach((l) => { const s = l.trim(); if (!s) return;
+      if (/^[-•·]\s+/.test(s)) { if (!liste) { liste = el('ul', {}); items.push(liste); } liste.append(el('li', {}, avecLiens(s.replace(/^[-•·]\s+/, '')))); }
+      else { liste = null; items.push(el('p', {}, avecLiens(s))); } });
+    return el('section', { className: 'riche-bloc' }, titre ? el('h4', {}, titre) : null, items);
+  }));
+}
+const apercu = (t, n = 150) => { const s = String(t || '').replace(/(✅|🔎|👉)\s*[^:]{2,30}:\s*/g, '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function prochainPassage() { const d = new Date(), h = d.getHours(); const pas = [8, 10, 12, 14, 16, 18, 20].find((x) => x > h || (x === h && d.getMinutes() < 37)); return pas != null ? pas + ' h 37' : 'demain 8 h 37'; }
+const initiales = (n) => String(n || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).map((m) => m[0]).join('').slice(0, 2).toUpperCase();
+async function demandeAgent(texte, espace) {
+  const { data, error } = await sb.from('demandes').insert({ texte: texte.slice(0, 3900), espace: ['agence', 'festival', 'brasserie', 'veilleuse', 'perso'].includes(espace) ? espace : null }).select('id').single();
+  if (error) { alerteErreur(error); return null; } return data.id;
+}
+
+/* ---------- questions à poser : à qui, pourquoi, contexte et trace des réponses ---------- */
+const STATUT_Q = { a_poser: ['À poser', 'q-s-poser'], posee: ['En attente', 'q-s-attente'], repondue: ['Répondue', 'q-s-ok'], abandonnee: ['Abandonnée', 'q-s-off'] };
 const ENT_Q = [['festival', 'Festival'], ['brasserie', 'Brasserie'], ['agence', 'Agence'], ['perso', 'Perso']];
-async function majQuestion(q, champs, quoi) {
-  const historique = (Array.isArray(q.historique) ? q.historique : []).concat([{ quand: new Date().toISOString(), quoi }]);
+const kEnt = (e) => ENT_FIL[e] || 'perso';
+const heureCourte = (x) => { const d = new Date(x); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };
+async function majQuestion(q, champs, entree) {
+  const historique = (Array.isArray(q.historique) ? q.historique : []).concat([Object.assign({ quand: new Date().toISOString() }, entree)]);
   const { error } = await sb.from('questions').update(Object.assign({}, champs, { historique, maj_le: new Date().toISOString() })).eq('id', q.id);
-  if (error) return alerteErreur(error);
-  rendu();
+  if (error) { alerteErreur(error); return false; } return true;
+}
+async function noterReponse(q, r) {
+  const id = await demandeAgent('Camille a obtenu une réponse à une question de son QG (onglet Questions).\nQuestion : « ' + q.texte + ' »' + (q.a_qui ? ' (posée à ' + q.a_qui + ')' : '') + '.\n' +
+    (q.contexte ? 'Contexte : ' + String(q.contexte).slice(0, 1500) + '\n' : q.pourquoi ? 'Pourquoi : ' + q.pourquoi + '\n' : '') + 'Réponse obtenue : « ' + r + ' ».\n' +
+    'Mets cette réponse à profit pour faire avancer le reste du QG : 1) dis précisément ce qu’elle change (tâches à cocher, à ajouter ou à annuler ; relances à préparer ou à abandonner ; tableaux ou fiches à mettre à jour) ; 2) prépare en brouillon ce qui peut l’être ; 3) retiens l’information utile pour la suite (mémoire des agents, espace ' + (q.espace || 'tous') + '). Rien n’est envoyé ni publié, et tu ne contactes personne.', q.espace);
+  if (await majQuestion(q, { statut: 'repondue', reponse: r }, { quoi: 'Réponse notée' + (id ? ' · transmise à un agent pour avancer sur le reste du QG' : ''), demande: id || undefined })) rendu();
+}
+async function ouvrirQuestion(q) {
+  const ids = [q.demande_id, ...(q.historique || []).map((h) => h && h.demande)].filter(Boolean);
+  const { data: dems } = ids.length ? await sb.from('demandes').select('id, statut, reponse, repondu_le').in('id', ids) : { data: [] };
+  const dem = (id) => (dems || []).find((d) => d.id === id);
+  const demCtx = q.demande_id && dem(q.demande_id);
+  const derniereRep = [...(q.historique || [])].reverse().find((h) => h && h.demande && /Réponse/.test(h.quoi || ''));
+  const suiteAgent = derniereRep && dem(derniereRep.demande);
+  const k = kEnt(q.espace), s = STATUT_Q[q.statut] || STATUT_Q.a_poser;
+  const etapes = [['a_poser', 'À poser'], ['posee', 'Posée'], ['repondue', 'Répondue']], idx = etapes.findIndex(([e]) => e === q.statut);
+  const zone = el('textarea', { rows: 4, placeholder: 'Ce qu’on t’a répondu…', maxLength: 2000 }, q.reponse || '');
+  let fermer;
+  const agir = async (champs, entree) => { if (await majQuestion(q, champs, entree)) { fermer(); rendu(); } };
+  const blocRep = el('div', { className: 'q-repform', hidden: true }, zone,
+    el('p', { className: 'info', style: 'margin:0' }, '🤖 Un agent lira ta réponse pour mettre à jour le reste du QG (tâches, relances, mémoire). Tu valideras ce qu’il propose.'),
+    el('button', { className: 'btn', onclick: async () => { const r = zone.value.trim(); if (!r) return zone.focus(); fermer(); await noterReponse(q, r); } }, 'Enregistrer la réponse'));
+  const etatAgent = (d) => !d ? null : d.reponse ? texteRiche(d.reponse) : el('p', { className: 'q-attente' }, '⏳ Un agent s’en occupe : prochain passage à ' + prochainPassage() + '.');
+  const contenu = [
+    el('div', { className: 'q-meta' }, chip(k), el('span', { className: 'q-qui' }, el('span', { className: 'q-avatar' }, initiales(q.a_qui)), q.a_qui || 'Personne précise'),
+      q.echeance ? el('span', { className: 'q-date' + (q.echeance < aujourdhui() && ['a_poser', 'posee'].includes(q.statut) ? ' retard' : '') }, '📅 ' + dateFr(q.echeance)) : null),
+    q.statut === 'abandonnee' ? el('p', { className: 'q-attente' }, 'Question abandonnée.') : el('ol', { className: 'q-etapes' }, etapes.map(([, t], i) => el('li', { className: i < idx ? 'fait' : i === idx ? 'actuel' : '' }, el('span', {}, i < idx ? '✓' : String(i + 1)), t))),
+    q.reponse ? el('div', { className: 'q-carte q-carte-rep' }, el('h3', {}, '💬 La réponse'), el('p', {}, avecLiens(q.reponse))) : null,
+    suiteAgent || derniereRep ? el('div', { className: 'q-carte q-carte-agent' }, el('h3', {}, '🤖 Ce que l’agent en a fait'), etatAgent(suiteAgent) || el('p', { className: 'info' }, 'Réponse transmise.')) : null,
+    blocRep,
+    el('div', { className: 'q-carte' }, el('h3', {}, '🧭 Pourquoi cette question'),
+      q.pourquoi ? el('p', { className: 'q-pourquoi' }, q.pourquoi) : null,
+      q.contexte ? texteRiche(q.contexte) : demCtx ? etatAgent(demCtx) :
+        el('div', { className: 'pile', style: 'gap:8px' }, el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte détaillé.'),
+          el('button', { className: 'btn btn-l mini', style: 'align-self:flex-start', onclick: async () => { const id = await demandeContexte(q); if (id) { fermer(); rendu(); } } }, '🤖 Demander le contexte à un agent'))),
+    el('details', { className: 'q-carte q-hist', open: false }, el('summary', {}, '🕘 Historique · ' + (q.historique || []).length),
+      el('ol', { className: 'q-timeline' }, [...(q.historique || [])].reverse().map((h) => el('li', {}, el('b', {}, heureCourte(h.quand)), ' ', h.quoi))))];
+  const pied = [
+    q.statut === 'a_poser' ? el('button', { className: 'btn', onclick: () => agir({ statut: 'posee' }, { quoi: 'Question posée' + (q.a_qui ? ' à ' + q.a_qui : '') }) }, '✓ Je l’ai posée') : null,
+    q.statut !== 'abandonnee' ? el('button', { className: 'btn' + (q.statut === 'a_poser' ? ' btn-l' : ''), onclick: (e) => { blocRep.hidden = false; e.target.hidden = true; zone.focus(); } }, q.statut === 'repondue' ? '✎ Modifier la réponse' : '💬 Noter la réponse') : null,
+    ['a_poser', 'posee'].includes(q.statut) ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'abandonnee' }, { quoi: 'Question abandonnée' }) }, 'Plus besoin') : null,
+    q.statut !== 'a_poser' ? el('button', { className: 'btn btn-l', onclick: () => agir({ statut: 'a_poser' }, { quoi: 'Remise à poser' }) }, '↺ À reposer') : null];
+  fermer = panneau(q.texte, s[0] + (q.a_qui ? ' · ' + q.a_qui : ''), contenu, pied);
+}
+async function demandeContexte(q) {
+  const id = await demandeAgent('Contexte d’une question de mon QG (onglet Questions) : « ' + q.texte + ' »' + (q.a_qui ? ', à poser à ' + q.a_qui : '') + (q.pourquoi ? '. Ce que j’ai noté : ' + q.pourquoi : '') + '.\n' +
+    'Retrouve d’où vient cette question en cherchant dans le Drive, Notion, Gmail et le QG (tâches, journal, demandes passées), pour que dans 6 mois je comprenne encore pourquoi je la posais. Réponds avec ces titres, chacun sur sa ligne : D’OÙ ÇA VIENT, CE QU’ON SAIT, CE QUE LA RÉPONSE DÉBLOQUE, SOURCES (liens https). Ne contacte personne.', q.espace);
+  if (id) await majQuestion(q, { demande_id: id }, { quoi: 'Contexte demandé à un agent', demande: id });
+  return id;
+}
+function nouvelleQuestion(Q) {
+  const fTexte = el('textarea', { rows: 2, placeholder: 'La question à poser…', maxLength: 500 });
+  const fQui = el('input', { placeholder: 'À qui ?', maxLength: 80, list: 'liste-qui' });
+  const fPourquoi = el('textarea', { rows: 3, placeholder: 'Pourquoi tu te la poses (ce que tu sais, d’où ça vient)…', maxLength: 1500 });
+  const fEnt = el('select', {}, ENT_Q.map(([k, t]) => el('option', { value: k }, t)));
+  const fDate = el('input', { type: 'date' });
+  let fermer;
+  const ajouter = async () => { const t = fTexte.value.trim(); if (!t) return fTexte.focus();
+    const { data, error } = await sb.from('questions').insert({ texte: t, a_qui: fQui.value.trim() || null, pourquoi: fPourquoi.value.trim() || null, espace: fEnt.value, echeance: fDate.value || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] }).select('*').single();
+    if (error) return alerteErreur(error);
+    await demandeContexte(data); fermer(); rendu(); };
+  fermer = panneau('Nouvelle question', 'Questions', el('div', { className: 'pile', style: 'gap:12px' },
+    el('label', { className: 'q-champ' }, 'Question', fTexte), el('label', { className: 'q-champ' }, 'À qui', fQui),
+    el('div', { className: 'ligne', style: 'gap:10px' }, el('label', { className: 'q-champ', style: 'flex:1' }, 'Entité', fEnt), el('label', { className: 'q-champ', style: 'flex:1' }, 'Pour quand', fDate)),
+    el('label', { className: 'q-champ' }, 'Pourquoi', fPourquoi),
+    el('datalist', { id: 'liste-qui' }, [...new Set(Q.map((q) => q.a_qui).filter(Boolean))].map((p) => el('option', { value: p }))),
+    el('p', { className: 'info', style: 'margin:0' }, '🤖 Un agent complétera le contexte (d’où vient la question, ce qu’on sait, les documents liés).')),
+    [el('button', { className: 'btn', onclick: ajouter }, 'Ajouter la question')]);
+  fTexte.focus();
 }
 async function pageQuestions() {
   const { data, error } = await sb.from('questions').select('*').order('echeance', { nullsFirst: false }).order('cree_le');
-  if (error) return [el('main', {}, el('div', { className: 'tableau' }, enTete('Questions'), el('p', { className: 'vide' }, 'Les questions n’ont pas pu se charger. Recharge la page.')))];
+  if (error) return pageVide('Questions', 'Les questions n’ont pas pu se charger. Recharge la page.');
   const Q = data || [], auj = aujourdhui();
+  const ouvertes = Q.filter((q) => ['a_poser', 'posee'].includes(q.statut));
   const nb = (s) => Q.filter((q) => q.statut === s).length;
+  const utiles = Q.filter((q) => q.statut !== 'abandonnee').length, rep = nb('repondue');
   const fs = etat.filtreQ || 'ouvertes', fq = etat.filtreQui || 'tous';
   const vis = Q.filter((q) => (fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'toutes' ? true : q.statut === fs) && (fq === 'tous' || (q.a_qui || 'Personne précise') === fq));
-  const personnes = [...new Set(Q.filter((q) => ['a_poser', 'posee'].includes(q.statut)).map((q) => q.a_qui || 'Personne précise'))];
-  const heure = (x) => { const d = new Date(x); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };
-  // formulaire d'ajout
-  const fTexte = el('input', { placeholder: 'La question à poser…', maxLength: 500 });
-  const fQui = el('input', { placeholder: 'À qui ?', maxLength: 80, list: 'liste-qui', style: 'max-width:190px' });
-  const fPourquoi = el('input', { placeholder: 'Pourquoi ? (contexte)', maxLength: 500 });
-  const fEnt = el('select', { style: 'max-width:150px' }, ENT_Q.map(([k, t]) => el('option', { value: k }, t)));
-  const fDate = el('input', { type: 'date', style: 'max-width:170px' });
-  const ajouter = async () => { const t = fTexte.value.trim(); if (!t) return fTexte.focus();
-    const { error: e } = await sb.from('questions').insert({ texte: t, a_qui: fQui.value.trim() || null, pourquoi: fPourquoi.value.trim() || null, espace: fEnt.value, echeance: fDate.value || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] });
-    if (e) return alerteErreur(e); rendu(); };
-  const formulaire = bloc('Ajouter une question', null, el('div', { className: 'pile', style: 'gap:8px' },
-    fTexte, el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' }, fQui, fEnt, fDate), fPourquoi,
-    el('datalist', { id: 'liste-qui' }, [...new Set(Q.map((q) => q.a_qui).filter(Boolean))].map((p) => el('option', { value: p }))),
-    el('button', { className: 'btn', style: 'align-self:flex-start', onclick: ajouter }, 'Ajouter')));
-  // une question
-  const carte = (q) => {
-    const ouverte = etat.qReponse === q.id;
-    const zone = el('textarea', { rows: 3, placeholder: 'La réponse obtenue…', maxLength: 2000 }, q.reponse || '');
-    const s = STATUT_Q[q.statut] || STATUT_Q.a_poser;
-    const hist = Array.isArray(q.historique) ? q.historique : [];
-    return el('div', { className: 'tri-ligne' + (q.statut === 'a_poser' ? ' point-cle' : ''), style: 'flex-direction:column;align-items:stretch;gap:6px' + (['repondue', 'abandonnee'].includes(q.statut) ? ';opacity:.85' : '') },
-      el('div', { className: 'ligne', style: 'gap:8px;align-items:flex-start;flex-wrap:wrap' },
-        el('b', { style: 'flex:1;min-width:200px' }, q.texte),
-        q.espace && q.espace !== 'perso' ? chip(q.espace) : null,
-        el('span', { className: 'pastille ' + s[1] }, s[0]),
-        q.echeance && ['a_poser', 'posee'].includes(q.statut) ? el('span', { className: 'pastille ' + (q.echeance < auj ? 'retard' : 'froid') }, dateFr(q.echeance)) : null),
-      el('div', { className: 'info' }, '👤 ', el('b', {}, q.a_qui || 'Personne précise'), q.pourquoi ? ' · Pourquoi : ' + q.pourquoi : ''),
-      q.reponse && !ouverte ? el('div', { className: 'journal-texte', style: 'background:#F6F1EC;border-radius:10px;padding:8px 10px' }, '💬 ', avecLiens(q.reponse)) : null,
-      ouverte ? el('div', { className: 'pile', style: 'gap:6px' }, zone, el('div', { className: 'ligne', style: 'gap:6px' },
-        el('button', { className: 'btn mini', onclick: () => { const r = zone.value.trim(); if (!r) return zone.focus(); etat.qReponse = null; majQuestion(q, { statut: 'repondue', reponse: r }, 'Réponse notée'); } }, 'Enregistrer la réponse'),
-        el('button', { className: 'btn btn-l mini', onclick: () => { etat.qReponse = null; rendu(); } }, 'Annuler'))) : null,
-      !ouverte ? el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' },
-        q.statut === 'a_poser' ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'posee' }, 'Question posée' + (q.a_qui ? ' à ' + q.a_qui : '')) }, '✓ Posée') : null,
-        ['a_poser', 'posee', 'repondue'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.qReponse = q.id; rendu(); } }, q.statut === 'repondue' ? '✎ Modifier la réponse' : '💬 Noter la réponse') : null,
-        ['a_poser', 'posee'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'abandonnee' }, 'Question abandonnée') }, '✕ Plus besoin') : null,
-        ['posee', 'repondue', 'abandonnee'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'a_poser' }, 'Remise à poser') }, '↺ À reposer') : null) : null,
-      hist.length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Historique · ' + hist.length),
-        el('div', { className: 'pile', style: 'gap:2px;margin-top:4px' }, hist.slice().reverse().map((h) => el('div', { className: 'info' }, heure(h.quand) + ' — ' + h.quoi)))) : null);
-  };
-  // regroupées par personne
-  const groupes = {}; vis.forEach((q) => { const k = q.a_qui || 'Personne précise'; (groupes[k] = groupes[k] || []).push(q); });
-  const tuile = (t, n, k, classe) => el('button', { className: 'tuile carte-clic ' + (classe || ''), onclick: () => { etat.filtreQ = k; rendu(); } }, el('span', {}, t), el('b', {}, String(n)));
+  const personnes = {}; ouvertes.forEach((q) => { const p = q.a_qui || 'Personne précise'; (personnes[p] = personnes[p] || []).push(q); });
+  const r = 30, circ = 2 * Math.PI * r, part = utiles ? rep / utiles : 0;
+  const anneau = svgEl('svg', { viewBox: '0 0 80 80', class: 'q-anneau', role: 'img', 'aria-label': rep + ' questions répondues sur ' + utiles },
+    svgEl('circle', { cx: 40, cy: 40, r, fill: 'none', class: 'anneau-fond', 'stroke-width': 9 }),
+    part > 0 && svgEl('circle', { cx: 40, cy: 40, r, fill: 'none', stroke: '#7A4A2E', 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-dasharray': (circ * part).toFixed(1) + ' ' + circ.toFixed(1), transform: 'rotate(-90 40 40)' }),
+    svgEl('text', { x: 40, y: 45, 'text-anchor': 'middle', class: 'anneau-chiffre', style: 'font-size:17px' }, rep + '/' + utiles));
+  const ligne = (q) => { const k = kEnt(q.espace), s = STATUT_Q[q.statut] || STATUT_Q.a_poser, retard = q.echeance && q.echeance < auj && ['a_poser', 'posee'].includes(q.statut);
+    return el('button', { className: 'q-ligne', style: '--c:' + vif(k), onclick: () => ouvrirQuestion(q) },
+      el('span', { className: 'q-point', title: NOM_ENT[k] }),
+      el('span', { className: 'q-texte' }, q.texte, q.statut === 'repondue' && q.reponse ? el('small', {}, '💬 ' + apercu(q.reponse, 110)) : null),
+      el('span', { className: 'q-statut ' + s[1] }, s[0]),
+      q.echeance && ['a_poser', 'posee'].includes(q.statut) ? el('span', { className: 'q-jour' + (retard ? ' retard' : '') }, new Date(q.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) : el('span', { className: 'q-jour' }),
+      el('span', { className: 'q-fleche' }, '›')); };
+  const groupes = {}; vis.forEach((q) => { const p = q.a_qui || 'Personne précise'; (groupes[p] = groupes[p] || []).push(q); });
   return [el('main', {}, el('div', { className: 'tableau' },
-    enTete('Questions', 'Ce que tu dois demander, à qui et pourquoi — avec la trace de chaque réponse.'),
-    el('div', { className: 'tuiles' },
-      tuile('À poser', nb('a_poser'), 'a_poser', nb('a_poser') ? 'retard' : ''),
-      tuile('Posées, sans réponse', nb('posee'), 'posee'),
-      tuile('Répondues', nb('repondue'), 'repondue'),
-      tuile('Personnes à voir', personnes.length, 'ouvertes')),
-    el('div', { className: 'filtres' },
-      [['ouvertes', 'En cours'], ['a_poser', 'À poser'], ['posee', 'En attente'], ['repondue', 'Répondues'], ['abandonnee', 'Abandonnées'], ['toutes', 'Toutes']].map(([k, t]) =>
-        el('button', { className: 'filtre' + (fs === k ? ' actif' : ''), onclick: () => { etat.filtreQ = k; rendu(); } }, t))),
-    personnes.length > 1 ? el('div', { className: 'filtres' },
-      el('button', { className: 'filtre' + (fq === 'tous' ? ' actif' : ''), onclick: () => { etat.filtreQui = 'tous'; rendu(); } }, 'Tout le monde'),
-      personnes.map((p) => el('button', { className: 'filtre' + (fq === p ? ' actif' : ''), onclick: () => { etat.filtreQui = fq === p ? 'tous' : p; rendu(); } }, p + ' · ' + Q.filter((q) => ['a_poser', 'posee'].includes(q.statut) && (q.a_qui || 'Personne précise') === p).length))) : null,
-    Object.keys(groupes).length ? Object.entries(groupes).map(([p, qs]) => bloc(p, qs.length + ' question' + (qs.length > 1 ? 's' : ''), el('div', { className: 'pile', style: 'gap:8px' }, qs.map(carte))))
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap' },
+      enTete('Questions', 'Ce que tu dois demander, à qui, et pourquoi.'),
+      el('button', { className: 'btn', onclick: () => nouvelleQuestion(Q) }, '+ Nouvelle question')),
+    el('div', { className: 'q-haut' },
+      el('div', { className: 'q-progres' }, anneau, el('div', {}, el('b', {}, nb('a_poser') + ' à poser'), el('span', {}, nb('posee') + ' en attente de réponse'), el('span', {}, rep + ' répondue' + (rep > 1 ? 's' : '')))),
+      el('div', { className: 'q-personnes' }, Object.entries(personnes).sort((a, b) => b[1].length - a[1].length).map(([p, qs]) => {
+        const ents = [...new Set(qs.map((q) => kEnt(q.espace)))];
+        return el('button', { className: 'q-personne' + (fq === p ? ' actif' : ''), onclick: () => { etat.filtreQui = fq === p ? 'tous' : p; rendu(); } },
+          el('span', { className: 'q-avatar grand', style: 'background:' + vif(ents[0]) }, initiales(p)),
+          el('span', { className: 'q-p-nom' }, p.replace(/\s*\(.*\)/, ''), el('small', {}, (p.match(/\((.*)\)/) || [])[1] || ents.map((e) => NOM_ENT[e]).join(' · '))),
+          el('b', {}, String(qs.length))); }))),
+    el('div', { className: 'q-onglets' }, [['ouvertes', 'En cours', ouvertes.length], ['repondue', 'Répondues', rep], ['abandonnee', 'Abandonnées', nb('abandonnee')], ['toutes', 'Toutes', Q.length]].map(([k, t, n]) =>
+      el('button', { className: fs === k ? 'actif' : '', onclick: () => { etat.filtreQ = k; rendu(); } }, t, el('span', {}, String(n)))),
+      fq !== 'tous' ? el('button', { className: 'q-filtre-qui', onclick: () => { etat.filtreQui = 'tous'; rendu(); } }, fq.replace(/\s*\(.*\)/, '') + ' ✕') : null),
+    Object.keys(groupes).length ? Object.entries(groupes).map(([p, qs]) => el('section', { className: 'q-groupe' },
+      el('h3', {}, el('span', { className: 'q-avatar' }, initiales(p)), p, el('small', {}, qs.length + ' question' + (qs.length > 1 ? 's' : ''))),
+      el('div', { className: 'q-liste' }, qs.map(ligne))))
       : el('p', { className: 'vide' }, fs === 'ouvertes' ? 'Aucune question en cours 🎉' : 'Aucune question ici.'),
-    formulaire))];
+    el('p', { className: 'info', style: 'text-align:center;margin:4px 0 0' }, 'Clique une question pour voir son contexte, sa réponse et son historique.')))];
 }
 
 /* ---------- journal : tout ce qui s'ajoute dans le QG, dans l'ordre ---------- */
@@ -775,23 +858,51 @@ function blocNouveautes(ev) {
       el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => voir() }, 'journal →')),
     recents.length ? pastillesEnt(compteParEnt(recents), voir) : el('p', { className: 'info' }, 'Rien de nouveau.'));
 }
+function ouvrirFil(x) {
+  const k = entFil(x), d = new Date(x.q);
+  const fermer = panneau(x.qui === 'auto' ? x.type : titreCourt(x.texte, 90) || x.type, QUI_FIL[x.qui][0] + ' ' + x.type + ' · ' + NOM_ENT[k] + (isNaN(d) ? '' : ' · ' + heureCourte(x.q)),
+    el('div', { className: 'pile', style: 'gap:12px' }, x.qui === 'auto' ? detailFil(x) : texteRiche(x.long || x.texte)),
+    x.page ? [el('button', { className: 'btn', onclick: () => { fermer(); etat.page = x.page; rendu(); window.scrollTo(0, 0); } }, x.page === 'valider' ? 'Aller valider →' : 'Ouvrir la page →')] : null);
+}
 async function pageJournal() {
   await chargerReleves();
   const ev = await chargerFil(30), fe = etat.filtreEntFil || 'tout';
   const vis = ev.filter((x) => fe === 'tout' || entFil(x) === fe);
-  const parJour = {}; vis.forEach((x) => { const d = new Date(x.q); const k = isNaN(d) ? '?' : d.toLocaleDateString('fr-CA'); (parJour[k] = parJour[k] || []).push(x); });
-  const auj = aujourdhui();
+  const auj = aujourdhui(), jour = (q) => { const d = new Date(q); return isNaN(d) ? '?' : d.toLocaleDateString('fr-CA'); };
+  // dernier passage de chaque tâche automatique : s'il a un souci, il remonte en haut
+  const derniers = {}; ev.filter((x) => x.qui === 'auto').forEach((x) => { if (!derniers[x.type]) derniers[x.type] = x; });
+  const soucis = Object.values(derniers).filter((x) => !expliquerAuto(x).ok);
+  const dAuj = ev.filter((x) => jour(x.q) === auj);
+  const compte = (qui) => dAuj.filter((x) => x.qui === qui).length;
+  const parJour = {}; vis.forEach((x) => (parJour[jour(x.q)] = parJour[jour(x.q)] || []).push(x));
+  const heure = (q) => { const d = new Date(q); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(d); };
+  const ligne = (x) => { const k = entFil(x);
+    return el('button', { className: 'jr-ligne', style: '--c:' + vif(k), onclick: () => ouvrirFil(x) },
+      el('span', { className: 'jr-heure' }, heure(x.q)), el('span', { className: 'jr-point' }),
+      el('span', { className: 'jr-corps' }, el('span', { className: 'jr-type' }, QUI_FIL[x.qui][0] + ' ' + x.type + (k !== 'perso' && k !== 'auto' ? ' · ' + NOM_ENT[k] : '')), el('span', { className: 'jr-titre' }, titreCourt(x.texte, 90))),
+      el('span', { className: 'q-fleche' }, '›')); };
+  const blocAuto = (its) => { const vus = {}; its.forEach((x) => { if (!vus[x.type]) vus[x.type] = x; });
+    return el('div', { className: 'jr-auto' }, el('span', { className: 'jr-auto-titre' }, '⏰ Tâches automatiques'),
+      el('div', { className: 'jr-auto-puces' }, Object.values(vus).map((x) => { const ok = expliquerAuto(x).ok;
+        return el('button', { className: 'jr-puce ' + (ok ? 'ok' : 'pb'), onclick: () => ouvrirFil(x), title: TACHES_AUTO[x.type] || '' }, (ok ? '✓ ' : '⚠ ') + x.type, el('small', {}, heure(x.q))); }))); };
+  const nomJour = (d) => d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : jourFr(d);
   return [el('main', {}, el('div', { className: 'tableau' },
-    el('h1', { className: 'bonjour' }, 'Journal'),
-    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-      el('button', { className: 'filtre' + (fe === 'tout' ? ' actif' : ''), onclick: () => { etat.filtreEntFil = 'tout'; rendu(); } }, 'Tout · ' + ev.length),
-      pastillesEnt(compteParEnt(ev), (k) => { etat.filtreEntFil = fe === k ? 'tout' : k; rendu(); }, fe)),
-    el('p', { className: 'info', style: 'margin:0' }, '📝 ajouté dans le QG · 🤖 agents · ⏰ tâche automatique — clique une ligne pour le détail.'),
-    Object.keys(parJour).length ? Object.entries(parJour).map(([d, its]) => el('section', { className: 'bloc blanc' },
-      el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' },
-        el('h3', {}, d === auj ? 'Aujourd’hui' : d === ajouterJours(-1) ? 'Hier' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
-        fe === 'tout' ? pastillesEnt(compteParEnt(its)) : null),
-      el('div', { className: 'fil' }, its.map((x) => ligneFil(x, false))))) : el('p', { className: 'vide' }, 'Rien pour l’instant.')))];
+    enTete('Journal', 'Tout ce qui s’est passé dans ton QG, jour par jour.'),
+    el('div', { className: 'jr-chiffres' },
+      [['📝', 'Ajouté par toi', compte('qg')], ['🤖', 'Fait par les agents', compte('agent')], ['⏰', 'Tâches automatiques', compte('auto')]].map(([i, t, n]) =>
+        el('div', { className: 'jr-chiffre' }, el('span', { className: 'jr-ico' }, i), el('b', {}, String(n)), el('span', {}, t + ' aujourd’hui'))),
+      el('div', { className: 'jr-chiffre' + (soucis.length ? ' pb' : ' ok') }, el('span', { className: 'jr-ico' }, soucis.length ? '⚠' : '✓'), el('b', {}, String(soucis.length)), el('span', {}, soucis.length ? 'à regarder' : 'tout fonctionne'))),
+    soucis.length ? el('section', { className: 'jr-alerte' }, el('h3', {}, '⚠ À regarder'),
+      soucis.map((x) => { const e = expliquerAuto(x);
+        return el('button', { className: 'jr-alerte-ligne', onclick: () => ouvrirFil(x) }, el('b', {}, x.type), el('span', {}, e.aFaire[0] || 'Il y a un souci.'), el('span', { className: 'q-fleche' }, '›')); })) : null,
+    el('div', { className: 'q-onglets' },
+      el('button', { className: fe === 'tout' ? 'actif' : '', onclick: () => { etat.filtreEntFil = 'tout'; rendu(); } }, 'Tout', el('span', {}, String(ev.length))),
+      Object.entries(compteParEnt(ev)).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('button', { className: fe === k ? 'actif' : '', style: '--c:' + vif(k), onclick: () => { etat.filtreEntFil = fe === k ? 'tout' : k; rendu(); } }, el('i', { className: 'jr-dot' }), NOM_ENT[k] || k, el('span', {}, String(n))))),
+    Object.keys(parJour).length ? Object.entries(parJour).map(([d, its]) => { const autres = its.filter((x) => x.qui !== 'auto'), autos = its.filter((x) => x.qui === 'auto');
+      return el('section', { className: 'jr-jour' },
+        el('h3', {}, nomJour(d), el('small', {}, its.length + ' élément' + (its.length > 1 ? 's' : ''))),
+        el('div', { className: 'jr-liste' }, autres.map(ligne), autos.length ? blocAuto(autos) : null)); })
+      : el('p', { className: 'vide' }, 'Rien pour l’instant.')))];
 }
 
 function blocTri(T, auj) {
@@ -1656,23 +1767,51 @@ async function pageValider() {
   const prem = triees.filter((r) => r.prio === 'urgent').map((r) => ({ texte: r.titre, ent: { festival: 'oes', brasserie: 'bc', agence: 'ao' }[r.esp] || 'perso' }));
   const ESP_K = { festival: 'oes', brasserie: 'bc', agence: 'ao', veilleuse: 've' };
   const valDem = async (d, statut) => { if (statut === 'refusee' && !(await demanderMotif(d.espace, 'Réponse refusée : ' + titreCourt(d.texte, 80)))) return; await sb.from('demandes').update({ statut }).eq('id', d.id); rendu(); };
+  const lireDem = (d) => { const k = ESP_K[d.espace] || 'perso', agent = (String(d.texte).match(/^Agent ([^·]+)·/) || [])[1];
+    const fermer = panneau(titreCourt(d.texte, 90), '🤖 ' + (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '') + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : ''),
+      el('div', { className: 'pile', style: 'gap:12px' }, texteRiche(d.reponse || ''),
+        el('details', { className: 'expl-tech' }, el('summary', {}, 'Ce qui avait été demandé'), el('div', { className: 'journal-texte' }, d.texte))),
+      [el('button', { className: 'btn', onclick: () => { fermer(); valDem(d, 'validee'); } }, '✓ C’est bon'), el('button', { className: 'btn btn-l', onclick: () => { fermer(); valDem(d, 'refusee'); } }, '✕ Refuser')]); };
   const carteDem = (d) => { const k = ESP_K[d.espace] || 'perso', agent = (String(d.texte).match(/^Agent ([^·]+)·/) || [])[1];
-    return el('details', { className: 'val-carte', style: '--c:' + vif(k) },
-      el('summary', {}, badgeEnt(k),
-        el('div', { style: 'flex:1;min-width:0' }, el('span', { className: 'val-ent' }, (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : '')), el('b', { className: 'val-titre' }, titreCourt(d.texte, 70))),
-        el('button', { className: 'btn mini', onclick: (e) => { e.preventDefault(); valDem(d, 'validee'); } }, '✓ OK'),
-        el('button', { className: 'btn btn-l mini', onclick: (e) => { e.preventDefault(); valDem(d, 'refusee'); } }, '✕')),
-      el('div', { className: 'fil-detail' }, el('div', { className: 'brouillon' }, avecLiens(d.reponse || '')))); };
+    const aToi = (String(d.reponse || '').match(/👉\s*[^:]{0,20}:\s*([^\n]+)/) || [])[1];
+    return el('article', { className: 'va-carte', style: '--c:' + vif(k) },
+      el('button', { className: 'va-ouvrir', onclick: () => lireDem(d) },
+        el('span', { className: 'va-sur' }, badgeEnt(k), (ENT[k] || ENT.perso)[0] + (agent ? ' · ' + agent.trim() : ''), d.repondu_le ? el('small', {}, dateCourte(d.repondu_le.slice(0, 10))) : null),
+        el('b', { className: 'va-titre' }, titreCourt(d.texte, 80)),
+        el('span', { className: 'va-apercu' }, apercu(d.reponse, 140)),
+        aToi ? el('span', { className: 'va-atoi' }, '👉 ' + apercu(aToi, 90)) : null),
+      el('div', { className: 'va-actions' },
+        el('button', { className: 'btn mini', onclick: () => valDem(d, 'validee') }, '✓ C’est bon'),
+        el('button', { className: 'btn btn-l mini', onclick: () => lireDem(d) }, 'Lire'),
+        el('button', { className: 'btn btn-l mini', title: 'Refuser', 'aria-label': 'Refuser', onclick: () => valDem(d, 'refusee') }, '✕'))); };
+  const lireProp = (r) => { const fermer = panneau(r.titre, 'Proposition · ' + r.agent,
+      el('div', { className: 'pile', style: 'gap:12px' },
+        el('div', { className: 'q-meta' }, pill(PRIO, r.prio), pill(ESP, r.esp), r.temps ? el('span', { className: 'q-date' }, '⏱ ' + r.temps) : null),
+        el('div', { className: 'q-carte' }, el('h3', {}, '📊 Constat'), el('p', {}, el('b', { className: 'va-chiffre' }, r.chiffre + ' '), r.constat)),
+        el('div', { className: 'q-carte' }, el('h3', {}, '🎯 Objectif'), el('p', {}, r.impact)),
+        (r.etapes || []).length ? el('div', { className: 'q-carte' }, el('h3', {}, '🪜 Étapes prévues'), el('ol', { className: 'va-etapes' }, r.etapes.map((e) => el('li', {}, e)))) : null,
+        el('p', { className: 'info', style: 'margin:0' }, 'Sources : ' + r.sources)),
+      [el('button', { className: 'btn', onclick: () => { fermer(); choisir(r.id, 'validee'); } }, 'Valider'), el('button', { className: 'btn btn-l', onclick: () => { fermer(); choisir(r.id, 'plus_tard'); } }, 'Plus tard'),
+        el('button', { className: 'btn btn-l', onclick: async () => { fermer(); if (!(await demanderMotif(r.esp, 'Proposition refusée « ' + r.titre + ' » (' + r.agent + ')'))) return; choisir(r.id, 'refusee'); } }, 'Refuser')]); };
+  const carteProp = (r) => { const k = ESP_K[r.esp] || 'perso';
+    return el('article', { className: 'va-carte va-prop', style: '--c:' + vif(k) },
+      el('button', { className: 'va-ouvrir', onclick: () => lireProp(r) },
+        el('span', { className: 'va-sur' }, pill(PRIO, r.prio), pill(ESP, r.esp), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid' }, 'plus tard') : null, r.temps ? el('small', {}, '⏱ ' + r.temps) : null),
+        el('b', { className: 'va-titre' }, r.titre),
+        el('span', { className: 'va-apercu' }, el('b', { className: 'va-chiffre' }, r.chiffre + ' '), apercu(r.constat, 110)),
+        el('span', { className: 'va-atoi' }, '→ ' + apercu(r.impact, 90))),
+      el('div', { className: 'va-actions' }, actions(r), el('button', { className: 'btn btn-l mini', onclick: () => lireProp(r) }, 'Détail'))); };
   const parE = {}; (dem || []).forEach((d) => { const k = ESP_K[d.espace] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
+  triees.forEach((r) => { const k = ESP_K[r.esp] || 'perso'; parE[k] = (parE[k] || 0) + 1; });
+  const total = (dem || []).length + ouvertes.length;
   return [el('main', {}, el('div', { className: 'tableau large' },
-    el('h1', { className: 'bonjour' }, 'À valider'),
-    el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + vif(k) }, badgeEnt(k), (ENT[k] || ENT.perso)[0], el('b', {}, String(n)))),
-      ouvertes.length ? el('span', { className: 'ent-pastille', style: '--c:#6B7280' }, el('i', {}), 'Propositions', el('b', {}, String(ouvertes.length))) : null),
-    (dem || []).length ? el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, 'Réponses des agents'),
-      el('p', { className: 'info', style: 'margin:0' }, 'Clique une ligne pour lire ce que l’agent a fait.'),
-      el('div', { className: 'liste-jour' }, dem.map(carteDem))) : el('p', { className: 'info' }, '✓ Aucune réponse d’agent en attente.'),
-    bloc('Propositions des agents', ouvertes.length + ' à décider · clique une ligne pour le détail', tableauNotion([['Priorité', '110px'], ['Proposition'], ['Entité', '130px'], ['Gain', '120px'], ['', '130px']],
-      triees.map((r) => ({ cellules: [pill(PRIO, r.prio), el('span', {}, el('b', {}, r.titre), E[r.id] === 'plus_tard' ? el('span', { className: 'pastille froid', style: 'margin-left:6px' }, 'plus tard') : null), pill(ESP, r.esp), el('span', { className: 'info' }, r.temps || ''), actions(r)], detail: detail(r) })), 'Tout est décidé 🎉')),
+    el('div', { className: 'va-hero' }, el('div', {}, el('h1', { className: 'bonjour' }, 'À valider'), el('p', { className: 'info', style: 'margin:4px 0 0' }, total ? 'Les agents attendent ta décision. Clique une carte pour tout lire.' : 'Rien en attente 🎉')),
+      el('div', { className: 'va-total' }, el('b', {}, String(total)), el('span', {}, 'décision' + (total > 1 ? 's' : '')))),
+    Object.keys(parE).length ? el('div', { className: 'ent-pastilles' }, Object.entries(parE).map(([k, n]) => el('span', { className: 'ent-pastille', style: '--c:' + vif(k) }, badgeEnt(k), (ENT[k] || ENT.perso)[0], el('b', {}, String(n))))) : null,
+    (dem || []).length ? el('section', { className: 'va-section' }, el('h3', {}, '🤖 Réponses des agents', el('small', {}, dem.length + ' à relire')),
+      el('div', { className: 'va-grille' }, dem.map(carteDem))) : null,
+    triees.length ? el('section', { className: 'va-section' }, el('h3', {}, '💡 Propositions', el('small', {}, triees.length + ' à décider')),
+      el('div', { className: 'va-grille' }, triees.map(carteProp))) : null,
     traitees.length ? el('details', { className: 'bloc blanc' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, 'Déjà traitées (' + traitees.length + ')'),
       tableauNotion([['Décision', '110px'], ['Proposition'], ['Ce que l’agent a fait', '230px'], ['', '90px']], traitees.map((r) => { const sv = suivi(r);
         const etatSuivi = E[r.id] !== 'validee' ? el('span', { className: 'info' }, '—')
