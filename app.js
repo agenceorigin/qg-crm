@@ -608,17 +608,95 @@ function avecLiens(texte) {
   return out;
 }
 
+/* ---------- questions à poser : à qui, pourquoi, et la trace des réponses ---------- */
+const STATUT_Q = { a_poser: ['À poser', 'retard'], posee: ['Posée · en attente', 'tiede'], repondue: ['Répondue', 'froid'], abandonnee: ['Abandonnée', 'froid'] };
+const ENT_Q = [['festival', 'Festival'], ['brasserie', 'Brasserie'], ['agence', 'Agence'], ['perso', 'Perso']];
+async function majQuestion(q, champs, quoi) {
+  const historique = (Array.isArray(q.historique) ? q.historique : []).concat([{ quand: new Date().toISOString(), quoi }]);
+  const { error } = await sb.from('questions').update(Object.assign({}, champs, { historique, maj_le: new Date().toISOString() })).eq('id', q.id);
+  if (error) return alerteErreur(error);
+  rendu();
+}
+async function pageQuestions() {
+  const { data, error } = await sb.from('questions').select('*').order('echeance', { nullsFirst: false }).order('cree_le');
+  if (error) return [el('main', {}, el('div', { className: 'tableau' }, enTete('Questions'), el('p', { className: 'vide' }, 'Les questions n’ont pas pu se charger. Recharge la page.')))];
+  const Q = data || [], auj = aujourdhui();
+  const nb = (s) => Q.filter((q) => q.statut === s).length;
+  const fs = etat.filtreQ || 'ouvertes', fq = etat.filtreQui || 'tous';
+  const vis = Q.filter((q) => (fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'toutes' ? true : q.statut === fs) && (fq === 'tous' || (q.a_qui || 'Personne précise') === fq));
+  const personnes = [...new Set(Q.filter((q) => ['a_poser', 'posee'].includes(q.statut)).map((q) => q.a_qui || 'Personne précise'))];
+  const heure = (x) => { const d = new Date(x); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };
+  // formulaire d'ajout
+  const fTexte = el('input', { placeholder: 'La question à poser…', maxLength: 500 });
+  const fQui = el('input', { placeholder: 'À qui ?', maxLength: 80, list: 'liste-qui', style: 'max-width:190px' });
+  const fPourquoi = el('input', { placeholder: 'Pourquoi ? (contexte)', maxLength: 500 });
+  const fEnt = el('select', { style: 'max-width:150px' }, ENT_Q.map(([k, t]) => el('option', { value: k }, t)));
+  const fDate = el('input', { type: 'date', style: 'max-width:170px' });
+  const ajouter = async () => { const t = fTexte.value.trim(); if (!t) return fTexte.focus();
+    const { error: e } = await sb.from('questions').insert({ texte: t, a_qui: fQui.value.trim() || null, pourquoi: fPourquoi.value.trim() || null, espace: fEnt.value, echeance: fDate.value || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] });
+    if (e) return alerteErreur(e); rendu(); };
+  const formulaire = bloc('Ajouter une question', null, el('div', { className: 'pile', style: 'gap:8px' },
+    fTexte, el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' }, fQui, fEnt, fDate), fPourquoi,
+    el('datalist', { id: 'liste-qui' }, [...new Set(Q.map((q) => q.a_qui).filter(Boolean))].map((p) => el('option', { value: p }))),
+    el('button', { className: 'btn', style: 'align-self:flex-start', onclick: ajouter }, 'Ajouter')));
+  // une question
+  const carte = (q) => {
+    const ouverte = etat.qReponse === q.id;
+    const zone = el('textarea', { rows: 3, placeholder: 'La réponse obtenue…', maxLength: 2000 }, q.reponse || '');
+    const s = STATUT_Q[q.statut] || STATUT_Q.a_poser;
+    const hist = Array.isArray(q.historique) ? q.historique : [];
+    return el('div', { className: 'tri-ligne' + (q.statut === 'a_poser' ? ' point-cle' : ''), style: 'flex-direction:column;align-items:stretch;gap:6px' + (['repondue', 'abandonnee'].includes(q.statut) ? ';opacity:.85' : '') },
+      el('div', { className: 'ligne', style: 'gap:8px;align-items:flex-start;flex-wrap:wrap' },
+        el('b', { style: 'flex:1;min-width:200px' }, q.texte),
+        q.espace && q.espace !== 'perso' ? chip(q.espace) : null,
+        el('span', { className: 'pastille ' + s[1] }, s[0]),
+        q.echeance && ['a_poser', 'posee'].includes(q.statut) ? el('span', { className: 'pastille ' + (q.echeance < auj ? 'retard' : 'froid') }, dateFr(q.echeance)) : null),
+      el('div', { className: 'info' }, '👤 ', el('b', {}, q.a_qui || 'Personne précise'), q.pourquoi ? ' · Pourquoi : ' + q.pourquoi : ''),
+      q.reponse && !ouverte ? el('div', { className: 'journal-texte', style: 'background:#F6F1EC;border-radius:10px;padding:8px 10px' }, '💬 ', avecLiens(q.reponse)) : null,
+      ouverte ? el('div', { className: 'pile', style: 'gap:6px' }, zone, el('div', { className: 'ligne', style: 'gap:6px' },
+        el('button', { className: 'btn mini', onclick: () => { const r = zone.value.trim(); if (!r) return zone.focus(); etat.qReponse = null; majQuestion(q, { statut: 'repondue', reponse: r }, 'Réponse notée'); } }, 'Enregistrer la réponse'),
+        el('button', { className: 'btn btn-l mini', onclick: () => { etat.qReponse = null; rendu(); } }, 'Annuler'))) : null,
+      !ouverte ? el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' },
+        q.statut === 'a_poser' ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'posee' }, 'Question posée' + (q.a_qui ? ' à ' + q.a_qui : '')) }, '✓ Posée') : null,
+        ['a_poser', 'posee', 'repondue'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.qReponse = q.id; rendu(); } }, q.statut === 'repondue' ? '✎ Modifier la réponse' : '💬 Noter la réponse') : null,
+        ['a_poser', 'posee'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'abandonnee' }, 'Question abandonnée') }, '✕ Plus besoin') : null,
+        ['posee', 'repondue', 'abandonnee'].includes(q.statut) ? el('button', { className: 'btn btn-l mini', onclick: () => majQuestion(q, { statut: 'a_poser' }, 'Remise à poser') }, '↺ À reposer') : null) : null,
+      hist.length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Historique · ' + hist.length),
+        el('div', { className: 'pile', style: 'gap:2px;margin-top:4px' }, hist.slice().reverse().map((h) => el('div', { className: 'info' }, heure(h.quand) + ' — ' + h.quoi)))) : null);
+  };
+  // regroupées par personne
+  const groupes = {}; vis.forEach((q) => { const k = q.a_qui || 'Personne précise'; (groupes[k] = groupes[k] || []).push(q); });
+  const tuile = (t, n, k, classe) => el('button', { className: 'tuile carte-clic ' + (classe || ''), onclick: () => { etat.filtreQ = k; rendu(); } }, el('span', {}, t), el('b', {}, String(n)));
+  return [el('main', {}, el('div', { className: 'tableau' },
+    enTete('Questions', 'Ce que tu dois demander, à qui et pourquoi — avec la trace de chaque réponse.'),
+    el('div', { className: 'tuiles' },
+      tuile('À poser', nb('a_poser'), 'a_poser', nb('a_poser') ? 'retard' : ''),
+      tuile('Posées, sans réponse', nb('posee'), 'posee'),
+      tuile('Répondues', nb('repondue'), 'repondue'),
+      tuile('Personnes à voir', personnes.length, 'ouvertes')),
+    el('div', { className: 'filtres' },
+      [['ouvertes', 'En cours'], ['a_poser', 'À poser'], ['posee', 'En attente'], ['repondue', 'Répondues'], ['abandonnee', 'Abandonnées'], ['toutes', 'Toutes']].map(([k, t]) =>
+        el('button', { className: 'filtre' + (fs === k ? ' actif' : ''), onclick: () => { etat.filtreQ = k; rendu(); } }, t))),
+    personnes.length > 1 ? el('div', { className: 'filtres' },
+      el('button', { className: 'filtre' + (fq === 'tous' ? ' actif' : ''), onclick: () => { etat.filtreQui = 'tous'; rendu(); } }, 'Tout le monde'),
+      personnes.map((p) => el('button', { className: 'filtre' + (fq === p ? ' actif' : ''), onclick: () => { etat.filtreQui = fq === p ? 'tous' : p; rendu(); } }, p + ' · ' + Q.filter((q) => ['a_poser', 'posee'].includes(q.statut) && (q.a_qui || 'Personne précise') === p).length))) : null,
+    Object.keys(groupes).length ? Object.entries(groupes).map(([p, qs]) => bloc(p, qs.length + ' question' + (qs.length > 1 ? 's' : ''), el('div', { className: 'pile', style: 'gap:8px' }, qs.map(carte))))
+      : el('p', { className: 'vide' }, fs === 'ouvertes' ? 'Aucune question en cours 🎉' : 'Aucune question ici.'),
+    formulaire))];
+}
+
 /* ---------- journal : tout ce qui s'ajoute dans le QG, dans l'ordre ---------- */
 async function chargerFil(jours = 14) {
   const depuis = new Date(Date.now() - jours * 86400000).toISOString();
   const sur = async (q) => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (e) { return []; } };
-  const [taches, fiches, dem, demR, mem, notes] = await Promise.all([
+  const [taches, fiches, dem, demR, mem, notes, questions] = await Promise.all([
     sur(sb.from('taches').select('texte, espace, cree_le, faite').gte('cree_le', depuis)),
     sur(sb.from('fiches').select('nom, espace, cree_le, maj_le').gte('maj_le', depuis)),
     sur(sb.from('demandes').select('texte, espace, cree_le').gte('cree_le', depuis)),
     sur(sb.from('demandes').select('texte, espace, statut, repondu_le, reponse').gte('repondu_le', depuis)),
     sur(sb.from('memoire_agents').select('texte, espace, rubrique, cree_le, source').gte('cree_le', depuis)),
-    sur(sb.from('notes').select('texte, type, cree_le, fiches(nom, espace)').gte('cree_le', depuis))]);
+    sur(sb.from('notes').select('texte, type, cree_le, fiches(nom, espace)').gte('cree_le', depuis)),
+    sur(sb.from('questions').select('texte, a_qui, espace, historique, reponse').gte('maj_le', depuis))]);
   const court = (t, n = 110) => { t = String(t || '').split('\n')[0].trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
   const ev = [];
   taches.forEach((t) => ev.push({ q: t.cree_le, qui: 'qg', type: 'Tâche', texte: court(t.texte), long: t.texte, ent: t.espace }));
@@ -628,6 +706,7 @@ async function chargerFil(jours = 14) {
   demR.forEach((d) => ev.push({ q: d.repondu_le, qui: 'agent', type: d.statut === 'a_valider' ? 'À valider' : 'Réponse d’agent', texte: court(d.texte), long: d.reponse || d.texte, ent: d.espace, page: d.statut === 'a_valider' ? 'valider' : 'claude' }));
   mem.forEach((m) => ev.push({ q: m.cree_le, qui: 'agent', type: m.source === 'agent' ? 'Agent a retenu' : 'Consigne agents', texte: court(m.texte), ent: m.espace }));
   notes.forEach((n) => ev.push({ q: n.cree_le, qui: 'qg', type: 'Échange noté', texte: ((n.fiches && n.fiches.nom) ? n.fiches.nom + ' · ' : '') + court(n.texte), ent: n.fiches && n.fiches.espace }));
+  questions.forEach((q) => (Array.isArray(q.historique) ? q.historique : []).forEach((h) => { if (h && h.quand && h.quand >= depuis) ev.push({ q: h.quand, qui: 'qg', type: /Réponse/.test(h.quoi) ? 'Réponse obtenue' : 'Question · ' + String(h.quoi || '').toLowerCase(), texte: (q.a_qui ? q.a_qui + ' · ' : '') + court(q.texte), long: q.texte + (q.reponse && /Réponse/.test(h.quoi) ? '\n\nRéponse : ' + q.reponse : ''), ent: q.espace, page: 'questions' }); }));
   const J = (etat.releves && etat.releves.journal && etat.releves.journal.items) || [];
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
@@ -2127,13 +2206,13 @@ async function pageFichiers() {
 }
 
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
+const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4 M12 17h.01',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#E2552F', brasserie: '#C98A0E', agence: '#B4486E', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['crm', 'Contacts', 'users', false], ['fichiers', 'Fichiers', 'folder', false]]],
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false], ['fichiers', 'Fichiers', 'folder', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
@@ -2188,7 +2267,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { fichiers: pageFichiers, journal: pageJournal, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
