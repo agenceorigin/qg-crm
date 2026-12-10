@@ -1165,7 +1165,5 @@ html.sombre .riche-zone{background:#16161A;border-color:#34343A;color:#EEE}
 html.sombre mark{background:#7A6420;color:#FFF}
 
 /* carnet : « D'où ça vient » (contexte et sources cliquables) */
-.ctx-carte{margin:0 0 16px;border-left:4px solid #B5573A}
-.ctx-carte .riche-bloc h4{margin:6px 0 2px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#8A6A55}
+.ctx-carte{margin:0 0 16px}
 .ctx-pied{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px}
-html.sombre .ctx-carte .riche-bloc h4{color:#C9AE9A}

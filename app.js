@@ -859,8 +859,16 @@ async function demanderContexteElement(D) {
     if (t) infos = (t.cree_le ? ' Tâche créée le ' + heureCourte(t.cree_le) + '.' : '') + (t.echeance ? ' Échéance : ' + dateFr(t.echeance) + '.' : '') + (t.texte && t.texte !== D.titre ? ' Texte complet : « ' + String(t.texte).slice(0, 1200) + ' ».' : ''); }
   return demandeAgent('Contexte d’un élément de mon QG ' + marqueCtx(D.cle) + ' : « ' + String(D.titre || '').slice(0, 600) + ' »' + (D.sur ? ' (' + D.sur + ')' : '') + '.' + infos + '\n' +
     'Retrouve d’où il vient en cherchant dans le QG (demandes et réponses d’agents passées, journal, carnet, mémoire), Notion, le Drive et Gmail, pour que dans 6 mois je comprenne encore pourquoi il existe. ' +
-    'Réponds avec ces titres, chacun sur sa ligne, en peu de mots : D’OÙ ÇA VIENT (qui, quand, quel document, mail ou réunion), POURQUOI, CE QU’ON SAIT, SOURCES (une ligne par document : son nom puis son lien https exact, pour que je puisse cliquer). ' +
+    'Réponds avec ces titres en MAJUSCULES, chacun seul sur sa ligne précédé d’une ligne vide, puis 1 à 3 phrases concrètes en dessous (dates, noms, boîte mail ou réunion d’origine) : ' +
+    'EN BREF (une seule phrase, ex. « Passation de Livie : échanges sur le mail Coordination, retour attendu. »), D’OÙ ÇA VIENT (qui, quand, quel document, mail ou réunion, et ce qui s’y est dit), CE QUE ÇA DÉBLOQUE (pourquoi c’est à faire, ce que ça permet ensuite), À NOTER (prérequis, blocages, lien avec une autre tâche ou question du QG ; omets ce titre s’il n’y a rien), SOURCES (une ligne par document : son nom puis son lien https exact, pour que je puisse cliquer). ' +
     'Si tu ne trouves pas la source, dis-le simplement, n’invente rien. Ne lis que le nécessaire, ne modifie et ne déplace aucun document, ne contacte personne.', D.espace);
+}
+// Sort le bloc « EN BREF » de la réponse de l'agent pour l'afficher en encadré, comme le « pourquoi » des questions.
+const espacerTitres = (t) => String(t || '').replace(/\n(?=[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,}\s*:?\s*(\n|$))/gu, '\n\n').replace(/^([A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,})\s*:\s*$/gmu, '$1');
+function enBref(t) {
+  const m = String(t || '').match(/(^|\n)\s*EN BREF\s*:?\s*\n?([^\n]+(?:\n(?!\s*\n)(?![A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,}\s*:?\s*\n)[^\n]+)*)/u);
+  if (!m) return { bref: '', reste: espacerTitres(t) };
+  return { bref: m[2].trim(), reste: espacerTitres(String(t).replace(m[0], '\n').trim()) };
 }
 async function blocContexte(D) {
   if (!D || !CTX_OK.test(D.cle || '')) return null;
@@ -873,10 +881,10 @@ async function blocContexte(D) {
   const relancer = async (e) => { e.target.disabled = true; const id = await demanderContexteElement(D); if (id) rendu(); };
   const corps = !d ? el('div', { className: 'pile', style: 'gap:8px' }, el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte pour cet élément.'),
       el('button', { className: 'btn btn-l mini', style: 'align-self:flex-start', onclick: relancer }, '🤖 Demander le contexte à un agent'))
-    : d.reponse ? [texteRiche(d.reponse), el('div', { className: 'ctx-pied' }, el('span', { className: 'info' }, '🤖 Retrouvé par un agent' + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : '')),
+    : d.reponse ? [enBref(d.reponse).bref ? el('p', { className: 'q-pourquoi' }, enBref(d.reponse).bref) : null, texteRiche(enBref(d.reponse).reste), el('div', { className: 'ctx-pied' }, el('span', { className: 'info' }, '🤖 Retrouvé par un agent' + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : '')),
         el('button', { className: 'lien-plus', style: 'margin:0', onclick: relancer }, '↻ Actualiser'))]
     : el('p', { className: 'q-attente' }, '⏳ Un agent retrouve d’où ça vient (documents, liens) ' + prochainPassage() + '.');
-  return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, '🧭 D’où ça vient'), corps);
+  return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, /^tache:/.test(D.cle) ? '🧭 Pourquoi cette tâche' : '🧭 D’où ça vient'), corps);
 }
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
 function pageCarnetDe(D, titre, surTitre, contenu, pied) {
