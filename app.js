@@ -206,7 +206,19 @@ function ecranCode(email) {
   champ.focus();
 }
 
+/* ---------- connexion valable 30 jours sur chaque appareil ---------- */
+const CLE_CONNEXION = 'qg_connexion_le';
+const JOURS_CONNEXION = 30; // connexion redemandée au bout de 30 jours
+// Renvoie true si la connexion de cet appareil a plus de JOURS_CONNEXION jours. Une session sans date commence son compte aujourd'hui.
+function connexionExpiree() {
+  try {
+    const t = Number(localStorage.getItem(CLE_CONNEXION));
+    if (!t) { localStorage.setItem(CLE_CONNEXION, String(Date.now())); return false; }
+    return Date.now() - t > (JOURS_CONNEXION || 30) * 86400000;
+  } catch (e) { return false; }
+}
 async function deconnexion(message) {
+  try { localStorage.removeItem(CLE_CONNEXION); } catch (e) { /* stockage indisponible */ }
   // « local » : ne déconnecte que cet appareil (sans ça, Supabase coupe toutes les sessions, Mac et téléphone compris).
   await sb.auth.signOut({ scope: 'local' });
   Object.assign(etat, { session: null, role: null, fiches: [], ouverte: null });
@@ -3328,6 +3340,7 @@ async function ouvrirFiche(f) {
 
 /* ---------- démarrage ---------- */
 async function entrer(session) {
+  if (connexionExpiree()) { await deconnexion('Par sécurité, reconnecte-toi : la connexion dure ' + (JOURS_CONNEXION || 30) + ' jours.'); return; }
   etat.session = session;
   const r = await chargerRole();
   if (r === 'reseau') { etat.session = null; app.className = ''; app.replaceChildren(el('div', { className: 'connexion' }, el('form', {}, el('h1', {}, 'Pas de connexion internet'), el('p', {}, 'Le QG réessaie tout seul dès que le réseau revient. Tu restes connectée.')))); setTimeout(async () => { const { data } = await sb.auth.getSession(); if (data.session) entrer(data.session); }, 10000); return; }
