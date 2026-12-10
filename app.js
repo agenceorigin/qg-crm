@@ -849,6 +849,35 @@ async function transmettreNotes(D) {
     '\nGarde-les en historique pour cet élément : regarde les photos s’il y en a, retiens ce qui est utile pour plus tard (mémoire des agents, espace ' + (D.espace || 'tous') + '), et dis si cela change quelque chose dans le QG (tâches, relances, décisions). Rien n’est envoyé ni publié, tu ne contactes personne, et tu ne recopies aucun lien privé dans ta réponse.', D.espace);
   if (id) await sb.from('carnet').update({ notes_transmises: empreinte }).eq('cle', D.cle);
 }
+// « D'où ça vient » : contexte, pourquoi et traçabilité (documents, liens cliquables) d'un élément du carnet.
+// Pas de colonne en plus : la demande d'agent porte la marque « [clé …] » de l'élément, on la retrouve par là.
+const CTX_AUTO = /^tache:/, CTX_OK = /^(tache|jour|journal):/;
+const marqueCtx = (cle) => '[clé ' + cle + ']';
+async function demanderContexteElement(D) {
+  let infos = '';
+  if (/^tache:/.test(D.cle)) { const { data: t } = await sb.from('taches').select('*').eq('id', D.cle.slice(6)).maybeSingle();
+    if (t) infos = (t.cree_le ? ' Tâche créée le ' + heureCourte(t.cree_le) + '.' : '') + (t.echeance ? ' Échéance : ' + dateFr(t.echeance) + '.' : '') + (t.texte && t.texte !== D.titre ? ' Texte complet : « ' + String(t.texte).slice(0, 1200) + ' ».' : ''); }
+  return demandeAgent('Contexte d’un élément de mon QG ' + marqueCtx(D.cle) + ' : « ' + String(D.titre || '').slice(0, 600) + ' »' + (D.sur ? ' (' + D.sur + ')' : '') + '.' + infos + '\n' +
+    'Retrouve d’où il vient en cherchant dans le QG (demandes et réponses d’agents passées, journal, carnet, mémoire), Notion, le Drive et Gmail, pour que dans 6 mois je comprenne encore pourquoi il existe. ' +
+    'Réponds avec ces titres, chacun sur sa ligne, en peu de mots : D’OÙ ÇA VIENT (qui, quand, quel document, mail ou réunion), POURQUOI, CE QU’ON SAIT, SOURCES (une ligne par document : son nom puis son lien https exact, pour que je puisse cliquer). ' +
+    'Si tu ne trouves pas la source, dis-le simplement, n’invente rien. Ne lis que le nécessaire, ne modifie et ne déplace aucun document, ne contacte personne.', D.espace);
+}
+async function blocContexte(D) {
+  if (!D || !CTX_OK.test(D.cle || '')) return null;
+  const motif = '%' + marqueCtx(D.cle).replace(/[%_\\]/g, '\\$&') + '%';
+  let { data: L } = await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
+  let d = (L || [])[0];
+  if (!d && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
+    etat.ctxDemande = Object.assign(etat.ctxDemande || {}, { [D.cle]: true });
+    const id = await demanderContexteElement(D); if (id) d = { id, statut: 'envoyee' }; }
+  const relancer = async (e) => { e.target.disabled = true; const id = await demanderContexteElement(D); if (id) rendu(); };
+  const corps = !d ? el('div', { className: 'pile', style: 'gap:8px' }, el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte pour cet élément.'),
+      el('button', { className: 'btn btn-l mini', style: 'align-self:flex-start', onclick: relancer }, '🤖 Demander le contexte à un agent'))
+    : d.reponse ? [texteRiche(d.reponse), el('div', { className: 'ctx-pied' }, el('span', { className: 'info' }, '🤖 Retrouvé par un agent' + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : '')),
+        el('button', { className: 'lien-plus', style: 'margin:0', onclick: relancer }, '↻ Actualiser'))]
+    : el('p', { className: 'q-attente' }, '⏳ Un agent retrouve d’où ça vient (documents, liens) ' + prochainPassage() + '.');
+  return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, '🧭 D’où ça vient'), corps);
+}
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
 function pageCarnetDe(D, titre, surTitre, contenu, pied) {
   etat.carnetDef = Object.assign({ retour: etat.page === 'carnet' ? (etat.carnetDef && etat.carnetDef.retour) || 'accueil' : etat.page, titre, sur: surTitre, contenu, pied }, D);
@@ -859,6 +888,7 @@ async function pageCarnet() {
   const D = etat.carnetDef; if (!D) { etat.page = 'accueil'; return pageAccueil(); }
   const { data: c } = await sb.from('carnet').select('*').eq('cle', D.cle).maybeSingle();
   const k = kEnt(D.espace), medias = (c && c.medias) || [];
+  const ctx = await blocContexte(D);
   const statut = el('span', { className: 'carnet-statut' }, c && c.maj_le ? 'Enregistré · ' + heureCourte(c.maj_le) : '');
   let minut;
   const sauver = async (champs) => { statut.textContent = 'Enregistrement…';
@@ -879,6 +909,7 @@ async function pageCarnet() {
     el('div', { className: 'carnet-haut' }, el('button', { className: 'carnet-retour', onclick: retour }, '← Retour'), chip(k), el('span', { className: 'info' }, D.sur || '')),
     el('h1', { className: 'carnet-titre' }, D.titre),
     el('div', { className: 'carnet-contenu' }, D.contenu),
+    ctx,
     el('section', { className: 'carnet-feuille' },
       el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, '✍️ Mes notes'), statut), zone,
       el('div', { className: 'carnet-medias-tete' }, el('h3', {}, '📷 Photos et vidéos'), el('button', { className: 'btn btn-l mini', onclick: () => fichier.click() }, '+ Ajouter'), fichier),
