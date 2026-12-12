@@ -755,9 +755,9 @@ async function pageAccueil() {
       el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'à faire'),
       el('span', { className: 'ent-mini' }, ret ? el('em', { className: 'rouge' }, ret + ' en retard') : null, val ? el('em', {}, val + ' à valider') : null, rdv ? el('em', {}, rdv + ' RDV') : null));
   }));
-  // liste du jour : en retard + 2 jours + RDV du jour, une ligne courte chacune, détail au clic
-  const duJour = [...(parJour[auj] || []).map((x) => ({ texte: (x.h ? x.h.replace(':', ' h ') + ' · ' : '') + x.t, ent: x.e, rdv: true })),
-    ...elems.filter((x) => x.p === 'urgent')].filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  // liste du jour : tâches en retard + 2 jours, une ligne courte chacune, détail au clic.
+  // Les rendez-vous du calendrier n'y figurent pas (demande de Camille, 12/12/2026) : ils restent dans le calendrier à côté.
+  const duJour = elems.filter((x) => x.p === 'urgent').filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
   const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
     const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [],
