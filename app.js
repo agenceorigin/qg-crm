@@ -903,7 +903,7 @@ async function pageCarnet() {
     const { error } = await sb.from('carnet').upsert(Object.assign({ cle: D.cle, titre: D.titre, espace: D.espace || null, maj_le: new Date().toISOString() }, champs));
     statut.textContent = error ? '⚠ Pas enregistré' : 'Enregistré ✓'; if (error) alerteErreur(error); };
   const zone = el('textarea', { riche: true, className: 'carnet-notes', placeholder: 'Écris ici ce que tu veux : ce qu’on t’a dit, ce que tu as décidé, une idée, un rappel…\nLes agents le garderont en historique pour cet élément.', oninput: () => { clearTimeout(minut); statut.textContent = '…'; minut = setTimeout(() => sauver({ notes: zone.value }), 700); } }, (c && c.notes) || '');
-  const fichier = el('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, onchange: async () => {
+  const fichier = el('input', { type: 'file', accept: 'image/*,video/*,application/pdf', multiple: true, hidden: true, onchange: async () => {
     const L = [...fichier.files]; if (!L.length) return; statut.textContent = 'Envoi de ' + L.length + ' fichier' + (L.length > 1 ? 's' : '') + '…';
     const ajout = [];
     for (const f of L) { const chemin = 'carnet/' + cleSure(D.cle) + '/' + Date.now() + '-' + f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -922,9 +922,9 @@ async function pageCarnet() {
       el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, '✍️ Mes notes'), statut), zone,
       el('div', { className: 'carnet-medias-tete' }, el('h3', {}, '📷 Photos et vidéos'), el('button', { className: 'btn btn-l mini', onclick: () => fichier.click() }, '+ Ajouter'), fichier),
       medias.length ? el('div', { className: 'carnet-medias' }, medias.map((m) => { const u = urls[m.chemin];
-        return el('figure', {}, !u ? el('div', { className: 'carnet-media-vide' }, '…') : /^video/.test(m.type) ? el('video', { src: u, controls: true, preload: 'metadata' }) : el('a', { href: u, target: '_blank', rel: 'noopener' }, el('img', { src: u, alt: m.nom })),
+        return el('figure', {}, !u ? el('div', { className: 'carnet-media-vide' }, '…') : /^video/.test(m.type) ? el('video', { src: u, controls: true, preload: 'metadata' }) : !/^image/.test(m.type) ? el('a', { href: u, target: '_blank', rel: 'noopener', className: 'carnet-doc' }, el('span', { className: 'carnet-doc-ic' }, /pdf/.test(m.type) ? '📄' : '📎'), el('span', { className: 'carnet-doc-nom' }, m.nom)) : el('a', { href: u, target: '_blank', rel: 'noopener' }, el('img', { src: u, alt: m.nom })),
           el('button', { className: 'carnet-retirer', title: 'Retirer', 'aria-label': 'Retirer ' + m.nom, onclick: () => retirer(m) }, '✕')); }))
-        : el('button', { className: 'carnet-depot', onclick: () => fichier.click() }, 'Ajoute des photos ou des vidéos (jusqu’à 50 Mo chacune)')),
+        : el('button', { className: 'carnet-depot', onclick: () => fichier.click() }, 'Ajoute des photos, des vidéos ou des PDF (jusqu’à 50 Mo chacun)')),
     D.pied && D.pied.filter(Boolean).length ? el('div', { className: 'carnet-actions' }, D.pied) : null))];
 }
 

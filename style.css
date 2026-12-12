@@ -1167,3 +1167,7 @@ html.sombre mark{background:#7A6420;color:#FFF}
 /* carnet : « D'où ça vient » (contexte et sources cliquables) */
 .ctx-carte{margin:0 0 16px}
 .ctx-pied{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px}
+
+.carnet-doc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:100%;padding:10px;text-align:center;text-decoration:none;color:inherit;background:#FFFFFF;border-radius:inherit}
+.carnet-doc-ic{font-size:28px}
+.carnet-doc-nom{font-size:12px;line-height:1.3;word-break:break-word}
