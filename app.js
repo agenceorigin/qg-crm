@@ -3114,7 +3114,8 @@ function barreRecherche() {
     onfocus: (e) => { if ((e.target.value || '').trim().length >= 2) chercher(e.target.value); },
     onkeydown: (e) => { if (e.key === 'Escape') { fermer(); e.target.blur(); } } });
   const boite = el('div', { className: 'rg' }, champ, res);
-  setTimeout(() => document.addEventListener('click', (e) => { if (!boite.contains(e.target)) fermer(); }, { once: false }), 0);
+  etat.rgBoite = boite; etat.rgFermer = fermer;
+  if (!etat.rgEcoute) { etat.rgEcoute = true; document.addEventListener('click', (e) => { if (etat.rgBoite && !etat.rgBoite.contains(e.target) && etat.rgFermer) etat.rgFermer(); }); }
   if (!etat.annuaire) chargerAnnuaire().catch(() => {});
   return boite;
 }
