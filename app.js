@@ -695,10 +695,10 @@ function fenetreJour(d0, items) {
           el('b', {}, x.t), el('small', {}, x.h.replace(':', ' h ') + (x.hf ? ' – ' + x.hf.replace(':', ' h ') : ''))); }),
       d === auj ? (() => { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); return m >= h0 * 60 && m <= h1 * 60 ? el('div', { className: 'fj-maintenant', style: 'top:' + (m - h0 * 60) / 60 * H + 'px' }) : null; })() : null);
     sous.textContent = ev.length ? ev.length + ' rendez-vous' : 'Aucun rendez-vous dans l’agenda';
-    corps.replaceChildren(
+    corps.replaceChildren(...[
       journee.length ? el('div', { className: 'fj-journee' }, el('span', { className: 'fj-lbl' }, 'Journée'), journee.map((x) => el('button', { className: 'fj-jour-evt' + (ouvert === x ? ' ouvert' : ''), style: '--c:' + vif(ENT[x.e] ? x.e : 'perso') + ';--f:' + (ENT[ENT[x.e] ? x.e : 'perso'])[1], onclick: () => { ouvert = ouvert === x ? null : x; dessiner(); } }, x.t))) : null,
       ouvert ? detail(ouvert) : null,
-      el('div', { className: 'fj-deux' }, el('div', { className: 'fj-gauche' }, grille), el('div', { className: 'fj-droite' }, el('p', { className: 'info' }, 'Chargement…'))));
+      el('div', { className: 'fj-deux' }, el('div', { className: 'fj-gauche' }, grille), el('div', { className: 'fj-droite' }, el('p', { className: 'info' }, 'Chargement…')))].filter(Boolean));
     if (d < auj || d > decale(auj, 21)) corps.prepend(el('p', { className: 'info', style: 'margin:0' }, 'L’agenda du QG couvre aujourd’hui et les 21 jours suivants : pour ce jour-là, ouvre Google Agenda.'));
     if (ouvert) setTimeout(() => { const o = corps.querySelector('.fj-evt.ouvert'); if (o) o.scrollIntoView({ block: 'nearest' }); }, 0);
     else setTimeout(() => { const g = corps.querySelector('.fj-gauche'), p = heures[0]; if (g && p) g.scrollTop = Math.max(0, (minDe(p.h) - h0 * 60) / 60 * H - 20); }, 0);
@@ -712,7 +712,7 @@ function fenetreJour(d0, items) {
     const taV = ta.filter((x) => !/^🗑 Supprimée/.test(x.texte || ''));
     const section = (titre, n, liste) => el('section', { className: 'fj-sec' }, el('h4', {}, titre, n ? el('span', { className: 'fj-n' }, String(n)) : null), liste);
     const droite = corps.querySelector('.fj-droite');
-    droite.replaceChildren(
+    droite.replaceChildren(...[
       section('✏️ Tâches', taV.length, taV.length ? taV.map((x) => { const k = kEnt(x.espace);
         return el('div', { className: 'fj-ligne' + (x.faite ? ' fait' : ''), style: '--c:' + vif(k) },
           el('span', { className: 'fj-ligne-t' }, (x.faite ? '✅ ' : '') + titreCourt(x.texte, 90)),
@@ -721,7 +721,7 @@ function fenetreJour(d0, items) {
       section('📣 Posts prévus', po.length, po.length ? po.map((p) => el('button', { className: 'fj-ligne cliquable', style: '--c:' + vif(kEnt(p.espace)), onclick: () => { fermer(); modifierPost(p); } },
         el('span', { className: 'fj-ligne-t' }, (p.publie ? '✓ ' : p.programme ? '📅 ' : '') + [p.client, p.reseau, p.format].filter(Boolean).join(' · ') + ' — ' + (p.sujet || '')))) : el('p', { className: 'info' }, 'Aucun post.')),
       ra.length ? section('🔔 Rappels', ra.length, ra.map((r) => el('div', { className: 'fj-ligne' + (r.fait ? ' fait' : ''), style: '--c:' + vif(kEnt(r.fiches && r.fiches.espace)) },
-        el('span', { className: 'fj-ligne-t' }, (r.fait ? '✅ ' : '') + (r.fiches ? r.fiches.nom + ' · ' : '') + titreCourt(r.texte, 90))))) : null);
+        el('span', { className: 'fj-ligne-t' }, (r.fait ? '✅ ' : '') + (r.fiches ? r.fiches.nom + ' · ' : '') + titreCourt(r.texte, 90))))) : null].filter(Boolean));
   }
   dessiner();
   return fermer;
