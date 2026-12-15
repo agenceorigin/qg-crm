@@ -94,7 +94,7 @@ function champRiche(attrs, enfants) {
 const dateFr = (d) => d ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d)) : '';
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const proprio = () => etat.role === 'proprietaire';
-const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : etat.role === 'equipe' ? ['festival', 'brasserie'] : ['agence'];
+const espacesVisibles = () => etat.role === 'equipe' || etat.apercu ? ['festival', 'brasserie'] : proprio() ? Object.keys(ESPACES) : ['agence'];
 // Vue « équipe » (Méline) : Festival + Brasserie seulement. etat.apercu = Camille regarde le QG comme Méline (lien ?apercu=equipe).
 // La vraie protection est dans la base (règles « … : equipe », 15/12/2026) ; cette vue ne fait que l'affichage.
 const vueEquipe = () => etat.role === 'equipe' || !!etat.apercu;
@@ -416,7 +416,8 @@ const SECTIONS_ENT = (sec, grp) => /clients agence/i.test(sec) || (/contacts not
   : /festival|partenaires & financeurs|prestataires & institutions/i.test(sec) ? 'festival' : /brasserie|groupe caquot/i.test(sec) ? 'brasserie' : 'autres';
 const normNom = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 async function pageCrm() {
-  const onglet = etat.ongletContacts === 'autres' && proprio() ? 'autres' : etat.espace;
+  if (!espacesVisibles().includes(etat.espace)) { etat.espace = espacesVisibles()[0]; etat.fichesEspace = null; }
+  const onglet = etat.ongletContacts === 'autres' && proprio() && !vueEquipe() ? 'autres' : etat.espace;
   const E = ESPACES[onglet] || { nom: 'Autres contacts', couleur: '#374151' };
   if (!etat.vue || etat.vue === 'tableau') etat.vue = 'trombi';
   if (onglet !== 'autres' && etat.fichesEspace !== etat.espace) await chargerFiches();
@@ -424,7 +425,7 @@ async function pageCrm() {
   // personnes de l'entité
   let pers = [];
   let toutesPers = [];
-  if (proprio()) { const { data } = await sb.from('personnes').select('*').order('ordre'); toutesPers = data || []; pers = toutesPers.filter((x) => SECTIONS_ENT(x.section, x.groupe) === onglet); }
+  if (proprio() || etat.role === 'equipe') { const { data } = await sb.from('personnes').select('*').order('ordre'); toutesPers = data || []; pers = toutesPers.filter((x) => SECTIONS_ENT(x.section, x.groupe) === onglet); }
   const sections = [...new Set(pers.map((x) => x.section).filter(Boolean))];
   const r = normNom(etat.recherche);
   const fiches = onglet === 'autres' ? [] : etat.fiches || [];
@@ -439,7 +440,7 @@ async function pageCrm() {
   if (chemins.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(chemins, 3600); (u || []).forEach((x) => { if (x.signedUrl) photos[x.path] = x.signedUrl; }); }
   noterPortraits(toutesPers, photos);
 
-  const ongletsE = [...espacesVisibles(), ...(proprio() ? ['autres'] : [])];
+  const ongletsE = [...espacesVisibles(), ...(proprio() && !vueEquipe() ? ['autres'] : [])];
   const nav = el('nav', { className: 'onglets sous', 'aria-label': 'Entités' }, ongletsE.map((k) => { const on = k === onglet, c = (ESPACES[k] || { couleur: '#374151' }).couleur;
     return el('button', { className: 'onglet', 'aria-pressed': String(on), style: on ? 'background:' + c : '', onclick: async () => { if (k === 'autres') etat.ongletContacts = 'autres'; else { etat.ongletContacts = null; etat.espace = k; await chargerFiches(); } rendu(); } }, (ESPACES[k] || {}).nom || 'Autres contacts'); }));
   const rech = el('input', { type: 'search', placeholder: 'Chercher un nom, une entreprise…', value: etat.recherche, 'aria-label': 'Rechercher', oninput: (e) => { etat.recherche = e.target.value; clearTimeout(etat.tRech); etat.tRech = setTimeout(rendu, 300); } });
@@ -1786,11 +1787,14 @@ function ouvrirPub(c) {
 }
 
 async function pagePosts() {
-  const { data } = await sb.from('posts').select('*').order('jour');
-  const { data: ag } = await sb.from('espaces_contenu').select('donnees').eq('cle', 'agence').maybeSingle();
+  const eq = vueEquipe(); // Méline : posts Brasserie et Festival seulement, pas de pub Agence
+  const { data: brut } = await sb.from('posts').select('*').order('jour');
+  const data = (brut || []).filter((p) => !eq || ['brasserie', 'festival'].includes(p.espace));
+  const { data: ag } = eq ? { data: null } : await sb.from('espaces_contenu').select('donnees').eq('cle', 'agence').maybeSingle();
   const pubs = ((ag && ag.donnees) || {}).pubs || []; // campagnes de pub rangées dans l'espace Agence
+  if (eq && !['tout', 'brasserie', 'festival'].includes(etat.filtrePosts || 'tout')) etat.filtrePosts = 'tout';
   const liste = (data || []).filter((p) => !etat.filtrePosts || etat.filtrePosts === 'tout' || p.espace === etat.filtrePosts);
-  const espacesPosts = proprio() ? [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients']];
+  const espacesPosts = eq ? [['tout', 'Tout'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : proprio() ? [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients'], ['brasserie', 'Brasserie'], ['festival', 'Festival']] : [['tout', 'Tout'], ['agence', 'Agence'], ['clients', 'Clients']];
   const enReserve = (p) => /^Réserve d’idées/.test(p.note || '');
   const reserve = liste.filter(enReserve);
   const semaines = {};
