@@ -2829,6 +2829,44 @@ const barresH = (items, couleur) => { const mx = Math.max(1, ...items.map((i) =>
 const tuile = (v, l, delta, couleur) => el('div', { className: 'tuile-kpi' }, el('span', { className: 'tk-l' }, l), el('b', { className: 'tk-v', style: couleur ? 'color:' + couleur : '' }, v),
   delta == null || !isFinite(delta) ? el('span', { className: 'tk-d' }, ' ') : el('span', { className: 'tk-d ' + (delta >= 0 ? 'haut' : 'bas') }, (delta >= 0 ? '▲ +' : '▼ ') + Math.round(delta) + ' % vs 28 j avant'));
 
+
+// ---------- « Ce qui marche » : similitudes entre les posts qui performent (portée relative à la médiane du compte) ----------
+const TRAITS_POSTS = [
+  ['Reels', (m) => m.format === 'Reel'], ['Carrousels', (m) => m.format === 'Carrousel'], ['Photos seules', (m) => m.format === 'Photo'],
+  ['des visages, l’équipe ou les coulisses', (m) => /coulisse|équipe|on vous présente|atelier|chef|notre (?:mariée|cliente)|portrait|bénévole/i.test(m.texte || '')],
+  ['un partenaire identifié (@) ou un événement', (m) => /@/.test(m.texte || '') || /soirée|salon|match|défilé|partenaire|festival/i.test(m.texte || '')],
+  ['un jeu concours', (m) => /concours|à gagner/i.test(m.texte || '')],
+  ['un produit, un cadeau ou une promo', (m) => /cadeau|coffret|offert|black friday|gamme|promo|réduction|calendrier de l/i.test(m.texte || '')],
+  ['de l’humour ou une question', (m) => /\?|bingo|quiz|😄|😂|🤣/i.test(m.texte || '')],
+  ['un conseil utile (astuce, erreurs, liste)', (m) => /astuce|conseil|erreur|1️⃣|étape|comment /i.test(m.texte || '')],
+  ['une fête ou la saison', (m) => /noël|halloween|automne|hiver|été|printemps|🎄|🎃|🍂|❄️/i.test(m.texte || '')],
+  ['un texte court (moins de 100 caractères)', (m) => (m.texte || '').length < 100]];
+function analyserPosts(posts) {
+  const P = posts.filter((m) => m.reseau === 'Instagram' && +m.portee > 0); if (P.length < 6) return null;
+  const med = {}; const parE = {}; P.forEach((m) => (parE[m.entite] = parE[m.entite] || []).push(+m.portee));
+  Object.entries(parE).forEach(([e, l]) => { l.sort((a, b) => a - b); med[e] = l[Math.floor(l.length / 2)] || 1; });
+  const idx = (m) => +m.portee / med[m.entite], eng = (m) => ((+m.interactions || 0) + (+m.enregistrements || 0) + (+m.partages || 0)) / m.portee * 100;
+  const moyI = (l) => l.reduce((a, m) => a + idx(m), 0) / l.length, moyE = (l) => l.reduce((a, m) => a + eng(m), 0) / l.length;
+  const traits = TRAITS_POSTS.map(([nom, fn]) => { const a = P.filter(fn), b = P.filter((m) => !fn(m)); return a.length >= 3 && b.length >= 3 ? { nom, n: a.length, portee: moyI(a) / moyI(b), eng: moyE(a) - moyE(b) } : null; }).filter(Boolean);
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const parJ = JOURS.map((j, k) => { const l = P.filter((m) => new Date(m.jour + 'T12:00:00').getDay() === k); return l.length >= 2 ? { j, n: l.length, p: moyI(l) } : null; }).filter(Boolean).sort((a, b) => b.p - a.p);
+  const sauv = P.reduce((a, m) => a + (+m.enregistrements || 0), 0), part = P.reduce((a, m) => a + (+m.partages || 0), 0);
+  return { n: P.length, traits, parJ, sauv, part };
+}
+function blocCeQuiMarche(A, titre) {
+  if (!A) return el('div', { className: 'carte-graphe large' }, el('h4', {}, '🧠 Ce qui marche'), el('p', { className: 'info' }, 'Il faut au moins 6 posts Instagram mesurés pour trouver des similitudes : ça viendra avec les prochains relevés.'));
+  const forts = A.traits.filter((t) => t.portee >= 1.15 || t.eng >= 2).sort((a, b) => b.portee - a.portee);
+  const faibles = A.traits.filter((t) => t.portee <= 0.9 && t.eng <= 0).sort((a, b) => a.portee - b.portee);
+  const ligne = (t, bon) => el('div', { className: 'cqm-ligne ' + (bon ? 'bon' : 'faible') }, el('span', {}, (bon ? '▲ ' : '▼ ') + 'Les posts avec ' + t.nom),
+    el('b', {}, (t.portee >= 1 ? '×' + nbFr(t.portee, 1) : '−' + Math.round((1 - t.portee) * 100) + ' %') + ' de portée'), el('small', { className: 'info' }, (t.eng >= 0 ? '+' : '') + nbFr(t.eng, 1) + ' pt d’engagement · ' + t.n + ' posts'));
+  return el('div', { className: 'carte-graphe large' }, el('h4', {}, '🧠 Ce qui marche · ' + titre + ' (' + A.n + ' posts Instagram, comparés à la moyenne de leur compte)'),
+    forts.length ? el('div', { className: 'pile', style: 'gap:6px' }, forts.map((t) => ligne(t, true))) : null,
+    faibles.length ? el('div', { className: 'pile', style: 'gap:6px;margin-top:8px' }, faibles.map((t) => ligne(t, false))) : null,
+    el('p', { className: 'info', style: 'margin:10px 0 0' }, (A.parJ.length ? '📅 Meilleur jour : ' + A.parJ[0].j + ' (portée ×' + nbFr(A.parJ[0].p, 1) + ')' + (A.parJ.length > 1 ? ' · moins bon : ' + A.parJ[A.parJ.length - 1].j : '') + '. ' : '') +
+      '💾 ' + A.sauv + ' enregistrement' + (A.sauv > 1 ? 's' : '') + ' et ' + A.part + ' partage' + (A.part > 1 ? 's' : '') + ' au total' + (A.sauv + A.part < A.n ? ' : presque personne ne garde ni ne partage les posts → viser des contenus utiles (astuces, listes, bons plans) et à partager.' : '.')),
+    el('p', { className: 'info', style: 'margin:6px 0 0' }, 'À lire comme des tendances : sur peu de posts, un seul post exceptionnel peut tirer une moyenne. Ça se fiabilise à chaque relevé.'));
+}
+
 // ---------- Analytique (15/12/2026) ----------
 // 1. Mon travail : calculé tout seul depuis les tâches (faite_le, échéances, qui).
 // 2. Mes chiffres : réseaux, ventes, billetterie, clients de l'agence — saisis à chaque relevé (tâches récurrentes) et gardés dans la table « stats ».
@@ -2957,6 +2995,7 @@ async function pageAnalytique() {
         avecE.length ? el('div', { className: 'carte-graphe large' }, el('h4', {}, 'Engagement de chaque post (60 j) · vert = au-dessus de la moyenne'),
           grapheBarres(avecE.map(({ m, e }) => ({ v: e, c: e >= (moy || 0) * 1.2 ? '#2F8F6B' : e <= (moy || 0) * 0.7 ? '#D97757' : '#C9B8A8', t: m.reseau + ' · ' + dateCourteFr(m.jour) + ' · ' + (m.texte || '').slice(0, 60), d: dateCourteFr(m.jour) })), moy),
           meilleurs.length ? el('div', { className: 'top-posts' }, el('b', {}, '🏆 Meilleurs posts'), meilleurs.map(({ m, e }) => el('a', { href: m.lien, target: '_blank', rel: 'noopener', className: 'top-post' }, el('span', {}, (m.reseau === 'Instagram' ? '📸 ' : '📘 ') + dateCourteFr(m.jour) + ' · ' + (m.format || '')), el('span', { className: 'tp-t' }, (m.texte || '(sans texte)').slice(0, 90)), el('b', {}, nbFr(e, 1) + ' %'), el('small', { className: 'info' }, nbFr(m.portee) + ' personnes touchées')))) : null) : null,
+        (() => { const A1 = analyserPosts(posts); return A1 ? blocCeQuiMarche(A1, nomE(compte)) : blocCeQuiMarche(analyserPosts(MP || []), 'tous les comptes'); })(),
         top.some((x) => x.type === 'recherche') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '🔎 Ce que les gens tapent sur Google'), barresH(top.filter((x) => x.type === 'recherche').slice(0, 8).map((x) => ({ l: x.cle, v: x.clics, sub: nbFr(x.affichages) + ' affichages · position ' + nbFr(x.position, 1) })), '#1A73E8')) : null,
         top.some((x) => x.type === 'page') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '📄 Pages les plus visitées depuis Google'), barresH(top.filter((x) => x.type === 'page').slice(0, 8).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')) : null),
       !jours.length && !posts.length ? el('p', { className: 'info' }, 'Pas encore de données pour ce compte : elles arrivent au prochain relevé.') : null);

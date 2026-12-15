@@ -1291,3 +1291,8 @@ html.sombre .kpi { background: #26262B; } html.sombre .stats-carte, html.sombre 
 .top-post .tp-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .top-post small { grid-column: 2 / -1; }
 html.sombre .tuile-kpi, html.sombre .carte-graphe { background: #1C1C20; border-color: #34343A; } html.sombre .top-post { background: #26262B; }
 @media (max-width: 700px) { .top-post { grid-template-columns: 1fr 60px; } .top-post > span:first-child { grid-column: 1 / -1; } }
+.cqm-ligne { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
+.cqm-ligne small { grid-column: 1 / -1; }
+.cqm-ligne.bon { background: #EEF7F2; } .cqm-ligne.bon b { color: #2F8F6B; }
+.cqm-ligne.faible { background: #FDF1EC; } .cqm-ligne.faible b { color: #B4532A; }
+html.sombre .cqm-ligne.bon { background: #16271F; } html.sombre .cqm-ligne.faible { background: #2E1E18; }
