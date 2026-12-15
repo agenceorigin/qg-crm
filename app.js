@@ -463,7 +463,7 @@ async function pageCrm() {
     tel ? el('a', { href: 'tel:' + telNet(tel), title: 'Appeler ' + tel, onclick: (e) => e.stopPropagation() }, '📞') : null,
     tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
     mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
-  const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px' }) : avatarPersonne(p, null, t);
+  const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)) }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
       imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email }), { nom: f.nom }, 84),
@@ -991,7 +991,7 @@ function gensCites(texte, A) {
 }
 function bulleGens(p, A, taille) {
   const url = (p.photo && A.photos[p.photo]) || logoSociete(p);
-  return url ? el('img', { className: 'avatar-photo', src: url, alt: '', title: [p.prenom, p.nom].filter(Boolean).join(' ') + (p.societe ? ' · ' + p.societe : ''), style: 'width:' + taille + 'px;height:' + taille + 'px;object-fit:cover;background:#fff' })
+  return url ? el('img', { className: 'avatar-photo', src: url, alt: '', title: [p.prenom, p.nom].filter(Boolean).join(' ') + (p.societe ? ' · ' + p.societe : ''), style: 'width:' + taille + 'px;height:' + taille + 'px;object-fit:cover;background:#fff', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, taille)) })
     : el('span', { title: [p.prenom, p.nom].filter(Boolean).join(' ') }, avatarPersonne(p, null, taille));
 }
 function blocGens(texte, A) {
@@ -3103,10 +3103,10 @@ function barreRecherche() {
         el('span', { className: 'rg-t-date' + (t.echeance && t.echeance < auj ? ' rouge' : '') }, t.echeance ? (t.echeance < auj ? 'en retard' : dateCourte(t.echeance)) : '—'),
         el('span', { className: 'rg-t-txt' }, titreCourt(t.texte, 90)), chip(k)); });
     const contacts = [...cartesP, ...cartesF];
-    res.replaceChildren(
+    res.replaceChildren(...[
       contacts.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '👤 Contacts'), el('div', { className: 'rg-grille' }, contacts)) : null,
       lignesT.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '✅ Tâches'), el('div', { className: 'rg-liste' }, lignesT)) : null,
-      !contacts.length && !lignesT.length ? el('p', { className: 'info', style: 'margin:6px 4px' }, 'Rien trouvé pour « ' + q + ' ».') : null);
+      !contacts.length && !lignesT.length ? el('p', { className: 'info', style: 'margin:6px 4px' }, 'Rien trouvé pour « ' + q + ' ».') : null].filter(Boolean));
     res.hidden = false;
   };
   const champ = el('input', { type: 'search', className: 'rg-champ', placeholder: '🔎 Chercher une personne, une entreprise, une tâche…', 'aria-label': 'Chercher dans tout le QG', value: etat.rgQ || '',
