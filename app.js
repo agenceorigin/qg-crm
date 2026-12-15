@@ -2797,7 +2797,7 @@ async function pageEquipes() {
 // ---------- Analytique (15/12/2026) ----------
 // 1. Mon travail : calculé tout seul depuis les tâches (faite_le, échéances, qui).
 // 2. Mes chiffres : réseaux, ventes, billetterie, clients de l'agence — saisis à chaque relevé (tâches récurrentes) et gardés dans la table « stats ».
-const STATS_ENTITES = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie Caquot'], ['Un brin de Cosette', 'Un brin de Cosette'], ['La Banche', 'La Banche'], ['Charcutier du Nivolet', 'Charcutier du Nivolet'], ['Grési Paysage', 'Grési Paysage'], ['Pharmacie des Grands Moulins', 'Pharmacie des Grands Moulins'], ['GI-Photo', 'GI-Photo'], ['agence', 'Agence Origin']];
+const STATS_ENTITES = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie Caquot'], ['Un brin de Cosette', 'Un brin de Cosette'], ['La Banche', 'La Banche'], ['Charcutier du Nivolet', 'Charcutier du Nivolet'], ['Grési Paysage', 'Grési Paysage'], ['Pharmacie des Grands Moulins', 'Pharmacie des Grands Moulins'], ['GI-Photo', 'GI-Photo'], ['Chez Pejo', 'Chez Pejo'], ['2JPRO Carrelage', '2JPRO Carrelage'], ['L\'OURS', 'L\'Ours'], ['Place aux Possibles', 'Place aux Possibles'], ['agence', 'Agence Origin']];
 const STATS_MESURES = ['Instagram · abonnés', 'Instagram · portée 30 j', 'Instagram · interactions 30 j', 'Facebook · abonnés', 'Facebook · portée 30 j', 'Facebook · interactions 30 j', 'LinkedIn · abonnés', 'Billets vendus (cumul)', 'Billetterie · recette (€)', 'Ventes magasin (€)', 'Privatisations (nb)', 'Privatisations (€)', 'Site · visites 30 j', 'Posts publiés (mois)'];
 async function pageAnalytique() {
   const auj = aujourdhui(), eq = vueEquipe();
