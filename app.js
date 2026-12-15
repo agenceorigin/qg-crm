@@ -788,7 +788,7 @@ async function pageAccueil() {
   const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
   const duJour = elems.filter((x) => jourVu === auj ? estDuJour(x) : x.type === 'Tâche' && x.d === jourVu).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
   const annu = await chargerAnnuaire().catch(() => null);
-  const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
+  const EMO_T = { 'Tâche': '✏️', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
     let fermer = () => {};
     fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu), ...detailTache(x.texte)],
@@ -3070,7 +3070,7 @@ window.addEventListener('popstate', async (e) => {
 function ouvrirTacheGlobale(t) {
   const esp = ['festival', 'oes'].includes(t.espace) ? 'festival' : ['brasserie', 'bc'].includes(t.espace) ? 'brasserie' : t.espace === 'ao' ? 'agence' : t.espace || null;
   let fermer = () => {};
-  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe() }, titreLong(t.texte), '✅ Tâche' + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
+  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe() }, titreLong(t.texte), '✏️ Tâche' + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
     [barreTache({ id: t.id, texte: t.texte }, esp, () => fermer), blocGens(t.texte, etat.annuaire), ...detailTache(t.texte)], []);
 }
 function barreRecherche() {
@@ -3108,7 +3108,7 @@ function barreRecherche() {
     const contacts = [...cartesP, ...cartesF];
     res.replaceChildren(...[
       contacts.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '👤 Contacts'), el('div', { className: 'rg-grille' }, contacts)) : null,
-      lignesT.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '✅ Tâches'), el('div', { className: 'rg-liste' }, lignesT)) : null,
+      lignesT.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '✏️ Tâches'), el('div', { className: 'rg-liste' }, lignesT)) : null,
       !contacts.length && !lignesT.length ? el('p', { className: 'info', style: 'margin:6px 4px' }, 'Rien trouvé pour « ' + q + ' ».') : null].filter(Boolean));
     res.hidden = false;
   };
