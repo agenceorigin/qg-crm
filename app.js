@@ -759,7 +759,11 @@ async function pageAccueil() {
   }));
   // liste du jour : tâches en retard + 2 jours, une ligne courte chacune, détail au clic.
   // Les rendez-vous du calendrier n'y figurent pas (demande de Camille, 12/12/2026) : ils restent dans le calendrier à côté.
-  const duJour = elems.filter(estDuJour).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  // jour affiché : aujourd'hui par défaut, ou le jour choisi (flèches ‹ › ou clic dans le calendrier)
+  const jourVu = etat.jourCal && etat.jourCal >= auj ? etat.jourCal : auj;
+  const allerJour = (d) => { etat.jourCal = d === auj ? null : d; const a = new Date(auj + 'T12:00:00'), b = new Date(d + 'T12:00:00'); etat.moisDecal = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); rendu(); };
+  const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  const duJour = elems.filter((x) => jourVu === auj ? estDuJour(x) : x.type === 'Tâche' && x.d === jourVu).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
   const annu = await chargerAnnuaire().catch(() => null);
   const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
@@ -776,10 +780,14 @@ async function pageAccueil() {
   const totMin = duJour.filter((x) => !(x.d && x.d < auj)).reduce((a, x) => a + minutes(x.texte), 0);
   const tempsJour = totMin ? (totMin >= 60 ? Math.floor(totMin / 60) + ' h' + (totMin % 60 ? ' ' + String(totMin % 60).padStart(2, '0') : '') : totMin + ' min') + ' prévues' : '';
   const listeJour = el('section', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, fEnt === 'tout' ? 'Aujourd’hui' : 'Aujourd’hui · ' + (ENT[fEnt] || ENT.perso)[0]),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('div', { className: 'ligne', style: 'gap:8px;align-items:center;flex-wrap:nowrap' },
+        el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour précédent', disabled: jourVu <= auj, onclick: () => allerJour(jourOuvre(jourVu, -1) < auj ? auj : jourOuvre(jourVu, -1)) }, '‹'),
+        el('h3', { className: 'titre-maquette', style: 'margin:0' }, (jourVu === auj ? 'Aujourd’hui' : new Date(jourVu + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())) + (fEnt === 'tout' ? '' : ' · ' + (ENT[fEnt] || ENT.perso)[0])),
+        el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour suivant', onclick: () => allerJour(jourOuvre(jourVu, 1)) }, '›'),
+        jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
       fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' + (tempsJour ? ' · ' + tempsJour : '') : '')),
     nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
-    duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligneJour)) : el('p', { className: 'info' }, '✓ Rien pour aujourd’hui'),
+    duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligneJour)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
     el('details', { className: 'plus-details' }, el('summary', {}, 'Les jours suivants (' + (elemsF.length - duJour.length) + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
