@@ -966,8 +966,7 @@ function barreTache(x, espace, getFermer) {
   return el('div', {},
     el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:wrap;margin:4px 0 6px' },
       el('button', { className: 'btn', style: gros, onclick: fait }, '✓ Fait'),
-      el('button', { className: 'btn btn-l', style: gros, onclick: lancer, title: 'Ouvre Claude avec le prompt de la tâche déjà écrit' }, '▶ Faire maintenant avec Claude'),
-      el('button', { className: 'btn btn-l', style: gros, onclick: agent, title: 'Un agent du QG prépare le travail ; sa réponse s’affiche ici' }, '🌙 L’agent prépare (réponse demain matin)'),
+      el('button', { className: 'btn btn-l', style: gros, onclick: lancer, title: 'Ouvre Claude avec le prompt de la tâche déjà écrit' }, '▶ Faire avec Claude'),
       el('button', { className: 'btn btn-danger', style: gros + ';margin-left:auto', onclick: suppr, 'aria-label': 'Supprimer la tâche' }, '🗑')),
     etatAgent);
 }
