@@ -1177,3 +1177,7 @@ html.sombre mark{background:#7A6420;color:#FFF}
 .presence-qui { display: inline-flex; align-items: center; gap: 6px; }
 .presence-point { width: 9px; height: 9px; border-radius: 50%; background: #22C55E; box-shadow: 0 0 0 3px #22C55E33; display: inline-block; }
 .sombre .presence { background: #052e16; border-color: #14532d; }
+.trombi-actions { display: flex; gap: 8px; margin-top: 8px; }
+.trombi-actions a { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: #F4F1EE; text-decoration: none; font-size: 17px; }
+.trombi-actions a:hover { background: #E9E2DB; }
+.sombre .trombi-actions a { background: #2A2A2E; }

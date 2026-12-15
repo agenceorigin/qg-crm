@@ -251,8 +251,8 @@ async function chargerFiches() {
   if (error) { alerteErreur(error); etat.fiches = []; } else etat.fiches = data;
   etat.fichesEspace = etat.espace;
   etat.photosFiches = {};
-  if (proprio() && (etat.fiches || []).length) {
-    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs').in('fiche_id', etat.fiches.map((f) => f.id));
+  if ((proprio() || etat.role === 'equipe') && (etat.fiches || []).length) {
+    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs, telephone, email').in('fiche_id', etat.fiches.map((f) => f.id));
     etat.coordFiches = {}; (tout || []).forEach((x) => { etat.coordFiches[x.fiche_id] = x; });
     const ph = (tout || []).filter((x) => x.photo);
     if (ph && ph.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ph.map((x) => x.photo), 3600); const parChemin = {}; (u || []).forEach((x) => { if (x.signedUrl) parChemin[x.path] = x.signedUrl; }); ph.forEach((x) => { if (parChemin[x.photo]) etat.photosFiches[x.fiche_id] = parChemin[x.photo]; }); }
@@ -457,22 +457,28 @@ async function pageCrm() {
     return [nav, barre, FL.barre, el('main', {}, vueCourante())];
   }
 
-  const carteFiche = (f) => { const cs = contactsDe[f.id] || [];
-    return el('button', { className: 'trombi', onclick: () => ouvrirFiche(f) },
-      avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 84),
+  // Trombinoscope = annuaire pratique : photo ou logo, nom, rôle, et boutons Appeler / SMS / Mail (pas d'état de prospection, demande de Camille 15/12/2026)
+  const telNet = (t) => String(t || '').replace(/[^\d+]/g, '');
+  const actions = (tel, mail) => (tel || mail) ? el('div', { className: 'trombi-actions' },
+    tel ? el('a', { href: 'tel:' + telNet(tel), title: 'Appeler ' + tel, onclick: (e) => e.stopPropagation() }, '📞') : null,
+    tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
+    mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
+  const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px' }) : avatarPersonne(p, null, t);
+  const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
+    return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
+      imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email }), { nom: f.nom }, 84),
       el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
       (() => { const cf = (etat.coordFiches || {})[f.id] || {}; const k = normNom(f.nom.split('·')[0]); const stock = (cf.interlocuteurs || []).map((x) => [x.prenom, x.nom].filter(Boolean).join(' ')).filter(Boolean);
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
         const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
-      statutFiche(f),
-      f.prochaine_action ? el('span', { className: 'trombi-sujet' }, '→ ' + f.prochaine_action) : null); };
-  const cartePers = (x) => el('button', { className: 'trombi', onclick: () => fichePersonne(x, sections) },
-    avatarsPersonne(x, photos[x.photo], 72),
+      actions(cf.telephone || c0.telephone, cf.email || c0.email)); };
+  const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
+    membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
-    x.sujet ? el('span', { className: 'trombi-sujet' }, '→ ' + x.sujet) : null);
+    actions(x.telephone, x.email));
   // clients suivis, rangés par statut
   const etapes = (ESPACES[onglet] || {}).etapes || [];
   const ordre = [...etapes.keys()].reverse().filter((i) => !(onglet === 'agence' && i === 5)).concat(onglet === 'agence' ? [5] : []);
@@ -489,7 +495,7 @@ async function pageCrm() {
   const trierP = (l) => FT.t === 'az' ? l.slice().sort((a, b) => parNom(nomP(a), nomP(b))) : FT.t === 'za' ? l.slice().sort((a, b) => parNom(nomP(b), nomP(a))) : FT.t === 'societe' ? l.slice().sort((a, b) => parNom(a.societe || '~', b.societe || '~') || parNom(nomP(a), nomP(b))) : l;
   let blocsF = [], blocsP = [];
   if (FT.t === 'categorie' || FT.t === 'echeance') {
-    blocsF = voirF ? ordre.map((i) => { const l = trierF(fichesVis.filter((f) => f.etape === i)); return l.length ? bloc(titreEtape(i), String(l.length), el('div', { className: 'grille-trombi' }, l.map(carteFiche))) : null; }).filter(Boolean) : [];
+    blocsF = voirF && fichesVis.length ? [bloc(libFiches, String(fichesVis.length), el('div', { className: 'grille-trombi' }, (FT.t === 'echeance' ? trierF(fichesVis) : fichesVis.slice().sort((a, b) => parNom(a.nom, b.nom))).map(carteFiche)))] : [];
     blocsP = groupes.filter(voirG).map((g) => { const l = trierP(persVis.filter((x) => grp(x) === g)); return bloc(courtGroupe(g), String(l.length), el('div', { className: 'grille-trombi petite' }, l.map(cartePers))); });
   } else { // un seul trombinoscope trié, toutes catégories filtrées confondues
     const tous = [...(voirF ? fichesVis.map((f) => ({ n: f.nom, s: '', c: () => carteFiche(f) })) : []), ...persVis.filter((x) => voirG(grp(x))).map((x) => ({ n: nomP(x), s: x.societe || '', c: () => cartePers(x) }))];
