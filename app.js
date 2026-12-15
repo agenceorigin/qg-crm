@@ -2932,7 +2932,7 @@ async function ouvrirRapport(compte, moisInit) {
     const claude = () => window.open('https://claude.ai/new?q=' + encodeURIComponent('Tu es stratège en communication digitale. Voici le bilan de ' + moisLib(mois) + ' pour ' + nomC + ' :\n' + bilan.value + '\n\nCe qui marche (analyse des posts) :\n' + (A ? A.traits.map((t) => '- ' + t.nom + ' : portée ×' + nbFr(t.portee, 1) + ', engagement ' + (t.eng >= 0 ? '+' : '') + nbFr(t.eng, 1) + ' pt (' + t.n + ' posts)').join('\n') : 'pas assez de posts') + '\n\nRecherches Google principales : ' + topR.slice(0, 5).map((r) => r.cle + ' (' + r.clics + ')').join(', ') + '\n\nRédige en français, de façon claire et concrète : 1) un bilan du mois en 5 lignes, 2) la stratégie de ' + moisLib(mSuiv) + ' : objectifs chiffrés, piliers de contenu, formats et rythme, 4 idées de posts précises, actions site/Google.'), '_blank', 'noopener');
     const tuileR = (v, l, d) => el('div', { className: 'rp-tuile' }, el('b', {}, v), el('span', {}, l), d == null || !isFinite(d) ? null : el('small', { className: d >= 0 ? 'haut' : 'bas' }, (d >= 0 ? '▲ +' : '▼ ') + Math.round(d) + ' %'));
     const page = el('article', { className: 'rapport' },
-      el('header', { className: 'rp-couv' }, el('small', {}, 'Rapport mensuel · Agence Origin'), el('h1', {}, nomC), el('p', {}, 'Bilan de ' + moisLib(mois) + ' & stratégie de ' + moisLib(mSuiv)), el('small', {}, 'Édité le ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))),
+      el('header', { className: 'rp-couv' }, el('small', {}, 'Rapport mensuel' + (['festival', 'brasserie'].includes(compte) ? ' · Camille Aubert' : ' · Agence Origin')), el('h1', {}, nomC), el('p', {}, 'Bilan de ' + moisLib(mois) + ' & stratégie de ' + moisLib(mSuiv)), el('small', {}, 'Édité le ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))),
       el('section', { className: 'rp-sec' }, el('h2', {}, '1. Les chiffres du mois'),
         el('div', { className: 'rp-tuiles' },
           jm.length ? tuileR(nbFr(clics), 'visites depuis Google', evo(clics, som(jp, 'clics'))) : null,
@@ -2955,7 +2955,7 @@ async function ouvrirRapport(compte, moisInit) {
         null),
       el('section', { className: 'rp-sec' }, el('h2', {}, (topR.length ? '5' : '4') + '. Stratégie de ' + moisLib(mSuiv)), strat,
         (() => { const pl = (PS || []).filter((p) => (ESP ? ESP.includes(p.espace) : (p.client || '').toLowerCase().includes(nomC.toLowerCase().split(' ').pop()))); return pl.length ? el('div', {}, el('h3', {}, 'Déjà au calendrier'), el('ul', { className: 'rp-liste' }, pl.slice(0, 14).map((p) => el('li', {}, dateCourteFr(p.jour) + ' · ' + [p.reseau, p.format].filter(Boolean).join(' · ') + ' — ' + (p.sujet || ''))))) : null; })()),
-      el('footer', { className: 'rp-pied' }, 'Agence Origin · contact@agence-origin.fr'));
+      el('footer', { className: 'rp-pied' }, 'Camille Aubert'));
     const choixM = el('select', { onchange: async (e) => { await sauver(); mois = e.target.value; rendre(); } }, [...Array(12)].map((_, i) => moisDecale(aujourdhui().slice(0, 7), -i)).map((m) => el('option', { value: m, selected: m === mois }, moisLib(m))));
     voile.replaceChildren(el('div', { className: 'rp-cadre' },
       el('div', { className: 'rp-barre' }, el('b', {}, '📄 Rapport · ' + nomC), choixM,
