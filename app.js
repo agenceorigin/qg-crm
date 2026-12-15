@@ -467,7 +467,7 @@ async function pageCrm() {
     tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
     mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null,
     web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : nom ? chercheSite(nom) : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
-  const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)) }) : avatarPersonne(p, null, t);
+  const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)), onload: (e) => { if (e.target.naturalWidth < 32) e.target.replaceWith(avatarPersonne(p, null, t)); } }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
       imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email, site: c0.site }), { nom: f.nom }, 84),

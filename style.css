@@ -1205,3 +1205,7 @@ html.sombre mark{background:#7A6420;color:#FFF}
 body:has(.voile) .rg, body:has(.pn-voile) .rg, body:has(.apercu-voile) .rg { display: none; }
 /* la boîte de résultats ne s'affiche que quand il y a une recherche en cours */
 .rg-res[hidden], .rg-res:empty { display: none !important; }
+/* boutons de contact : toujours dans la carte, centrés, en bas */
+.trombi { min-width: 0; overflow: hidden; }
+.trombi-actions { flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: auto; padding-top: 8px; max-width: 100%; }
+.trombi-actions a { width: 34px; height: 34px; font-size: 15px; flex: none; }
