@@ -69,6 +69,9 @@ Deno.serve(async (req) => {
           { le: auj, entite: ent, mesure: 'Google · affichages 28 j', valeur: r0.impressions, note: 'auto Search Console' },
           { le: auj, entite: ent, mesure: 'Google · taux de clic 28 j (%)', valeur: Math.round(r0.ctr * 1000) / 10, note: 'auto Search Console' },
           { le: auj, entite: ent, mesure: 'Google · position moyenne', valeur: Math.round(r0.position * 10) / 10, note: 'auto Search Console' }], { onConflict: 'le,entite,mesure' });
+        const jours = await q({ startDate: jour(-93), endDate: fin, dimensions: ['date'], rowLimit: 200 });
+        const lj = (jours.rows || []).map((x: any) => ({ entite: ent, jour: x.keys[0], clics: x.clicks, affichages: x.impressions, ctr: Math.round(x.ctr * 1000) / 10, position: Math.round(x.position * 10) / 10 }));
+        if (lj.length) await sb.from('gsc_jours').upsert(lj, { onConflict: 'entite,jour' });
         await sb.from('gsc_top').delete().eq('entite', ent);
         for (const dim of ['query', 'page']) {
           const top = await q({ startDate: debut, endDate: fin, dimensions: [dim], rowLimit: 10 });
