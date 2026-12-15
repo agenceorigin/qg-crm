@@ -760,15 +760,16 @@ async function pageAccueil() {
   // liste du jour : tâches en retard + 2 jours, une ligne courte chacune, détail au clic.
   // Les rendez-vous du calendrier n'y figurent pas (demande de Camille, 12/12/2026) : ils restent dans le calendrier à côté.
   const duJour = elems.filter(estDuJour).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  const annu = await chargerAnnuaire().catch(() => null);
   const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
-    const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), detailTache(x.texte),
+    const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [blocGens(x.texte, annu), ...detailTache(x.texte)],
       x.id ? [el('button', { className: 'btn', onclick: async () => { fermer(); await sb.from('taches').update({ faite: true }).eq('id', x.id); rendu(); } }, '✓ C’est fait')] : []); };
   const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
     el('button', { className: 'aj-corps', onclick: () => ouvrirJour(x) }, el('span', { className: 'aj-t' }, titreCourt(x.texte, 64)),
       x.d ? el('small', { className: x.d < auj ? 'rouge' : '' }, x.d < auj ? 'en retard' : jusqua(x.d)) : x.rdv ? el('small', {}, 'aujourd’hui') : null),
-    el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'));
+    (() => { const G = gensCites(x.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })());
   const nbVal = (aValider || []).length;
   // temps total de la journée, lu dans « 30 min · … » / « 1 h 15 · … » en tête des tâches du rétroplanning
   const minutes = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
@@ -891,6 +892,41 @@ async function blocContexte(D) {
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
 // Contexte commun des prompts Brasserie (stocké « § » dans la tâche, la base limite le texte à 500 caractères)
 const CTX_BRASSERIE = 'Contexte : Brasserie Caquot, brasserie artisanale familiale et indépendante (Entrelacs, Savoie), bières et softs, boutique, privatisations et tireuses (Ours Event), 10 ans en 2027. Piliers : sport (porté par les softs, loi Évin), haute gastronomie, culture et art. Ton fun, propre, de saison, humain et familial. ';
+// Qui est concerné par une tâche : personnes et entreprises de l'annuaire citées dans le texte (photo, sinon logo de la société, sinon initiales).
+async function chargerAnnuaire() {
+  if (etat.annuaire && Date.now() - etat.annuaire.lu < 45 * 60000) return etat.annuaire;
+  const { data } = await sb.from('personnes').select('*');
+  const L = (data || []).filter((p) => !membresGroupe(p)), photos = {};
+  const ch = [...new Set(L.filter((p) => p.photo).map((p) => p.photo))];
+  if (ch.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ch, 3600); (u || []).forEach((x) => { if (x.signedUrl) photos[x.path] = x.signedUrl; }); }
+  const prenoms = {}; L.forEach((p) => { const k = normNom(p.prenom || ''); if (k) prenoms[k] = (prenoms[k] || 0) + 1; });
+  etat.annuaire = { lu: Date.now(), L, photos, prenoms };
+  return etat.annuaire;
+}
+const MAILS_PERSO = /@(gmail|hotmail|outlook|live|yahoo|icloud|orange|free|sfr|wanadoo|laposte|me)\./i;
+const logoSociete = (p) => { const d = (String(p.email || '').split('@')[1] || '').trim(); return d && !MAILS_PERSO.test(p.email) ? 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(d) : null; };
+function gensCites(texte, A) {
+  if (!A) return [];
+  const t = ' ' + normNom(texte) + ' ', mot = (k) => k.length >= 4 && t.includes(' ' + k + ' '), vus = new Set(), out = [];
+  for (const p of A.L) {
+    const plein = normNom([p.prenom, p.nom].filter(Boolean).join(' ')), pre = normNom(p.prenom || ''), soc = normNom(p.societe || '');
+    const ok = (p.prenom && mot(plein)) || (pre && A.prenoms[pre] === 1 && mot(pre)) || (!p.prenom && mot(normNom(p.nom || ''))) || (soc && mot(soc));
+    if (ok && !vus.has(p.id)) { vus.add(p.id); out.push(p); }
+  }
+  return out.slice(0, 6);
+}
+function bulleGens(p, A, taille) {
+  const url = (p.photo && A.photos[p.photo]) || logoSociete(p);
+  return url ? el('img', { className: 'avatar-photo', src: url, alt: '', title: [p.prenom, p.nom].filter(Boolean).join(' ') + (p.societe ? ' · ' + p.societe : ''), style: 'width:' + taille + 'px;height:' + taille + 'px;object-fit:cover;background:#fff' })
+    : el('span', { title: [p.prenom, p.nom].filter(Boolean).join(' ') }, avatarPersonne(p, null, taille));
+}
+function blocGens(texte, A) {
+  const G = gensCites(texte, A); if (!G.length) return null;
+  return el('section', { className: 'q-carte' }, el('h3', { style: 'margin:0 0 10px' }, '👥 Avec qui'),
+    el('div', { className: 'pile', style: 'gap:10px' }, G.map((p) => el('button', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit', onclick: () => { etat.annuaire = null; fichePersonne(p, [p.section].filter(Boolean)); } },
+      bulleGens(p, A, 44), el('div', {}, el('b', {}, [p.prenom, p.nom].filter(Boolean).join(' ')), el('br'), el('span', { className: 'info' }, [p.role, p.societe].filter(Boolean).join(' · ') || p.groupe || ''))))),
+    el('p', { className: 'info', style: 'margin:10px 0 0' }, 'Photo ou logo manquant ? Ajoute-le dans Contacts, il apparaîtra partout.'));
+}
 // Corps d'une tâche du rétroplanning : « Livrable », « Prompt à coller dans Claude » (bouton Copier), « Source ».
 function detailTache(texte) {
   const parts = String(texte || '').split(/\n\n/).slice(1); if (!parts.length) return [];
