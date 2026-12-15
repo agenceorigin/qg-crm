@@ -2832,15 +2832,15 @@ const tuile = (v, l, delta, couleur) => el('div', { className: 'tuile-kpi' }, el
 
 // ---------- « Ce qui marche » : similitudes entre les posts qui performent (portée relative à la médiane du compte) ----------
 const TRAITS_POSTS = [
-  ['Reels', (m) => m.format === 'Reel'], ['Carrousels', (m) => m.format === 'Carrousel'], ['Photos seules', (m) => m.format === 'Photo'],
-  ['des visages, l’équipe ou les coulisses', (m) => /coulisse|équipe|on vous présente|atelier|chef|notre (?:mariée|cliente)|portrait|bénévole/i.test(m.texte || '')],
-  ['un partenaire identifié (@) ou un événement', (m) => /@/.test(m.texte || '') || /soirée|salon|match|défilé|partenaire|festival/i.test(m.texte || '')],
-  ['un jeu concours', (m) => /concours|à gagner/i.test(m.texte || '')],
-  ['un produit, un cadeau ou une promo', (m) => /cadeau|coffret|offert|black friday|gamme|promo|réduction|calendrier de l/i.test(m.texte || '')],
-  ['de l’humour ou une question', (m) => /\?|bingo|quiz|😄|😂|🤣/i.test(m.texte || '')],
-  ['un conseil utile (astuce, erreurs, liste)', (m) => /astuce|conseil|erreur|1️⃣|étape|comment /i.test(m.texte || '')],
-  ['une fête ou la saison', (m) => /noël|halloween|automne|hiver|été|printemps|🎄|🎃|🍂|❄️/i.test(m.texte || '')],
-  ['un texte court (moins de 100 caractères)', (m) => (m.texte || '').length < 100]];
+  ['Les Reels', (m) => m.format === 'Reel'], ['Les carrousels', (m) => m.format === 'Carrousel'], ['Les photos seules', (m) => m.format === 'Photo'],
+  ['Les posts avec des visages, l’équipe ou les coulisses', (m) => /coulisse|équipe|on vous présente|atelier|chef|notre (?:mariée|cliente)|portrait|bénévole/i.test(m.texte || '')],
+  ['Les posts avec un partenaire identifié (@) ou un événement', (m) => /@/.test(m.texte || '') || /soirée|salon|match|défilé|partenaire|festival/i.test(m.texte || '')],
+  ['Les jeux concours', (m) => /concours|à gagner/i.test(m.texte || '')],
+  ['Les posts produit, cadeau ou promo', (m) => /cadeau|coffret|offert|black friday|gamme|promo|réduction|calendrier de l/i.test(m.texte || '')],
+  ['Les posts avec de l’humour ou une question', (m) => /\?|bingo|quiz|😄|😂|🤣/i.test(m.texte || '')],
+  ['Les conseils utiles (astuce, erreurs, liste)', (m) => /astuce|conseil|erreur|1️⃣|étape|comment /i.test(m.texte || '')],
+  ['Les posts sur une fête ou la saison', (m) => /noël|halloween|automne|hiver|été|printemps|🎄|🎃|🍂|❄️/i.test(m.texte || '')],
+  ['Les textes courts (moins de 100 caractères)', (m) => (m.texte || '').length < 100]];
 function analyserPosts(posts) {
   const P = posts.filter((m) => m.reseau === 'Instagram' && +m.portee > 0); if (P.length < 6) return null;
   const med = {}; const parE = {}; P.forEach((m) => (parE[m.entite] = parE[m.entite] || []).push(+m.portee));
@@ -2857,7 +2857,7 @@ function blocCeQuiMarche(A, titre) {
   if (!A) return el('div', { className: 'carte-graphe large' }, el('h4', {}, '🧠 Ce qui marche'), el('p', { className: 'info' }, 'Il faut au moins 6 posts Instagram mesurés pour trouver des similitudes : ça viendra avec les prochains relevés.'));
   const forts = A.traits.filter((t) => t.portee >= 1.15 || t.eng >= 2).sort((a, b) => b.portee - a.portee);
   const faibles = A.traits.filter((t) => t.portee <= 0.9 && t.eng <= 0).sort((a, b) => a.portee - b.portee);
-  const ligne = (t, bon) => el('div', { className: 'cqm-ligne ' + (bon ? 'bon' : 'faible') }, el('span', {}, (bon ? '▲ ' : '▼ ') + 'Les posts avec ' + t.nom),
+  const ligne = (t, bon) => el('div', { className: 'cqm-ligne ' + (bon ? 'bon' : 'faible') }, el('span', {}, (bon ? '▲ ' : '▼ ') + t.nom),
     el('b', {}, (t.portee >= 1 ? '×' + nbFr(t.portee, 1) : '−' + Math.round((1 - t.portee) * 100) + ' %') + ' de portée'), el('small', { className: 'info' }, (t.eng >= 0 ? '+' : '') + nbFr(t.eng, 1) + ' pt d’engagement · ' + t.n + ' posts'));
   return el('div', { className: 'carte-graphe large' }, el('h4', {}, '🧠 Ce qui marche · ' + titre + ' (' + A.n + ' posts Instagram, comparés à la moyenne de leur compte)'),
     forts.length ? el('div', { className: 'pile', style: 'gap:6px' }, forts.map((t) => ligne(t, true))) : null,
