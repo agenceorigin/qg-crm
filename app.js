@@ -676,6 +676,7 @@ async function pageAccueil() {
     let { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: ent || null, faite: true });
     if (error) ({ error } = await sb.from('taches').insert({ texte, echeance: d || null, faite: true }));
     if (error) { e.target.checked = false; e.target.disabled = false; return alerteErreur(error); } rendu(); });
+  const estDuJour = (x) => x.type === 'Tâche' ? !!(x.d && x.d <= auj) : x.p === 'urgent';
   const elems = [
     ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher(async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); }) })),
     ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
@@ -748,19 +749,20 @@ async function pageAccueil() {
   // cartes par activité : 4 chiffres, rien d'autre
   const CARTES = [['oes', 'Festival', 'festival'], ['bc', 'Brasserie', 'brasserie'], ['ao', 'Agence', 'agence'], ['perso', 'Perso', null]];
   const fEnt = etat.filtreEnt || 'tout';
+  // « aujourd’hui » = tâches datées d’aujourd’hui ou en retard (le rétroplanning est chargé jour par jour, demande de Camille 15/12/2026)
   const cartes = el('div', { className: 'ent-cartes' }, CARTES.map(([k, nom, esp]) => {
-    const its = elems.filter((x) => canon(x.ent) === k), ret = its.filter((x) => x.d && x.d < auj).length;
+    const its = elems.filter((x) => canon(x.ent) === k && estDuJour(x)), ret = its.filter((x) => x.d && x.d < auj).length;
     const val = (aValider || []).filter((d) => canon(d.espace) === k).length, rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
     return el('button', { className: 'ent-carte' + (fEnt === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fEnt === k ? 'tout' : k; rendu(); } },
-      el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'à faire'),
+      el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'aujourd’hui'),
       el('span', { className: 'ent-mini' }, ret ? el('em', { className: 'rouge' }, ret + ' en retard') : null, val ? el('em', {}, val + ' à valider') : null, rdv ? el('em', {}, rdv + ' RDV') : null));
   }));
   // liste du jour : tâches en retard + 2 jours, une ligne courte chacune, détail au clic.
   // Les rendez-vous du calendrier n'y figurent pas (demande de Camille, 12/12/2026) : ils restent dans le calendrier à côté.
-  const duJour = elems.filter((x) => x.p === 'urgent').filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  const duJour = elems.filter(estDuJour).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
   const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
-    const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [],
+    const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), detailTache(x.texte),
       x.id ? [el('button', { className: 'btn', onclick: async () => { fermer(); await sb.from('taches').update({ faite: true }).eq('id', x.id); rendu(); } }, '✓ C’est fait')] : []); };
   const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
@@ -768,24 +770,24 @@ async function pageAccueil() {
       x.d ? el('small', { className: x.d < auj ? 'rouge' : '' }, x.d < auj ? 'en retard' : jusqua(x.d)) : x.rdv ? el('small', {}, 'aujourd’hui') : null),
     el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'));
   const nbVal = (aValider || []).length;
+  // temps total de la journée, lu dans « 30 min · … » / « 1 h 15 · … » en tête des tâches du rétroplanning
+  const minutes = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
+  const totMin = duJour.filter((x) => !(x.d && x.d < auj)).reduce((a, x) => a + minutes(x.texte), 0);
+  const tempsJour = totMin ? (totMin >= 60 ? Math.floor(totMin / 60) + ' h' + (totMin % 60 ? ' ' + String(totMin % 60).padStart(2, '0') : '') : totMin + ' min') + ' prévues' : '';
   const listeJour = el('section', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, fEnt === 'tout' ? 'À faire maintenant' : 'À faire · ' + (ENT[fEnt] || ENT.perso)[0]),
-      fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' éléments' : '')),
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, fEnt === 'tout' ? 'Aujourd’hui' : 'Aujourd’hui · ' + (ENT[fEnt] || ENT.perso)[0]),
+      fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' + (tempsJour ? ' · ' + tempsJour : '') : '')),
     nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
-    duJour.length ? el('div', { className: 'aj-liste' }, (etat.toutAFaire ? duJour : duJour.slice(0, 7)).map(ligneJour)) : el('p', { className: 'info' }, '✓ Rien d’urgent'),
-    duJour.length > 7 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir les ' + duJour.length) : null,
-    el('details', { className: 'plus-details' }, el('summary', {}, 'Tout le reste (' + elemsF.length + ') et ajouter une tâche'), blocAFaire));
+    duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligneJour)) : el('p', { className: 'info' }, '✓ Rien pour aujourd’hui'),
+    el('details', { className: 'plus-details' }, el('summary', {}, 'Les jours suivants (' + (elemsF.length - duJour.length) + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
     cartes,
-    await blocQuestionsJour(),
     el('div', { className: 'deux-col' }, el('div', { className: 'col' }, listeJour), el('div', { className: 'col' }, blocCalendrierMois((R.agenda && R.agenda.items) || [], auj))),
-    blocNouveautes(fil),
-    blocTri(R.tri, auj),
-    blocBilan(R.bilan, auj),
+    await blocQuestionsJour(),
     el('details', { className: 'plus-details', open: !!etat.detailsOuverts, ontoggle: (e) => { etat.detailsOuverts = e.target.open; } },
-      el('summary', {}, 'Plus : récap et graphiques'),
-      blocRecap, graphes)))];
+      el('summary', {}, 'Plus : nouveautés, tri des mails, bilan, graphiques'),
+      blocNouveautes(fil), blocTri(R.tri, auj), blocBilan(R.bilan, auj), blocRecap, graphes)))];
 }
 
 // Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
@@ -875,7 +877,7 @@ async function blocContexte(D) {
   const motif = '%' + marqueCtx(D.cle).replace(/[%_\\]/g, '\\$&') + '%';
   let { data: L } = await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
   let d = (L || [])[0];
-  if (!d && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
+  if (!d && CTX_AUTO.test(D.cle) && !D.sourceConnue && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
     etat.ctxDemande = Object.assign(etat.ctxDemande || {}, { [D.cle]: true });
     const id = await demanderContexteElement(D); if (id) d = { id, statut: 'envoyee' }; }
   const relancer = async (e) => { e.target.disabled = true; const id = await demanderContexteElement(D); if (id) rendu(); };
@@ -887,6 +889,17 @@ async function blocContexte(D) {
   return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, /^tache:/.test(D.cle) ? '🧭 Pourquoi cette tâche' : '🧭 D’où ça vient'), corps);
 }
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
+// Corps d'une tâche du rétroplanning : « Livrable », « Prompt à coller dans Claude » (bouton Copier), « Source ».
+function detailTache(texte) {
+  const parts = String(texte || '').split(/\n\n/).slice(1); if (!parts.length) return [];
+  return parts.map((p) => {
+    let m = p.match(/^Prompt à coller dans Claude :\n([\s\S]*)$/);
+    if (m) { const pr = m[1].trim(); const b = el('button', { className: 'btn mini', onclick: async () => { try { await navigator.clipboard.writeText(pr); b.textContent = '✓ Copié'; } catch (e) { b.textContent = 'Sélectionne le texte'; } } }, '📋 Copier le prompt');
+      return el('section', { className: 'q-carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' }, el('h3', { style: 'margin:0' }, '🤖 Prompt à coller dans Claude'), b), el('p', { style: 'white-space:pre-wrap;margin:8px 0 0' }, pr)); }
+    m = p.match(/^Livrable : ([\s\S]*)$/); if (m) return el('p', {}, el('b', {}, '🎯 Résultat attendu : '), m[1]);
+    m = p.match(/^Source : ([\s\S]*)$/); if (m) return el('p', { className: 'info' }, el('b', {}, '🧭 D’où ça vient : '), m[1]);
+    return el('p', { style: 'white-space:pre-wrap' }, p); });
+}
 function pageCarnetDe(D, titre, surTitre, contenu, pied) {
   etat.carnetDef = Object.assign({ retour: etat.page === 'carnet' ? (etat.carnetDef && etat.carnetDef.retour) || 'accueil' : etat.page, titre, sur: surTitre, contenu, pied }, D);
   etat.page = 'carnet'; rendu(); window.scrollTo(0, 0);
@@ -2871,7 +2884,7 @@ const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', downlo
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#2F6FD6', brasserie: '#D99A00', agence: '#8B1E3F', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['journal', 'Journal', 'clock', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false]]],
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
