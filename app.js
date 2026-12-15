@@ -629,7 +629,7 @@ function blocCalendrierMois(items, auj) {
   const sel = etat.jourCal && etat.jourCal.slice(0, 7) === cle(1).slice(0, 7) ? etat.jourCal : null;
   const cases = [...Array(premier)].map(() => el('span', { className: 'cal-vide' }));
   for (let j = 1; j <= nbJ; j++) { const d = cle(j), ev = par[d] || [];
-    cases.push(el('button', { className: 'cal-jour' + (d === auj ? ' auj' : '') + (d < auj ? ' passe' : '') + (sel === d ? ' sel' : '') + (ev.length ? ' plein' : ''), onclick: () => { etat.jourCal = sel === d ? null : d; rendu(); } },
+    cases.push(el('button', { className: 'cal-jour' + (d === auj ? ' auj' : '') + (d < auj ? ' passe' : '') + (sel === d ? ' sel' : '') + (ev.length ? ' plein' : ''), onclick: () => { etat.jourCal = d; fenetreJour(d, items); } },
       el('span', { className: 'cal-n' }, String(j)), el('span', { className: 'cal-points' }, ev.slice(0, 3).map((x) => el('i', { style: 'background:' + vif(x.e) }))))); }
   const liste = sel ? (par[sel] || []) : items.filter((x) => x.d >= auj).slice(0, 4);
   return el('section', { className: 'bloc blanc carte-maquette', id: 'calendrier' },
@@ -641,6 +641,90 @@ function blocCalendrierMois(items, auj) {
     el('p', { className: 'info', style: 'margin:4px 0 0;font-weight:600' }, sel ? new Date(sel + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Prochains événements'),
     liste.length ? el('div', { className: 'liste-jour' }, liste.map((x) => el('a', { className: 'cal-evt', href: 'https://calendar.google.com/calendar/r/day/' + x.d.replace(/-/g, '/'), target: '_blank', rel: 'noopener' },
       badgeEnt(ENT[x.e] ? x.e : 'perso'), el('span', { className: 'cal-h' }, sel ? (x.h ? x.h.replace(':', ' h ') : 'journée') : dateCourte(x.d)), el('span', { className: 'jour-titre' }, x.t)))) : el('p', { className: 'info', style: 'margin:0' }, 'Rien de prévu.'));
+}
+// Fenêtre du jour façon Google Agenda (16/12/2026) : clic sur un jour du calendrier = journée heure par heure,
+// détail de chaque rendez-vous, + tâches, posts et rappels du jour. ‹ › ou flèches du clavier pour changer de jour.
+function fenetreJour(d0, items) {
+  let d = d0, ouvert = null;
+  const auj = aujourdhui(), H = 52;
+  const decale = (x, n) => { const t = new Date(x + 'T12:00:00'); t.setDate(t.getDate() + n); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const minDe = (h) => { const m = String(h || '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+  const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ' h ' + String(m % 60).padStart(2, '0');
+  const nomAgenda = (x) => x.cal || (/^Indispo : /.test(x.t) ? 'Indisponibilités' : /^Prod : /.test(x.t) ? 'Production' : null);
+  const titreEl = el('h2', { className: 'fj-titre' }), sous = el('div', { className: 'fj-sous' }), corps = el('div', { className: 'fj-corps' });
+  const echap = (e) => { if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'Escape') fermer(); else if (e.key === 'ArrowLeft') aller(-1); else if (e.key === 'ArrowRight') aller(1); };
+  const fermer = () => { v.remove(); document.removeEventListener('keydown', echap); };
+  const aller = (n) => { d = n === 0 ? auj : decale(d, n); ouvert = null; dessiner(); };
+  const lienJour = el('a', { className: 'btn btn-l mini', target: '_blank', rel: 'noopener' }, 'Ouvrir dans Google Agenda ↗');
+  const v = el('div', { className: 'voile voile-haut fj-voile', onclick: (e) => { if (e.target === v) fermer(); } },
+    el('div', { className: 'fj', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Journée' },
+      el('div', { className: 'fj-tete' },
+        el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:nowrap' },
+          el('button', { className: 'btn btn-l mini', onclick: () => aller(0) }, 'Aujourd’hui'),
+          el('button', { className: 'fj-fl', 'aria-label': 'Jour précédent', onclick: () => aller(-1) }, '‹'),
+          el('button', { className: 'fj-fl', 'aria-label': 'Jour suivant', onclick: () => aller(1) }, '›')),
+        el('div', { style: 'flex:1;min-width:0' }, titreEl, sous),
+        el('button', { className: 'pn-x', 'aria-label': 'Fermer', onclick: fermer }, '✕')),
+      corps,
+      el('div', { className: 'fj-pied' }, el('span', { className: 'info' }, '← → pour changer de jour · Échap pour fermer'), lienJour)));
+  document.addEventListener('keydown', echap); document.body.append(v);
+
+  const detail = (x) => el('div', { className: 'fj-detail', style: '--c:' + vif(ENT[x.e] ? x.e : 'perso') },
+    el('div', { className: 'fj-detail-t' }, x.t),
+    el('div', { className: 'fj-detail-l' }, '🕒 ', jourFr(x.d) + ' · ' + (x.h ? x.h.replace(':', ' h ') + (x.hf ? ' – ' + x.hf.replace(':', ' h ') : '') : 'toute la journée')),
+    el('div', { className: 'fj-detail-l' }, badgeEnt(ENT[x.e] ? x.e : 'perso'), ' ', (NOM_ENT[x.e] || ENT[x.e] && ENT[x.e][0] || 'Perso') + (nomAgenda(x) ? ' · agenda ' + nomAgenda(x) : '')),
+    x.lieu ? el('div', { className: 'fj-detail-l' }, '📍 ', x.lieu) : null,
+    el('a', { className: 'btn btn-l mini', style: 'align-self:flex-start', href: x.lien || 'https://calendar.google.com/calendar/r/day/' + x.d.replace(/-/g, '/'), target: '_blank', rel: 'noopener' }, 'Voir dans Google Agenda ↗'));
+
+  async function dessiner() {
+    const t = jourFr(d); titreEl.textContent = t;
+    lienJour.href = 'https://calendar.google.com/calendar/r/day/' + d.replace(/-/g, '/');
+    const ev = items.filter((x) => x.d === d), journee = ev.filter((x) => minDe(x.h) === null), heures = ev.filter((x) => minDe(x.h) !== null).sort((a, b) => minDe(a.h) - minDe(b.h));
+    // ----- grille horaire -----
+    const debs = heures.map((x) => minDe(x.h)), fins = heures.map((x) => minDe(x.hf) || minDe(x.h) + 60);
+    const h0 = Math.min(8, ...debs.map((m) => Math.floor(m / 60))), h1 = Math.max(20, ...fins.map((m) => Math.ceil(m / 60)));
+    // colonnes : deux rendez-vous qui se chevauchent sont côte à côte
+    const col = [], finsCol = [];
+    heures.forEach((x, i) => { let c = finsCol.findIndex((f) => f <= debs[i]); if (c < 0) { c = finsCol.length; finsCol.push(0); } finsCol[c] = fins[i]; col[i] = c; });
+    const nCol = Math.max(1, finsCol.length);
+    const grille = el('div', { className: 'fj-grille', style: 'height:' + (h1 - h0) * H + 'px' },
+      [...Array(h1 - h0)].map((_, i) => el('div', { className: 'fj-heure', style: 'top:' + i * H + 'px' }, el('span', {}, String(h0 + i).padStart(2, '0') + ' h'))),
+      heures.map((x, i) => { const top = (debs[i] - h0 * 60) / 60 * H, haut = Math.max(26, (fins[i] - debs[i]) / 60 * H - 3), k = ENT[x.e] ? x.e : 'perso';
+        return el('button', { className: 'fj-evt' + (ouvert === x ? ' ouvert' : ''), style: 'top:' + top + 'px;height:' + haut + 'px;left:calc(58px + (100% - 62px) * ' + col[i] / nCol + ');width:calc((100% - 62px) / ' + nCol + ' - 4px);--c:' + vif(k) + ';--f:' + (ENT[k] || ENT.perso)[1],
+          title: x.t, onclick: () => { ouvert = ouvert === x ? null : x; dessiner(); } },
+          el('b', {}, x.t), el('small', {}, x.h.replace(':', ' h ') + (x.hf ? ' – ' + x.hf.replace(':', ' h ') : ''))); }),
+      d === auj ? (() => { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); return m >= h0 * 60 && m <= h1 * 60 ? el('div', { className: 'fj-maintenant', style: 'top:' + (m - h0 * 60) / 60 * H + 'px' }) : null; })() : null);
+    sous.textContent = ev.length ? ev.length + ' rendez-vous' : 'Aucun rendez-vous dans l’agenda';
+    corps.replaceChildren(
+      journee.length ? el('div', { className: 'fj-journee' }, el('span', { className: 'fj-lbl' }, 'Journée'), journee.map((x) => el('button', { className: 'fj-jour-evt' + (ouvert === x ? ' ouvert' : ''), style: '--c:' + vif(ENT[x.e] ? x.e : 'perso') + ';--f:' + (ENT[ENT[x.e] ? x.e : 'perso'])[1], onclick: () => { ouvert = ouvert === x ? null : x; dessiner(); } }, x.t))) : null,
+      ouvert ? detail(ouvert) : null,
+      el('div', { className: 'fj-deux' }, el('div', { className: 'fj-gauche' }, grille), el('div', { className: 'fj-droite' }, el('p', { className: 'info' }, 'Chargement…'))));
+    if (d < auj || d > decale(auj, 21)) corps.prepend(el('p', { className: 'info', style: 'margin:0' }, 'L’agenda du QG couvre aujourd’hui et les 21 jours suivants : pour ce jour-là, ouvre Google Agenda.'));
+    if (ouvert) setTimeout(() => { const o = corps.querySelector('.fj-evt.ouvert'); if (o) o.scrollIntoView({ block: 'nearest' }); }, 0);
+    else setTimeout(() => { const g = corps.querySelector('.fj-gauche'), p = heures[0]; if (g && p) g.scrollTop = Math.max(0, (minDe(p.h) - h0 * 60) / 60 * H - 20); }, 0);
+    // ----- colonne de droite : tâches, posts, rappels du jour -----
+    const dVu = d;
+    const [ta, po, ra] = await Promise.all([
+      sb.from('taches').select('id, texte, espace, faite, qui').eq('echeance', d).order('faite'),
+      sb.from('posts').select('*').eq('jour', d),
+      sb.from('rappels').select('id, texte, fait, fiches(nom, espace)').eq('echeance', d)].map((q) => q.then((r) => r.data || [], () => [])));
+    if (dVu !== d || !v.isConnected) return;
+    const taV = ta.filter((x) => !/^🗑 Supprimée/.test(x.texte || ''));
+    const section = (titre, n, liste) => el('section', { className: 'fj-sec' }, el('h4', {}, titre, n ? el('span', { className: 'fj-n' }, String(n)) : null), liste);
+    const droite = corps.querySelector('.fj-droite');
+    droite.replaceChildren(
+      section('✏️ Tâches', taV.length, taV.length ? taV.map((x) => { const k = kEnt(x.espace);
+        return el('div', { className: 'fj-ligne' + (x.faite ? ' fait' : ''), style: '--c:' + vif(k) },
+          el('span', { className: 'fj-ligne-t' }, (x.faite ? '✅ ' : '') + titreCourt(x.texte, 90)),
+          x.qui === 'meline' ? el('span', { className: 'qui-av m', title: 'Méline' }, 'M') : null,
+          x.faite ? null : el('button', { className: 'btn btn-l mini', title: 'Marquer comme faite', onclick: () => { fermer(); terminerTache({ id: x.id, texte: x.texte, espace: x.espace }); } }, '✓')); }) : el('p', { className: 'info' }, 'Aucune tâche ce jour-là.')),
+      section('📣 Posts prévus', po.length, po.length ? po.map((p) => el('button', { className: 'fj-ligne cliquable', style: '--c:' + vif(kEnt(p.espace)), onclick: () => { fermer(); modifierPost(p); } },
+        el('span', { className: 'fj-ligne-t' }, (p.publie ? '✓ ' : p.programme ? '📅 ' : '') + [p.client, p.reseau, p.format].filter(Boolean).join(' · ') + ' — ' + (p.sujet || '')))) : el('p', { className: 'info' }, 'Aucun post.')),
+      ra.length ? section('🔔 Rappels', ra.length, ra.map((r) => el('div', { className: 'fj-ligne' + (r.fait ? ' fait' : ''), style: '--c:' + vif(kEnt(r.fiches && r.fiches.espace)) },
+        el('span', { className: 'fj-ligne-t' }, (r.fait ? '✅ ' : '') + (r.fiches ? r.fiches.nom + ' · ' : '') + titreCourt(r.texte, 90))))) : null);
+  }
+  dessiner();
+  return fermer;
 }
 async function pageAccueil() {
   await chargerReleves();
