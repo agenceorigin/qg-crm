@@ -725,7 +725,7 @@ async function pageAccueil() {
     el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
     el('div', { className: 'liste-faire' }, visT.map((x) => el('div', { className: 'faire' },
       x.case || el('span', { className: 'case-vide', title: 'Repérée automatiquement (' + x.type + ')' }),
-      el('div', { style: 'flex:1;min-width:0' }, x.action ? el('button', { className: 'lien-prio', onclick: x.action }, x.texte) : el('span', {}, x.texte),
+      el('div', { style: 'flex:1;min-width:0' }, el('button', { className: 'lien-prio', onclick: () => ouvrirJour(x) }, titreCourt(x.texte, 90)),
         x.d ? el('span', { className: 'faire-date' + (x.p === 'urgent' ? ' urgente' : '') }, jusqua(x.d)) : null),
       x.ent ? chip(x.ent) : null))),
     elemsF.length > 11 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + elemsF.length + ')') : null);
