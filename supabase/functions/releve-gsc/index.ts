@@ -21,6 +21,10 @@ Deno.serve(async (req) => {
 
   // ---- 1. retour de la connexion Google ----
   if (req.method === 'GET') {
+    const pg = url.searchParams.get('page');
+    if (pg === 'confidentialite') return page('<h2>QG Relevé · confidentialité</h2><p style="max-width:640px;margin:auto;text-align:left">QG Relevé est un outil interne de l’Agence Origin (Camille Aubert). Il lit uniquement, en lecture seule, les statistiques Google Search Console des sites que la personne connectée gère, pour les afficher dans son tableau de bord privé. Aucune donnée n’est vendue ni partagée. L’accès peut être retiré à tout moment depuis myaccount.google.com › Sécurité › Applications tierces. Contact : contact@agence-origin.fr</p>');
+    if (pg === 'conditions') return page('<h2>QG Relevé · conditions</h2><p>Outil interne réservé à l’Agence Origin et à ses partenaires. Lecture seule des statistiques. Contact : contact@agence-origin.fr</p>');
+    if (pg) return page('<h2>QG Relevé</h2><p>Relevé automatique des statistiques Google Search Console pour le tableau de bord de l’Agence Origin.</p>');
     const code = url.searchParams.get('code'), state = url.searchParams.get('state');
     if (!code || !state) return page('Lien incomplet.');
     if (state !== await cle('GSC_STATE')) return page('Lien expiré : recommence depuis le QG (Analytique › Connecter Google).');
