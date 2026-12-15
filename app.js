@@ -475,7 +475,9 @@ async function pageCrm() {
   const clesRdv = (...txts) => [...new Set(txts.flatMap((t) => String(t || '').split(/\s*[·,\/]\s*|\s+et\s+|\s+-\s+/)).map(normNom).filter((k) => k.length >= 4 && !MOTS_VIDES.has(k)))];
   const prochainRdv = (cles) => cles.length ? agendaF.find((x) => cles.some((k) => x.n.includes(' ' + k + ' '))) : null;
   const dateRdv = (x) => { const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(x.d + 'T12:00:00')); return t + (x.h ? ' · ' + x.h.replace(':', 'h') : ''); };
-  const infos = (tel, mail, adr, rdv) => (tel || mail || adr || rdv) ? el('div', { className: 'trombi-infos' },
+  const telsGroupe = (x) => (Array.isArray(x.contacts) ? x.contacts : []).filter((c) => c && c.tel);
+  const infos = (tel, mail, adr, rdv, autres) => (tel || mail || adr || rdv || (autres || []).length) ? el('div', { className: 'trombi-infos' },
+    ...(autres || []).map((c) => el('a', { href: 'tel:' + telNet(c.tel), onclick: (e) => e.stopPropagation(), title: 'Appeler ' + (c.p || '') }, '📞 ' + (c.p ? String(c.p).split(' ')[0] + ' : ' : '') + c.tel)),
     tel ? el('a', { href: 'tel:' + telNet(tel), onclick: (e) => e.stopPropagation() }, '📞 ' + tel) : null,
     mail ? el('a', { href: 'mailto:' + mail, onclick: (e) => e.stopPropagation(), title: mail }, '✉️ ' + mail) : null,
     adr ? el('span', { title: adr }, '📍 ' + adr) : null,
@@ -496,7 +498,7 @@ async function pageCrm() {
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
-    infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom, x.societe))),
+    infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom, x.societe)), telsGroupe(x)),
     actions(x.telephone, x.email, urlSite(x), ['Équipe festival', 'Groupe Caquot'].includes(x.section) ? null : (x.societe || x.nom)));
   // clients suivis, rangés par statut
   const etapes = (ESPACES[onglet] || {}).etapes || [];
@@ -536,8 +538,8 @@ async function pageCrm() {
       el('span', { className: 'chef-pole-titre', style: 'color:' + E.couleur }, x.role || 'Pôle à préciser'),
       membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 52) : imgOu(photos[x.photo], null, x, 52),
       el('b', { className: 'trombi-nom' }, nomP(x)),
-      infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom))),
-      actions(x.telephone, x.email, null, null));
+      infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom)), telsGroupe(x)),
+      actions(x.telephone || (telsGroupe(x)[0] || {}).tel, x.email, null, null));
     const idsChefs = new Set(chefs.map((x) => x.id));
     const reste = chefs.length ? cartes.filter((x) => !(x.id && idsChefs.has(x.id))) : cartes;
     const grilleTous = reste.length ? el('div', { className: 'grille-trombi petite' }, reste.map((x) => x.c())) : el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact.');
