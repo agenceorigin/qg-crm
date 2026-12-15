@@ -705,7 +705,7 @@ async function pageAccueil() {
     if (error) { e.target.checked = false; e.target.disabled = false; return alerteErreur(error); } rendu(); });
   const estDuJour = (x) => x.type === 'Tâche' ? !!(x.d && x.d <= auj) : x.p === 'urgent';
   const elems = [
-    ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher(async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); }) })),
+    ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher((e) => terminerTache(t, () => { e.target.checked = false; })) })),
     ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
     ...devis.map((d) => ({ type: 'Devis', texte: texteDevis(d), ent: 'ao', d: d.fin, case: cocherReleve(texteDevis(d), 'ao', d.fin) })),
     ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d, case: cocherReleve(t.t, t.e, t.d) }))];
@@ -791,12 +791,13 @@ async function pageAccueil() {
   const allerJour = (d) => { etat.jourCal = d === auj ? null : d; const a = new Date(auj + 'T12:00:00'), b = new Date(d + 'T12:00:00'); etat.moisDecal = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); rendu(); };
   const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
   const duJour = elems.filter((x) => jourVu === auj ? estDuJour(x) : x.type === 'Tâche' && x.d === jourVu).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
+  const faitesJ = (taches || []).filter((t) => faitDuJour(t, jourVu) && (fEnt === 'tout' || canon(t.espace) === fEnt));
   const annu = await chargerAnnuaire().catch(() => null);
   const EMO_T = { 'Tâche': '✏️', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
     let fermer = () => {};
     fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu), ...detailTache(x.texte)],
-      x.id ? [el('button', { className: 'btn', onclick: async () => { fermer(); await sb.from('taches').update({ faite: true }).eq('id', x.id); rendu(); } }, '✓ C’est fait')] : []); };
+      x.id ? [el('button', { className: 'btn', onclick: () => { fermer(); terminerTache({ id: x.id, texte: x.texte, espace: x.ent }); } }, '✓ C’est fait')] : []); };
   const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
     el('button', { className: 'aj-corps', onclick: () => ouvrirJour(x) }, el('span', { className: 'aj-t' }, titreCourt(x.texte, 64)),
@@ -816,6 +817,7 @@ async function pageAccueil() {
       fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' + (tempsJour ? ' · ' + tempsJour : '') : '')),
     nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
     duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligneJour)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
+    faitesJ.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, faitesJ.map((t) => ligneFaite(t, () => ouvrirJour({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, documents: t.documents })))) : null,
     el('details', { className: 'plus-details' }, el('summary', {}, 'Les jours suivants (' + (elemsF.length - duJour.length) + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
@@ -876,8 +878,8 @@ async function demandeAgent(texte, espace) {
 // Accueil de l'équipe (Méline) : les tâches Festival et Brasserie du jour, flèches ‹ ›, mêmes boutons que Camille.
 async function pageAccueilEquipe() {
   const auj = aujourdhui();
-  const { data } = await sb.from('taches').select('*').eq('faite', false).in('espace', ['festival', 'oes', 'brasserie', 'bc']).order('echeance', { nullsFirst: false });
-  const T = data || [], annu = await chargerAnnuaire().catch(() => null);
+  const { data: tout } = await sb.from('taches').select('*').in('espace', ['festival', 'oes', 'brasserie', 'bc']).order('echeance', { nullsFirst: false });
+  const T = (tout || []).filter((t) => !t.faite), annu = await chargerAnnuaire().catch(() => null);
   const ent = (e) => (['festival', 'oes'].includes(e) ? 'oes' : 'bc'), esp = (e) => (ent(e) === 'oes' ? 'festival' : 'brasserie');
   const jourVu = etat.jourCal && etat.jourCal >= auj ? etat.jourCal : auj;
   const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.toISOString().slice(0, 10); };
@@ -887,9 +889,9 @@ async function pageAccueilEquipe() {
   const duJour = duJourTout.filter((t) => fE === 'tout' || ent(t.espace) === fE);
   const ouvrir = (t) => { let fermer = () => {};
     fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp(t.espace), equipe: true }, titreLong(t.texte), (ent(t.espace) === 'oes' ? 'Ours en Scène' : 'Brasserie') + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
-      [barreTache({ id: t.id, texte: t.texte }, esp(t.espace), () => fermer), blocGens(t.texte, annu), ...detailTache(t.texte)], []); };
+      [barreTache({ id: t.id, texte: t.texte, documents: t.documents }, esp(t.espace), () => fermer), blocGens(t.texte, annu), ...detailTache(t.texte)], []); };
   const ligne = (t) => el('div', { className: 'aj-tuile', style: '--c:' + vif(ent(t.espace)) },
-    el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: async () => { await sb.from('taches').update({ faite: true }).eq('id', t.id); rendu(); } }),
+    el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: (e) => terminerTache(t, () => { e.target.checked = false; }) }),
     el('button', { className: 'aj-corps', onclick: () => ouvrir(t) }, el('span', { className: 'aj-t' }, titreCourt(t.texte, 64)), t.echeance && t.echeance < auj ? el('small', { className: 'rouge' }, 'en retard') : null),
     (() => { const G = gensCites(t.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : chip(ent(t.espace)); })());
   const carte = (k, nom) => el('button', { className: 'ent-carte' + (fE === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fE === k ? 'tout' : k; rendu(); } },
@@ -909,6 +911,7 @@ async function pageAccueilEquipe() {
           jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
         el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' : '')),
       duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligne)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
+      (() => { const F = (tout || []).filter((t) => faitDuJour(t, jourVu) && (fE === 'tout' || ent(t.espace) === fE)); return F.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, F.map((t) => ligneFaite(t, () => ouvrir(t)))) : null; })(),
       el('div', { className: 'ligne ajout-tache', style: 'margin-top:12px' }, champ, quel, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')))))];
 }
 
@@ -1016,10 +1019,77 @@ function promptDe(texte) {
 }
 // Gros boutons en haut d'une tâche : Fait, Supprimer, Lancer dans Claude, Confier à un agent (avec l'état de sa réponse).
 // Rien n'est effacé de la base : une tâche faite ou supprimée reste dans l'historique (faite = true) pour les agents, mais sort de « à faire ».
+
+// ---------- Valider une tâche (15/12/2026) ----------
+// La tâche reste affichée dans la journée avec ✅. Fenêtre : déposer les documents → copie sur le Mac,
+// puis c'est Camille qui choisit de les mettre (ou non) sur le Drive. Bouton « Et après ? » : la suite concrète (physique, administratif).
+const DRIVE_DOSSIER = {
+  festival: ['OURS EN SCÈNE 2027', 'https://drive.google.com/drive/folders/1rpeYIJV1DwVehAXd9-ODLUOsKvoVXZBv'],
+  brasserie: ['Brasserie Caquot pour tous › CAMILLE AUBERT', 'https://drive.google.com/drive/folders/1cvm7GGmKKX3OBHRqatplDVT_E8drFWCC'] };
+const espaceDrive = (e) => (['festival', 'oes'].includes(e) ? 'festival' : ['brasserie', 'bc'].includes(e) ? 'brasserie' : null);
+const nomEntite = (e) => ({ festival: 'Ours en Scène', brasserie: 'Brasserie Caquot', agence: 'Agence Origin', veilleuse: 'Veilleuse' })[espaceDrive(e) || e] || 'QG';
+async function copierSurMac(fichiers, prefixe) {
+  const nom = (f) => (prefixe + ' - ' + f.name).replace(/[\/\\:*?"<>|]/g, '-');
+  if (window.showDirectoryPicker) { // Chrome / Edge : on choisit une fois le dossier du Mac
+    try { if (!etat.dossierMac) etat.dossierMac = await window.showDirectoryPicker({ id: 'qg-documents', mode: 'readwrite' });
+      for (const f of fichiers) { const h = await etat.dossierMac.getFileHandle(nom(f), { create: true }); const w = await h.createWritable(); await w.write(f); await w.close(); }
+      return 'dans le dossier « ' + etat.dossierMac.name + ' » de ton Mac'; } catch (e) { if (e && e.name === 'AbortError') return null; }
+  }
+  for (const f of fichiers) { const u = URL.createObjectURL(f); const a = el('a', { href: u, download: nom(f) }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+  return 'dans Téléchargements sur ton Mac';
+}
+function terminerTache(t, annuler) {
+  const titre = titreLong(t.texte), auj = aujourdhui(), dossier = DRIVE_DOSSIER[espaceDrive(t.espace)];
+  const prefixe = auj + ' - ' + nomEntite(t.espace) + ' - ' + titreCourt(t.texte, 40).replace(/^\d+ (?:h(?: \d+)?|min) · /, '');
+  let fichiers = [], docs = (t.documents || []).slice();
+  const corps = el('div', { className: 'pile', style: 'gap:12px' });
+  const fermer = (ok) => { voile.remove(); if (!ok && annuler) annuler(); };
+  const valider = async () => {
+    let { error } = await sb.from('taches').update({ faite: true, faite_le: new Date().toISOString(), documents: docs.length ? docs : null }).eq('id', t.id);
+    if (error) ({ error } = await sb.from('taches').update({ faite: true }).eq('id', t.id));
+    if (error) return alerteErreur(error);
+    fermer(true); rendu();
+  };
+  const suite = () => window.open('https://claude.ai/new?q=' + encodeURIComponent('Je viens de finir cette tâche (' + nomEntite(t.espace) + ') : « ' + titre + ' ».\nDis-moi concrètement ce que je dois faire ENSUITE, étape par étape : les gestes physiques (signer, scanner, ranger l’original, poster…), les démarches administratives (à qui, sur quel site, avec quelles pièces, dans quel délai) et qui prévenir. Termine par une liste de tâches datées que je peux mettre dans mon QG.'), '_blank', 'noopener');
+  const etape1 = () => { const input = el('input', { type: 'file', multiple: true, style: 'width:100%' });
+    const info = el('p', { className: 'info', style: 'margin:0' });
+    input.onchange = () => { fichiers = [...input.files]; info.textContent = fichiers.length ? fichiers.length + ' document(s) : ' + fichiers.map((f) => f.name).join(', ') : ''; };
+    corps.replaceChildren(
+      el('h3', { style: 'margin:0' }, '✅ Bravo, c’est fait !'),
+      el('p', { style: 'margin:0' }, titreCourt(t.texte, 140)),
+      el('div', { className: 'q-carte', style: 'margin:0' }, el('b', {}, '📎 Les documents de cette tâche'), el('p', { className: 'info', style: 'margin:4px 0 8px' }, 'Le document final (PDF signé, devis, visuel…). Une copie est enregistrée sur ton Mac.'), input, info),
+      el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
+        el('button', { className: 'btn', type: 'button', onclick: async (e) => { if (!fichiers.length) return valider(); e.target.disabled = true;
+          const ou = await copierSurMac(fichiers, prefixe); if (!ou) { e.target.disabled = false; return; }
+          docs = docs.concat(fichiers.map((f) => ({ nom: f.name, mac: true, drive: false, le: auj })));
+          proprio() && dossier ? etape2(ou) : (await valider()); } }, '💾 Enregistrer sur mon Mac et valider'),
+        el('button', { className: 'btn btn-l', type: 'button', onclick: valider }, 'Pas de document, valider'),
+        el('button', { className: 'btn btn-l', type: 'button', onclick: suite, title: 'Ouvre Claude : la suite concrète, physique et administrative' }, '▶ Et après ?'),
+        el('button', { className: 'btn btn-l', type: 'button', style: 'margin-left:auto', onclick: () => fermer(false) }, 'Annuler'))); };
+  const etape2 = (ou) => corps.replaceChildren(
+    el('h3', { style: 'margin:0' }, '💾 Copie enregistrée'),
+    el('p', { style: 'margin:0' }, fichiers.length + ' document(s) enregistré(s) ' + ou + '.'),
+    el('p', { style: 'margin:0' }, el('b', {}, 'Tu les mets aussi sur le Drive ?'), ' C’est toi qui choisis.'),
+    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
+      el('button', { className: 'btn', type: 'button', onclick: () => { window.open(dossier[1], '_blank', 'noopener'); docs = docs.map((d) => (fichiers.some((f) => f.name === d.nom) ? { ...d, drive: true } : d)); valider(); } }, '☁️ Oui, ouvrir « ' + dossier[0] + ' »'),
+      el('button', { className: 'btn btn-l', type: 'button', onclick: valider }, 'Non, seulement sur mon Mac')),
+    el('p', { className: 'info', style: 'margin:0' }, 'Le dossier Drive s’ouvre dans un onglet : glisse-y les fichiers depuis ' + (ou.includes('Téléchargements') ? 'Téléchargements' : 'ton dossier') + '.'));
+  etape1();
+  const voile = el('div', { className: 'voile voile-haut', onclick: (e) => { if (e.target === voile) fermer(false); } }, el('div', { className: 'panneau', role: 'dialog', 'aria-label': 'Valider la tâche', style: 'max-width:560px;width:calc(100% - 32px)' }, corps));
+  document.body.append(voile);
+}
+// Ligne d'une tâche faite, laissée dans la journée avec ✅ (clic sur ✅ : la remettre à faire)
+const ligneFaite = (t, ouvrir) => el('div', { className: 'aj-tuile aj-faite', style: '--c:#9CA3AF' },
+  el('button', { className: 'aj-case-faite', title: 'Remettre à faire', onclick: async () => { if (!window.confirm('Remettre « ' + titreCourt(t.texte, 60) + ' » dans les choses à faire ?')) return; await sb.from('taches').update({ faite: false, faite_le: null }).eq('id', t.id); rendu(); } }, '✅'),
+  el('button', { className: 'aj-corps', onclick: ouvrir }, el('span', { className: 'aj-t' }, titreCourt(t.texte, 64)),
+    el('small', {}, 'fait' + (t.faite_le ? ' à ' + new Date(t.faite_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + ((t.documents || []).length ? ' · 📎 ' + t.documents.length + ' doc' + (t.documents.some((d) => d.drive) ? ' · ☁️ Drive' : ' · 💾 Mac') : ''))),
+  el('span', { className: 'aj-emo' }, '✅'));
+const faitDuJour = (t, jour) => t.faite && !/^🗑/.test(t.texte || '') && (t.faite_le ? new Date(t.faite_le).toLocaleDateString('sv-SE') === jour : t.echeance === jour);
+
 function barreTache(x, espace, getFermer) {
   const marque = '[tâche ' + x.id + ']', titre = titreLong(x.texte), pr = promptDe(x.texte);
   const fin = async (maj) => { const { error } = await sb.from('taches').update(maj).eq('id', x.id); if (error) return alerteErreur(error); getFermer()(); rendu(); window.scrollTo(0, 0); };
-  const fait = () => fin({ faite: true });
+  const fait = () => { getFermer()(); terminerTache({ id: x.id, texte: x.texte, espace: espace || x.ent || x.espace, documents: x.documents }); };
   const suppr = () => { if (!window.confirm('Supprimer « ' + titre.slice(0, 80) + ' » de tes choses à faire ?\n(Elle reste dans l’historique pour les agents.)')) return;
     fin({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + x.texte).slice(0, 500) }); };
   const lancer = () => window.open('https://claude.ai/new?q=' + encodeURIComponent((pr || titre) + (pr ? '\n\n(Tâche : ' + titre + ')' : '')), '_blank', 'noopener');
@@ -1041,6 +1111,7 @@ function barreTache(x, espace, getFermer) {
       el('button', { className: 'btn', style: gros, onclick: fait }, '✓ Fait'),
       el('button', { className: 'btn btn-l', style: gros, onclick: lancer, title: 'Ouvre Claude avec le prompt de la tâche déjà écrit' }, '▶ Faire avec Claude'),
       el('button', { className: 'btn btn-danger', style: gros + ';margin-left:auto', onclick: suppr, 'aria-label': 'Supprimer la tâche' }, '🗑')),
+    (x.documents || []).length ? el('p', { className: 'info', style: 'margin:4px 0' }, '📎 Documents : ' + x.documents.map((d) => d.nom + (d.drive ? ' (Mac + Drive)' : ' (Mac)')).join(', ')) : null,
     etatAgent);
 }
 // Corps d'une tâche du rétroplanning : « Livrable », « Prompt à coller dans Claude » (bouton Copier), « Source ».

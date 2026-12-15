@@ -1214,3 +1214,8 @@ body:has(.voile) .rg, body:has(.pn-voile) .rg, body:has(.apercu-voile) .rg { dis
 .trombi { padding: 16px 10px; }
 .trombi-actions { flex-wrap: nowrap; gap: 5px; margin-top: auto; padding-top: 10px; }
 .trombi-actions a { width: 32px; height: 32px; font-size: 14px; }
+/* tâches faites : restent dans la journée, grisées avec ✅ */
+.aj-faite { opacity: .62; }
+.aj-faite .aj-t { text-decoration: line-through; }
+.aj-case-faite { background: none; border: 0; font-size: 20px; cursor: pointer; padding: 0 2px; line-height: 1; }
+.voile.voile-haut .panneau { margin: auto; border-radius: 18px; max-height: 90vh; overflow: auto; }
