@@ -459,10 +459,12 @@ async function pageCrm() {
 
   // Trombinoscope = annuaire pratique : photo ou logo, nom, rôle, et boutons Appeler / SMS / Mail (pas d'état de prospection, demande de Camille 15/12/2026)
   const telNet = (t) => String(t || '').replace(/[^\d+]/g, '');
-  const actions = (tel, mail) => (tel || mail) ? el('div', { className: 'trombi-actions' },
+  const urlSite = (p) => { const s0 = String(p.site || '').trim(); if (s0) return /^https?:/.test(s0) ? s0 : 'https://' + s0; const d = !MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '') : ''; return d ? 'https://' + d : null; };
+  const actions = (tel, mail, web) => (tel || mail || web) ? el('div', { className: 'trombi-actions' },
     tel ? el('a', { href: 'tel:' + telNet(tel), title: 'Appeler ' + tel, onclick: (e) => e.stopPropagation() }, '📞') : null,
     tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
-    mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
+    mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null,
+    web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
   const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)) }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
@@ -472,13 +474,13 @@ async function pageCrm() {
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
         const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
-      actions(cf.telephone || c0.telephone, cf.email || c0.email)); };
+      actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email }))); };
   const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
     membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
-    actions(x.telephone, x.email));
+    actions(x.telephone, x.email, urlSite(x)));
   // clients suivis, rangés par statut
   const etapes = (ESPACES[onglet] || {}).etapes || [];
   const ordre = [...etapes.keys()].reverse().filter((i) => !(onglet === 'agence' && i === 5)).concat(onglet === 'agence' ? [5] : []);
@@ -1686,7 +1688,7 @@ async function fichePersonne(p, sections) {
   if (v.photo) { const { data } = await sb.storage.from('pieces').createSignedUrl(v.photo, 3600); urlPhoto = data && data.signedUrl; }
   const champ = (cle, type, ph) => el('input', { type: type || 'text', value: v[cle] || '', placeholder: ph || '' });
   const f = { prenom: champ('prenom', 'text', 'Prénom'), nom: champ('nom', 'text', 'Nom (ou nom de l’organisme)'), role: champ('role', 'text', 'Rôle, fonction'), societe: champ('societe', 'text', 'Société, association…'),
-    telephone: champ('telephone', 'tel', '06 …'), email: champ('email', 'email', 'nom@exemple.fr'), adresse: champ('adresse', 'text', 'Adresse'),
+    telephone: champ('telephone', 'tel', '06 …'), email: champ('email', 'email', 'nom@exemple.fr'), adresse: champ('adresse', 'text', 'Adresse'), site: champ('site', 'text', 'www.exemple.fr'),
     section: el('input', { value: v.section || '', list: 'liste-sections' }), groupe: champ('groupe', 'text', 'Groupe (ex. Commission Logistique)'),
     sujet: champ('sujet', 'text', 'Sujet en cours avec cette personne'), savoir: el('textarea', { value: v.savoir || '', placeholder: 'Ce qu’il faut savoir', style: 'min-height:90px' }) };
   let nouvellePhoto = null;
@@ -1697,7 +1699,7 @@ async function fichePersonne(p, sections) {
     e.preventDefault();
     const em = f.email.value.trim(); if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { err.textContent = 'Adresse e-mail incomplète.'; return; }
     if (!f.nom.value.trim()) { err.textContent = 'Le nom est obligatoire.'; return; }
-    const val = { prenom: f.prenom.value.trim() || null, nom: f.nom.value.trim(), role: f.role.value.trim() || null, societe: f.societe.value.trim() || null, telephone: f.telephone.value.trim() || null, email: em || null, adresse: f.adresse.value.trim() || null,
+    const val = { prenom: f.prenom.value.trim() || null, nom: f.nom.value.trim(), role: f.role.value.trim() || null, societe: f.societe.value.trim() || null, telephone: f.telephone.value.trim() || null, site: f.site.value.trim() || null, email: em || null, adresse: f.adresse.value.trim() || null,
       section: f.section.value.trim() || 'Contacts', groupe: f.groupe.value.trim() || 'Sans groupe', sujet: f.sujet.value.trim() || null, savoir: f.savoir.value.trim() || null };
     let id = p && p.id;
     if (p) { const { error } = await sb.from('personnes').update(val).eq('id', id); if (error) { err.textContent = 'Enregistrement refusé.'; console.error(error); return; } }
@@ -1724,7 +1726,7 @@ async function fichePersonne(p, sections) {
     p ? el('button', { type: 'button', className: 'btn btn-l', style: 'align-self:flex-start', onclick: () => { fermer(); pageCarnetDe({ cle: 'personne:' + p.id, espace: null }, [v.prenom, v.nom].filter(Boolean).join(' '), '📓 Carnet · ' + (v.role || v.section || 'Contact'), [], []); } }, '📓 Carnet de ' + (v.prenom || v.nom)) : null,
     el('datalist', { id: 'liste-sections' }, (sections || []).map((s) => el('option', { value: s }))),
     el('div', { className: 'grille' }, el('label', {}, 'Prénom', f.prenom), el('label', {}, 'Nom', f.nom), el('label', {}, 'Rôle', f.role), el('label', {}, 'Société', f.societe),
-      el('label', {}, 'Téléphone', f.telephone), el('label', {}, 'E-mail', f.email), el('label', { className: 'large' }, 'Adresse', f.adresse),
+      el('label', {}, 'Téléphone', f.telephone), el('label', {}, 'E-mail', f.email), el('label', {}, 'Site internet', f.site), el('label', { className: 'large' }, 'Adresse', f.adresse),
       el('label', {}, 'Rubrique', f.section), el('label', {}, 'Groupe', f.groupe), el('label', { className: 'large' }, 'Sujet en cours', f.sujet), el('label', { className: 'large' }, 'À savoir', f.savoir)),
     contacts.length ? el('div', { className: 'pile' }, el('b', {}, 'Autres contacts enregistrés'), contacts.map((c) => el('div', { className: 'contact' }, el('b', {}, c.p || ''), c.f && el('span', { className: 'info' }, ' · ' + c.f),
       c.tel && el('a', { href: 'tel:' + c.tel.replace(/[^0-9+]/g, ''), className: 'lien' }, ' ' + c.tel), c.mail && el('a', { href: 'mailto:' + c.mail, className: 'lien' }, ' ' + c.mail)))) : null,
