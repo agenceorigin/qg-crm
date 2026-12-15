@@ -94,7 +94,11 @@ function champRiche(attrs, enfants) {
 const dateFr = (d) => d ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d)) : '';
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const proprio = () => etat.role === 'proprietaire';
-const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : ['agence'];
+const espacesVisibles = () => proprio() ? Object.keys(ESPACES) : etat.role === 'equipe' ? ['festival', 'brasserie'] : ['agence'];
+// Vue « équipe » (Méline) : Festival + Brasserie seulement. etat.apercu = Camille regarde le QG comme Méline (lien ?apercu=equipe).
+// La vraie protection est dans la base (règles « … : equipe », 15/12/2026) ; cette vue ne fait que l'affichage.
+const vueEquipe = () => etat.role === 'equipe' || !!etat.apercu;
+try { if (new URLSearchParams(location.search).get('apercu') === 'equipe') etat.apercu = true; } catch (e) { /* rien */ }
 
 /* ---------- thème clair / sombre, choisi à la main (clair par défaut) ---------- */
 const themeChoisi = () => { try { return localStorage.getItem('qg_theme') === 'sombre' ? 'sombre' : 'clair'; } catch (e) { return 'clair'; } };
@@ -237,7 +241,7 @@ async function chargerRole() {
   if (error) return 'reseau';
   if (!data) return false;
   etat.role = data.role; etat.prenom = data.prenom || '';
-  if (!espacesVisibles().includes(etat.espace)) etat.espace = 'agence';
+  if (!espacesVisibles().includes(etat.espace)) etat.espace = espacesVisibles()[0];
   return true;
 }
 async function chargerFiches() {
@@ -846,6 +850,45 @@ async function demandeAgent(texte, espace) {
   if (error) { alerteErreur(error); return null; } return data.id;
 }
 
+// Accueil de l'équipe (Méline) : les tâches Festival et Brasserie du jour, flèches ‹ ›, mêmes boutons que Camille.
+async function pageAccueilEquipe() {
+  const auj = aujourdhui();
+  const { data } = await sb.from('taches').select('*').eq('faite', false).in('espace', ['festival', 'oes', 'brasserie', 'bc']).order('echeance', { nullsFirst: false });
+  const T = data || [], annu = await chargerAnnuaire().catch(() => null);
+  const ent = (e) => (['festival', 'oes'].includes(e) ? 'oes' : 'bc'), esp = (e) => (ent(e) === 'oes' ? 'festival' : 'brasserie');
+  const jourVu = etat.jourCal && etat.jourCal >= auj ? etat.jourCal : auj;
+  const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.toISOString().slice(0, 10); };
+  const allerJour = (d) => { etat.jourCal = d === auj ? null : d; rendu(); };
+  const fE = etat.filtreEnt === 'oes' || etat.filtreEnt === 'bc' ? etat.filtreEnt : 'tout';
+  const duJourTout = T.filter((t) => (jourVu === auj ? t.echeance && t.echeance <= auj : t.echeance === jourVu));
+  const duJour = duJourTout.filter((t) => fE === 'tout' || ent(t.espace) === fE);
+  const ouvrir = (t) => { let fermer = () => {};
+    fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp(t.espace), equipe: true }, titreLong(t.texte), (ent(t.espace) === 'oes' ? 'Ours en Scène' : 'Brasserie') + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
+      [barreTache({ id: t.id, texte: t.texte }, esp(t.espace), () => fermer), blocGens(t.texte, annu), ...detailTache(t.texte)], []); };
+  const ligne = (t) => el('div', { className: 'aj-tuile', style: '--c:' + vif(ent(t.espace)) },
+    el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: async () => { await sb.from('taches').update({ faite: true }).eq('id', t.id); rendu(); } }),
+    el('button', { className: 'aj-corps', onclick: () => ouvrir(t) }, el('span', { className: 'aj-t' }, titreCourt(t.texte, 64)), t.echeance && t.echeance < auj ? el('small', { className: 'rouge' }, 'en retard') : null),
+    (() => { const G = gensCites(t.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : chip(ent(t.espace)); })());
+  const carte = (k, nom) => el('button', { className: 'ent-carte' + (fE === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fE === k ? 'tout' : k; rendu(); } },
+    el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(duJourTout.filter((t) => ent(t.espace) === k).length)), el('span', { className: 'ent-sous' }, jourVu === auj ? 'aujourd’hui' : 'ce jour-là'));
+  const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500 }), date = el('input', { type: 'date', value: jourVu, style: 'max-width:170px' });
+  const quel = el('select', { style: 'max-width:160px' }, el('option', { value: 'festival' }, 'Ours en Scène'), el('option', { value: 'brasserie' }, 'Brasserie'));
+  const ajouter = async () => { const t = champ.value.trim(); if (!t) return; const { error } = await sb.from('taches').insert({ texte: t, echeance: date.value || null, espace: quel.value }); if (error) return alerteErreur(error); rendu(); };
+  return [el('main', {}, el('div', { className: 'tableau large' },
+    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.apercu ? 'Méline' : etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
+    el('div', { className: 'ent-cartes' }, carte('oes', 'Festival'), carte('bc', 'Brasserie')),
+    el('section', { className: 'bloc blanc carte-maquette' },
+      el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' },
+        el('div', { className: 'ligne', style: 'gap:8px;align-items:center;flex-wrap:nowrap' },
+          el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour précédent', disabled: jourVu <= auj, onclick: () => allerJour(jourOuvre(jourVu, -1) < auj ? auj : jourOuvre(jourVu, -1)) }, '‹'),
+          el('h3', { className: 'titre-maquette', style: 'margin:0' }, jourVu === auj ? 'Aujourd’hui' : new Date(jourVu + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())),
+          el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour suivant', onclick: () => allerJour(jourOuvre(jourVu, 1)) }, '›'),
+          jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
+        el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' : '')),
+      duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligne)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
+      el('div', { className: 'ligne ajout-tache', style: 'margin-top:12px' }, champ, quel, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')))))];
+}
+
 /* ---------- carnet : chaque élément s'ouvre comme une page de carnet (notes, photos, vidéos) ---------- */
 const cleSure = (c) => String(c).replace(/[^a-zA-Z0-9_-]/g, '_');
 const titreLong = (t) => String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+·\s*/, '').trim();
@@ -990,7 +1033,7 @@ async function pageCarnet() {
   const D = etat.carnetDef; if (!D) { etat.page = 'accueil'; return pageAccueil(); }
   const { data: c } = await sb.from('carnet').select('*').eq('cle', D.cle).maybeSingle();
   const k = kEnt(D.espace), medias = (c && c.medias) || [];
-  const ctx = await blocContexte(D);
+  const ctx = D.equipe ? null : await blocContexte(D);
   const statut = el('span', { className: 'carnet-statut' }, c && c.maj_le ? 'Enregistré · ' + heureCourte(c.maj_le) : '');
   let minut;
   const sauver = async (champs) => { statut.textContent = 'Enregistrement…';
@@ -1012,7 +1055,7 @@ async function pageCarnet() {
     el('h1', { className: 'carnet-titre' }, D.titre),
     el('div', { className: 'carnet-contenu' }, D.contenu),
     ctx,
-    el('section', { className: 'carnet-feuille' },
+    D.equipe ? null : el('section', { className: 'carnet-feuille' },
       el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, '✍️ Mes notes'), statut), zone,
       el('div', { className: 'carnet-medias-tete' }, el('h3', {}, '📷 Photos et vidéos'), el('button', { className: 'btn btn-l mini', onclick: () => fichier.click() }, '+ Ajouter'), fichier),
       medias.length ? el('div', { className: 'carnet-medias' }, medias.map((m) => { const u = urls[m.chemin];
@@ -3021,10 +3064,11 @@ async function suivrePresence() {
 }
 async function rendu() {
   noterHistorique();
-  if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
+  if (vueEquipe()) { if (!['accueil', 'carnet', 'crm', 'posts', 'fichiers', 'recherche'].includes(etat.page)) etat.page = 'accueil'; }
+  else if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
-  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([, , , p]) => proprio() || !p)]).filter(([, l]) => l.length);
+  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'crm', 'posts'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
   const haut = el('header', { className: 'haut' + (etat.menuOuvert ? ' ouvert' : '') },
     el('div', { className: 'titre' },
       el('span', { className: 'logo', style: 'width:34px;height:34px' }, icone('home', '#FFFFFF', 18)),
@@ -3040,16 +3084,18 @@ async function rendu() {
         el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
           el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
           el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée sur cet appareil', onclick: basculerConfiance }, el('span', {}))),
-        el('span', { className: 'avatar' }, 'CA'), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : ''), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
+        el('span', { className: 'avatar' }, 'CA'), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.apercu ? 'Méline (aperçu)' : (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : '')), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
     const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
-    corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
+    corps = vueEquipe() && etat.page === 'accueil' ? await pageAccueilEquipe() : P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
-  app.replaceChildren(haut, el('div', { className: 'zone' }, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
+  const bandeauApercu = etat.apercu ? el('div', { className: 'presence', style: 'background:#FFF4E3;border-color:#F5D9A8' }, el('b', {}, '👁 Aperçu : voici ce que voit Méline'), el('span', { className: 'info' }, '(Festival et Brasserie seulement, sans tes notes, tes mails, ton Drive ni tes agents)'),
+    el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: () => { etat.apercu = false; etat.page = 'accueil'; history.replaceState(null, '', location.pathname); rendu(); } }, 'Quitter l’aperçu')) : null;
+  app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
   bandeauPresence(); suivrePresence();
   if (focus != null) { const r = app.querySelector('input[type=search]'); if (r) { r.focus(); r.setSelectionRange(focus, focus); } }
 }
