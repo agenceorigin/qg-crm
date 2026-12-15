@@ -2923,7 +2923,7 @@ async function ouvrirRapport(compte, moisInit) {
       jm.length ? 'Google : ' + nbFr(clics) + ' visites venues de Google (' + (evo(clics, som(jp, 'clics')) == null ? 'premier mois mesuré' : (evo(clics, som(jp, 'clics')) >= 0 ? '+' : '') + Math.round(evo(clics, som(jp, 'clics'))) + ' % vs ' + MOIS_FR[+mPrec.slice(5) - 1]) + '), ' + nbFr(affi) + ' affichages dans les résultats.' : null,
       (MP || []).length ? 'Réseaux : ' + (MP || []).length + ' publications (Instagram + Facebook)' + (moy != null ? ', engagement moyen ' + nbFr(moy, 1) + ' %' : '') + (tries[0] ? '. Meilleur post : « ' + (tries[0].m.texte || '').replace(/\s+/g, ' ').slice(0, 70) + '… » (' + nbFr(tries[0].e, 1) + ' %).' : '.') : 'Réseaux : aucune publication mesurée ce mois-ci.',
       derV('Instagram · abonnés') != null ? 'Communauté : ' + nbFr(derV('Instagram · abonnés')) + ' abonnés Instagram' + (derV('Facebook · abonnés') != null ? ', ' + nbFr(derV('Facebook · abonnés')) + ' sur Facebook' : '') + '.' : null,
-      (TF || []).length ? 'Travail réalisé : ' + TF.length + ' tâches menées à bien.' : null].filter(Boolean).map((x) => '• ' + x).join('\n');
+      null].filter(Boolean).map((x) => '• ' + x).join('\n');
     const bilan = el('textarea', { className: 'rp-texte', rows: 7 }); bilan.value = (R0 && R0.bilan) || bilanAuto;
     const strat = el('textarea', { className: 'rp-texte', rows: 9 }); strat.value = (R0 && R0.strategie) || strategieAuto(A, ctx);
     const msg = el('span', { className: 'info' });
@@ -2952,14 +2952,14 @@ async function ouvrirRapport(compte, moisInit) {
         el('div', {}, el('h3', {}, 'Ce que les gens tapent sur Google'), barresH(topR.slice(0, 7).map((x) => ({ l: x.cle, v: x.clics })), '#7A1A37')),
         el('div', {}, el('h3', {}, 'Pages les plus visitées'), barresH(topP.slice(0, 6).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')))) : null,
       el('section', { className: 'rp-sec rp-saut' }, el('h2', {}, (topR.length ? '4' : '3') + '. Bilan de ' + MOIS_FR[+mois.slice(5) - 1]), bilan,
-        (TF || []).length ? el('div', {}, el('h3', {}, 'Réalisé ce mois-ci'), el('ul', { className: 'rp-liste' }, TF.slice(0, 12).map((t) => el('li', {}, titreCourt(t.texte.replace(/^\d+ (?:h(?: \d+)?|min) · /, ''), 110))))) : null),
+        null),
       el('section', { className: 'rp-sec' }, el('h2', {}, (topR.length ? '5' : '4') + '. Stratégie de ' + moisLib(mSuiv)), strat,
         (() => { const pl = (PS || []).filter((p) => (ESP ? ESP.includes(p.espace) : (p.client || '').toLowerCase().includes(nomC.toLowerCase().split(' ').pop()))); return pl.length ? el('div', {}, el('h3', {}, 'Déjà au calendrier'), el('ul', { className: 'rp-liste' }, pl.slice(0, 14).map((p) => el('li', {}, dateCourteFr(p.jour) + ' · ' + [p.reseau, p.format].filter(Boolean).join(' · ') + ' — ' + (p.sujet || ''))))) : null; })()),
-      el('footer', { className: 'rp-pied' }, 'Agence Origin · contact@agence-origin.fr · Rapport généré depuis le QG'));
+      el('footer', { className: 'rp-pied' }, 'Agence Origin · contact@agence-origin.fr'));
     const choixM = el('select', { onchange: async (e) => { await sauver(); mois = e.target.value; rendre(); } }, [...Array(12)].map((_, i) => moisDecale(aujourdhui().slice(0, 7), -i)).map((m) => el('option', { value: m, selected: m === mois }, moisLib(m))));
     voile.replaceChildren(el('div', { className: 'rp-cadre' },
       el('div', { className: 'rp-barre' }, el('b', {}, '📄 Rapport · ' + nomC), choixM,
-        el('button', { className: 'btn btn-l mini', onclick: claude }, '▶ Rédiger avec Claude'),
+        el('button', { className: 'btn btn-l mini', onclick: claude }, '✍️ Aide à la rédaction'),
         el('button', { className: 'btn btn-l mini', onclick: sauver }, 'Enregistrer'), msg,
         el('button', { className: 'btn mini', onclick: async () => { await sauver(); document.body.classList.add('impression'); const t0 = document.title; document.title = 'Rapport ' + nomC + ' - ' + moisLib(mois); setTimeout(() => { window.print(); document.title = t0; document.body.classList.remove('impression'); }, 300); } }, '⬇️ Télécharger en PDF'),
         el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: fermer }, 'Fermer')),
