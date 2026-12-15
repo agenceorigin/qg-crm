@@ -893,6 +893,7 @@ async function pageAccueilEquipe() {
 const cleSure = (c) => String(c).replace(/[^a-zA-Z0-9_-]/g, '_');
 const titreLong = (t) => String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+·\s*/, '').trim();
 async function transmettreNotes(D) {
+  if (!proprio()) return; // l'équipe n'envoie rien aux agents ; Camille et ses agents lisent ses notes dans le carnet partagé
   const { data: c } = await sb.from('carnet').select('notes, medias, notes_transmises').eq('cle', D.cle).maybeSingle();
   if (!c) return;
   const n = (c.notes || '').trim(), medias = c.medias || [], empreinte = n + '|' + medias.map((x) => x.chemin).join(',');
@@ -930,11 +931,12 @@ async function blocContexte(D) {
   const motif = '%' + marqueCtx(D.cle).replace(/[%_\\]/g, '\\$&') + '%';
   let { data: L } = await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
   let d = (L || [])[0];
-  if (!d && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
+  if (!d && proprio() && !etat.apercu && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
     etat.ctxDemande = Object.assign(etat.ctxDemande || {}, { [D.cle]: true });
     const id = await demanderContexteElement(D); if (id) d = { id, statut: 'envoyee' }; }
   const relancer = async (e) => { e.target.disabled = true; const id = await demanderContexteElement(D); if (id) rendu(); };
-  const corps = !d ? el('div', { className: 'pile', style: 'gap:8px' }, el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte pour cet élément.'),
+  const corps = !d && vueEquipe() ? el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte pour cet élément.')
+    : !d ? el('div', { className: 'pile', style: 'gap:8px' }, el('p', { className: 'info', style: 'margin:0' }, 'Pas encore de contexte pour cet élément.'),
       el('button', { className: 'btn btn-l mini', style: 'align-self:flex-start', onclick: relancer }, '🤖 Demander le contexte à un agent'))
     : d.reponse ? [enBref(d.reponse).bref ? el('p', { className: 'q-pourquoi' }, enBref(d.reponse).bref) : null, texteRiche(enBref(d.reponse).reste), el('div', { className: 'ctx-pied' }, el('span', { className: 'info' }, '🤖 Retrouvé par un agent' + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : '')),
         el('button', { className: 'lien-plus', style: 'margin:0', onclick: relancer }, '↻ Actualiser'))]
@@ -1033,12 +1035,13 @@ async function pageCarnet() {
   const D = etat.carnetDef; if (!D) { etat.page = 'accueil'; return pageAccueil(); }
   const { data: c } = await sb.from('carnet').select('*').eq('cle', D.cle).maybeSingle();
   const k = kEnt(D.espace), medias = (c && c.medias) || [];
-  const ctx = D.equipe ? null : await blocContexte(D);
-  const statut = el('span', { className: 'carnet-statut' }, c && c.maj_le ? 'Enregistré · ' + heureCourte(c.maj_le) : '');
+  const ctx = await blocContexte(D);
+  const statut = el('span', { className: 'carnet-statut' }, c && c.maj_le ? 'Enregistré · ' + heureCourte(c.maj_le) + (c.par ? ' · par ' + c.par : '') : '');
   let minut;
   const sauver = async (champs) => { statut.textContent = 'Enregistrement…';
-    const { error } = await sb.from('carnet').upsert(Object.assign({ cle: D.cle, titre: D.titre, espace: D.espace || null, maj_le: new Date().toISOString() }, champs));
-    statut.textContent = error ? '⚠ Pas enregistré' : 'Enregistré ✓'; if (error) alerteErreur(error); };
+    const qui = etat.apercu ? 'Camille' : etat.prenom || 'Camille';
+    const { error } = await sb.from('carnet').upsert(Object.assign({ cle: D.cle, titre: D.titre, espace: D.espace || null, maj_le: new Date().toISOString(), par: qui }, champs));
+    statut.textContent = error ? '⚠ Pas enregistré' : 'Enregistré ✓ · ' + qui; if (error) alerteErreur(error); };
   const zone = el('textarea', { riche: true, className: 'carnet-notes', placeholder: 'Écris ici ce que tu veux : ce qu’on t’a dit, ce que tu as décidé, une idée, un rappel…\nLes agents le garderont en historique pour cet élément.', oninput: () => { clearTimeout(minut); statut.textContent = '…'; minut = setTimeout(() => sauver({ notes: zone.value }), 700); } }, (c && c.notes) || '');
   const fichier = el('input', { type: 'file', accept: 'image/*,video/*,application/pdf', multiple: true, hidden: true, onchange: async () => {
     const L = [...fichier.files]; if (!L.length) return; statut.textContent = 'Envoi de ' + L.length + ' fichier' + (L.length > 1 ? 's' : '') + '…';
@@ -1055,8 +1058,8 @@ async function pageCarnet() {
     el('h1', { className: 'carnet-titre' }, D.titre),
     el('div', { className: 'carnet-contenu' }, D.contenu),
     ctx,
-    D.equipe ? null : el('section', { className: 'carnet-feuille' },
-      el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, '✍️ Mes notes'), statut), zone,
+    el('section', { className: 'carnet-feuille' },
+      el('div', { className: 'carnet-feuille-tete' }, el('h3', {}, proprio() && !etat.apercu ? '✍️ Notes partagées (toi + Méline)' : '✍️ Notes partagées (avec Camille)'), statut), zone,
       el('div', { className: 'carnet-medias-tete' }, el('h3', {}, '📷 Photos et vidéos'), el('button', { className: 'btn btn-l mini', onclick: () => fichier.click() }, '+ Ajouter'), fichier),
       medias.length ? el('div', { className: 'carnet-medias' }, medias.map((m) => { const u = urls[m.chemin];
         return el('figure', {}, !u ? el('div', { className: 'carnet-media-vide' }, '…') : /^video/.test(m.type) ? el('video', { src: u, controls: true, preload: 'metadata' }) : !/^image/.test(m.type) ? el('a', { href: u, target: '_blank', rel: 'noopener', className: 'carnet-doc' }, el('span', { className: 'carnet-doc-ic' }, /pdf/.test(m.type) ? '📄' : '📎'), el('span', { className: 'carnet-doc-nom' }, m.nom)) : el('a', { href: u, target: '_blank', rel: 'noopener' }, el('img', { src: u, alt: m.nom })),
