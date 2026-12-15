@@ -2794,6 +2794,41 @@ async function pageEquipes() {
 }
 
 
+
+// ---------- petits graphiques SVG (sans bibliothèque) ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const sv = (tag, at = {}, ...enf) => { const n = document.createElementNS(SVGNS, tag); Object.entries(at).forEach(([k, v]) => v != null && n.setAttribute(k, v)); enf.flat().filter(Boolean).forEach((c) => n.append(typeof c === 'string' ? document.createTextNode(c) : c)); return n; };
+const nbFr = (n, d = 0) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: d });
+const dateCourteFr = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+// courbe pleine (une série) : points [[date, valeur]]
+function grapheCourbe(points, couleur, unite = '') {
+  const W = 640, H = 190, g = 34, b = 24, n = points.length; if (n < 2) return el('p', { className: 'info' }, 'Pas encore assez de jours pour une courbe.');
+  const vals = points.map((p) => +p[1] || 0), mx = Math.max(1, ...vals), x = (i) => g + i * (W - g - 8) / (n - 1), y = (v) => 8 + (H - b - 8) * (1 - v / mx);
+  const ligne = points.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(+p[1] || 0).toFixed(1)).join(' ');
+  const s = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'graphe', role: 'img' },
+    [0, 0.5, 1].map((f) => [sv('line', { x1: g, x2: W - 8, y1: y(mx * f), y2: y(mx * f), stroke: '#EEE9E3' }), sv('text', { x: g - 6, y: y(mx * f) + 4, 'text-anchor': 'end', class: 'g-t' }, nbFr(mx * f))]),
+    sv('path', { d: ligne + ' L' + x(n - 1) + ' ' + (H - b) + ' L' + x(0) + ' ' + (H - b) + ' Z', fill: couleur, opacity: '.12' }),
+    sv('path', { d: ligne, fill: 'none', stroke: couleur, 'stroke-width': '2.2', 'stroke-linejoin': 'round' }),
+    [0, Math.floor((n - 1) / 2), n - 1].map((i) => sv('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle', class: 'g-t' }, dateCourteFr(points[i][0]))),
+    points.map((p, i) => sv('circle', { cx: x(i), cy: y(+p[1] || 0), r: 6, fill: 'transparent' }, sv('title', {}, dateCourteFr(p[0]) + ' : ' + nbFr(p[1], 1) + unite))));
+  return s;
+}
+// barres verticales (posts) avec ligne de moyenne
+function grapheBarres(items, moyenne, unite = ' %') {
+  const W = 640, H = 200, g = 34, b = 26, n = items.length; if (!n) return el('p', { className: 'info' }, 'Aucun post sur la période.');
+  const mx = Math.max(1, ...items.map((i) => i.v), moyenne || 0) * 1.1, bw = Math.min(34, (W - g - 8) / n - 6), x = (i) => g + 4 + i * (W - g - 8) / n, y = (v) => 8 + (H - b - 8) * (1 - v / mx);
+  return sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'graphe', role: 'img' },
+    [0, 0.5, 1].map((f) => [sv('line', { x1: g, x2: W - 8, y1: y(mx * f), y2: y(mx * f), stroke: '#EEE9E3' }), sv('text', { x: g - 6, y: y(mx * f) + 4, 'text-anchor': 'end', class: 'g-t' }, nbFr(mx * f, 1))]),
+    items.map((it, i) => sv('g', {}, sv('rect', { x: x(i), y: y(it.v), width: bw, height: Math.max(1, H - b - y(it.v)), rx: 4, fill: it.c }), sv('title', {}, it.t + ' : ' + nbFr(it.v, 1) + unite),
+      i % Math.ceil(n / 8) === 0 ? sv('text', { x: x(i) + bw / 2, y: H - 8, 'text-anchor': 'middle', class: 'g-t' }, it.d) : null)),
+    moyenne ? [sv('line', { x1: g, x2: W - 8, y1: y(moyenne), y2: y(moyenne), stroke: '#7A4A2E', 'stroke-dasharray': '5 4' }), sv('text', { x: W - 10, y: y(moyenne) - 5, 'text-anchor': 'end', class: 'g-t', fill: '#7A4A2E' }, 'moyenne ' + nbFr(moyenne, 1) + unite)] : null);
+}
+// barres horizontales (top recherches / pages)
+const barresH = (items, couleur) => { const mx = Math.max(1, ...items.map((i) => i.v)); return el('div', { className: 'barres-h' }, items.map((i) => el('div', { className: 'bh-ligne', title: i.sub || '' },
+  el('span', { className: 'bh-l' }, i.l), el('span', { className: 'bh-barre' }, el('span', { style: 'width:' + Math.max(2, i.v / mx * 100) + '%;background:' + couleur })), el('b', {}, nbFr(i.v))))); };
+const tuile = (v, l, delta, couleur) => el('div', { className: 'tuile-kpi' }, el('span', { className: 'tk-l' }, l), el('b', { className: 'tk-v', style: couleur ? 'color:' + couleur : '' }, v),
+  delta == null || !isFinite(delta) ? el('span', { className: 'tk-d' }, ' ') : el('span', { className: 'tk-d ' + (delta >= 0 ? 'haut' : 'bas') }, (delta >= 0 ? '▲ +' : '▼ ') + Math.round(delta) + ' % vs 28 j avant'));
+
 // ---------- Analytique (15/12/2026) ----------
 // 1. Mon travail : calculé tout seul depuis les tâches (faite_le, échéances, qui).
 // 2. Mes chiffres : réseaux, ventes, billetterie, clients de l'agence — saisis à chaque relevé (tâches récurrentes) et gardés dans la table « stats ».
@@ -2885,6 +2920,47 @@ async function pageAnalytique() {
     analyses.length ? el('details', {}, el('summary', {}, '🏆 Les contenus analysés, du meilleur au moins bon (' + analyses.length + ')'),
       el('div', { className: 'pile', style: 'gap:4px' }, analyses.slice().sort((a, b) => (eng(b) || -1) - (eng(a) || -1)).slice(0, 40).map((p) => el('div', { className: 'stats-ligne' }, el('span', {}, VERD[p.verdict] ? VERD[p.verdict][0] : '•'), el('span', { className: 'stats-m' }, (p.sujet || '') + ' · ' + nomP(p) + (p.verdict_auto ? ' · auto' : '')), el('b', {}, eng(p) == null ? '—' : eng(p).toFixed(1) + ' %'), p.lecon ? el('small', { className: 'info' }, '💡 ' + p.lecon) : null)))) : null);
 
+
+  // --- 0. vue d'ensemble façon Meta Business Suite : un compte, ses chiffres clés et ses courbes ---
+  const [{ data: GJ }, { data: GT }, { data: MP }] = await Promise.all([sb.from('gsc_jours').select('*').order('jour'), sb.from('gsc_top').select('*').order('clics', { ascending: false }), sb.from('meta_posts').select('*').gte('jour', ajouterJours(-60)).order('jour')]);
+  const dispo = [...new Set([...(GJ || []).map((x) => x.entite), ...(MP || []).map((x) => x.entite), ...S.map((x) => x.entite)])];
+  const ordreE = STATS_ENTITES.map((e) => e[0]).filter((k) => dispo.includes(k)).concat(dispo.filter((k) => !STATS_ENTITES.some((e) => e[0] === k)));
+  const compte = ordreE.includes(etat.anaCompte) ? etat.anaCompte : ordreE[0];
+  let blocVue = null;
+  if (compte) {
+    const jours = (GJ || []).filter((x) => x.entite === compte), j28 = jours.slice(-28), j56 = jours.slice(-56, -28);
+    const somme = (l, k) => l.reduce((a, x) => a + +x[k], 0), evo = (a, b) => (b ? (a - b) / b * 100 : null);
+    const clics = somme(j28, 'clics'), affi = somme(j28, 'affichages'), clicsAv = somme(j56, 'clics'), affiAv = somme(j56, 'affichages');
+    const posL = j28.filter((x) => +x.position > 0), pos = posL.length ? posL.reduce((a, x) => a + +x.position, 0) / posL.length : null;
+    const der2 = (m) => { const l = groupes[compte + '||' + m] || []; return l.length ? l[l.length - 1].valeur : null; };
+    const posts = (MP || []).filter((x) => x.entite === compte), engP = (m) => (m.portee ? ((+m.interactions || 0) + (+m.enregistrements || 0) + (+m.partages || 0)) / m.portee * 100 : null);
+    const avecE = posts.map((m) => ({ m, e: engP(m) })).filter((x) => x.e != null), moy = avecE.length ? avecE.reduce((a, x) => a + x.e, 0) / avecE.length : null;
+    const porteePosts = posts.reduce((a, m) => a + (+m.portee || 0), 0);
+    const top = (GT || []).filter((x) => x.entite === compte);
+    const coul = vif({ festival: 'oes', brasserie: 'bc', agence: 'ao' }[compte] || 'ao');
+    const meilleurs = avecE.slice().sort((a, b) => b.e - a.e).slice(0, 3);
+    blocVue = el('section', { className: 'bloc blanc carte-maquette vue-ana' },
+      el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap;margin-bottom:12px' }, ordreE.map((k) => el('button', { className: 'filtre' + (k === compte ? ' actif' : ''), onclick: () => { etat.anaCompte = k; rendu(); } }, nomE(k)))),
+      el('div', { className: 'tuiles-kpi' },
+        jours.length ? tuile(nbFr(clics), 'Clics depuis Google (28 j)', evo(clics, clicsAv), '#1A73E8') : null,
+        jours.length ? tuile(nbFr(affi), 'Affichages dans Google', evo(affi, affiAv)) : null,
+        jours.length && affi ? tuile(nbFr(clics / affi * 100, 1) + ' %', 'Taux de clic Google') : null,
+        pos ? tuile(nbFr(pos, 1), 'Position moyenne Google') : null,
+        der2('Instagram · abonnés') != null ? tuile(nbFr(der2('Instagram · abonnés')), 'Abonnés Instagram', null, '#C13584') : null,
+        der2('Facebook · abonnés') != null ? tuile(nbFr(der2('Facebook · abonnés')), 'Abonnés Facebook', null, '#1877F2') : null,
+        der2('Instagram · portée 28 j') != null ? tuile(nbFr(der2('Instagram · portée 28 j')), 'Portée Instagram (28 j)') : null,
+        posts.length ? tuile(String(posts.length), 'Posts publiés (60 j)') : null,
+        moy != null ? tuile(nbFr(moy, 1) + ' %', 'Engagement moyen des posts', null, '#2F8F6B') : null),
+      el('div', { className: 'graphes-ana' },
+        jours.length ? el('div', { className: 'carte-graphe' }, el('h4', {}, 'Clics depuis Google, jour par jour'), grapheCourbe(jours.slice(-90).map((x) => [x.jour, x.clics]), '#1A73E8', ' clics')) : null,
+        jours.length ? el('div', { className: 'carte-graphe' }, el('h4', {}, 'Affichages dans les résultats Google'), grapheCourbe(jours.slice(-90).map((x) => [x.jour, x.affichages]), '#7A4A2E', ' affichages')) : null,
+        avecE.length ? el('div', { className: 'carte-graphe large' }, el('h4', {}, 'Engagement de chaque post (60 j) · vert = au-dessus de la moyenne'),
+          grapheBarres(avecE.map(({ m, e }) => ({ v: e, c: e >= (moy || 0) * 1.2 ? '#2F8F6B' : e <= (moy || 0) * 0.7 ? '#D97757' : '#C9B8A8', t: m.reseau + ' · ' + dateCourteFr(m.jour) + ' · ' + (m.texte || '').slice(0, 60), d: dateCourteFr(m.jour) })), moy),
+          meilleurs.length ? el('div', { className: 'top-posts' }, el('b', {}, '🏆 Meilleurs posts'), meilleurs.map(({ m, e }) => el('a', { href: m.lien, target: '_blank', rel: 'noopener', className: 'top-post' }, el('span', {}, (m.reseau === 'Instagram' ? '📸 ' : '📘 ') + dateCourteFr(m.jour) + ' · ' + (m.format || '')), el('span', { className: 'tp-t' }, (m.texte || '(sans texte)').slice(0, 90)), el('b', {}, nbFr(e, 1) + ' %'), el('small', { className: 'info' }, nbFr(m.portee) + ' personnes touchées')))) : null) : null,
+        top.some((x) => x.type === 'recherche') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '🔎 Ce que les gens tapent sur Google'), barresH(top.filter((x) => x.type === 'recherche').slice(0, 8).map((x) => ({ l: x.cle, v: x.clics, sub: nbFr(x.affichages) + ' affichages · position ' + nbFr(x.position, 1) })), '#1A73E8')) : null,
+        top.some((x) => x.type === 'page') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '📄 Pages les plus visitées depuis Google'), barresH(top.filter((x) => x.type === 'page').slice(0, 8).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')) : null),
+      !jours.length && !posts.length ? el('p', { className: 'info' }, 'Pas encore de données pour ce compte : elles arrivent au prochain relevé.') : null);
+  }
   // --- relevé automatique Meta (fonction « releve-meta », chaque nuit à 6 h 17) ---
   let blocMeta = null;
   if (proprio() && !etat.apercu) {
@@ -2927,7 +3003,7 @@ async function pageAnalytique() {
         E.secret ? el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
           el('button', { className: 'btn', onclick: async () => { const { data: u, error } = await sb.rpc('gsc_url_connexion'); if (error) { msgG.textContent = error.message; return; } window.open(u, '_blank'); msgG.textContent = 'Autorise la lecture dans l’onglet Google qui s’ouvre, puis reviens ici et clique « Relever maintenant ».'; } }, (E.comptes || []).length ? '+ Connecter un autre compte Google' : 'Connecter Google'),
           el('button', { className: 'btn btn-l', onclick: async (e) => { e.target.disabled = true; msgG.textContent = '⏳ Relevé Google en cours (environ 30 secondes)…'; await sb.rpc('lancer_releve_gsc'); setTimeout(rendu, 35000); } }, '↻ Relever maintenant')) : null, msgG) : null,
-      Object.keys(parSite).length ? el('div', { className: 'stats-grille' }, Object.entries(parSite).map(([e, x]) => el('div', { className: 'stats-carte' },
+      false && Object.keys(parSite).length ? el('div', { className: 'stats-grille' }, Object.entries(parSite).map(([e, x]) => el('div', { className: 'stats-carte' },
         el('b', {}, nomE(e) + ' · ' + x.site),
         el('div', { className: 'ligne', style: 'gap:14px;flex-wrap:wrap' }, ...[['Google · clics 28 j', 'clics'], ['Google · affichages 28 j', 'affichages'], ['Google · taux de clic 28 j (%)', '% de clic'], ['Google · position moyenne', 'position']].map(([m, l]) => { const v = der(e, m); return v == null ? null : el('span', {}, el('b', {}, fmt(v)), ' ' + l); })),
         el('small', { className: 'info' }, 'Ce que les gens tapent sur Google :'),
@@ -2937,7 +3013,8 @@ async function pageAnalytique() {
   }
   const blocSite = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🌐 Sites internet'),
     el('p', { className: 'sous-maquette' }, 'Visites, pages vues et provenance (réseaux, Google…) : à noter dans « Mes chiffres » avec les mesures « Site · … » à chaque relevé mensuel. Le relevé automatique demande de brancher Google Analytics ou Search Console (gratuits) — à faire ensemble.'));
-  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocMeta, blocGsc, blocContenus, blocTravail, blocChiffres))];
+  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocVue, blocContenus, blocTravail, blocChiffres,
+    (blocMeta || blocGsc) ? el('details', { className: 'plus-details' }, el('summary', {}, '⚙️ Connexions Meta et Google (clés, comptes, journal des relevés)'), blocMeta, blocGsc) : null))];
 }
 
 async function pageAlertes() {

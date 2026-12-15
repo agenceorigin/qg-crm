@@ -1270,3 +1270,24 @@ html.sombre .fil-meline { background: #16271F; }
 .stats-m { flex: 1; min-width: 120px; }
 .bilan-post { border: 1px solid #ECECF1; border-radius: 14px; padding: 10px 12px; display: grid; gap: 8px; }
 html.sombre .kpi { background: #26262B; } html.sombre .stats-carte, html.sombre .bilan-post { border-color: #34343A; }
+/* ----- Analytique : vue façon Meta Business Suite ----- */
+.vue-ana .tuiles-kpi { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.tuile-kpi { background: #FAF8F5; border: 1px solid #EFEAE4; border-radius: 14px; padding: 12px 14px; display: grid; gap: 3px; }
+.tk-l { font-size: 12.5px; color: #6B5B50; } .tk-v { font-size: 26px; line-height: 1.1; } .tk-d { font-size: 12px; color: #6B7280; }
+.tk-d.haut { color: #2F8F6B; } .tk-d.bas { color: #B42318; }
+.graphes-ana { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.carte-graphe { border: 1px solid #EFEAE4; border-radius: 16px; padding: 14px; background: #fff; min-width: 0; }
+.carte-graphe.large { grid-column: 1 / -1; }
+.carte-graphe h4 { margin: 0 0 8px; font-size: 14px; }
+.graphe { width: 100%; height: auto; display: block; }
+.g-t { font-size: 11px; fill: #8A7B70; font-family: inherit; }
+.barres-h { display: grid; gap: 7px; }
+.bh-ligne { display: grid; grid-template-columns: minmax(110px, 38%) 1fr 44px; gap: 8px; align-items: center; font-size: 13px; }
+.bh-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bh-barre { height: 10px; background: #F2EEE9; border-radius: 6px; overflow: hidden; } .bh-barre span { display: block; height: 100%; border-radius: 6px; }
+.bh-ligne b { text-align: right; }
+.top-posts { display: grid; gap: 6px; margin-top: 10px; }
+.top-post { display: grid; grid-template-columns: 150px 1fr 60px; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: #F7F4F1; color: inherit; text-decoration: none; font-size: 13px; }
+.top-post .tp-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .top-post small { grid-column: 2 / -1; }
+html.sombre .tuile-kpi, html.sombre .carte-graphe { background: #1C1C20; border-color: #34343A; } html.sombre .top-post { background: #26262B; }
+@media (max-width: 700px) { .top-post { grid-template-columns: 1fr 60px; } .top-post > span:first-child { grid-column: 1 / -1; } }
