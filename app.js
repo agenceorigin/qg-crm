@@ -3077,7 +3077,7 @@ function ouvrirTacheGlobale(t) {
 }
 function barreRecherche() {
   const res = el('div', { className: 'rg-res', hidden: true });
-  const fermer = () => { res.hidden = true; };
+  const fermer = () => { res.hidden = true; seq++; };
   let minut, seq = 0;
   const chercher = async (q) => {
     const n = ++seq; q = q.trim(); if (q.length < 2) return fermer();
@@ -3116,7 +3116,7 @@ function barreRecherche() {
   };
   const champ = el('input', { type: 'search', className: 'rg-champ', placeholder: '🔎 Chercher une personne, une entreprise, une tâche…', 'aria-label': 'Chercher dans tout le QG', value: etat.rgQ || '',
     oninput: (e) => { etat.rgQ = e.target.value; clearTimeout(minut); minut = setTimeout(() => chercher(etat.rgQ), 250); },
-    onfocus: (e) => { if ((e.target.value || '').trim().length >= 2) chercher(e.target.value); },
+    onblur: () => setTimeout(fermer, 250), // on quitte la recherche → le bandeau de résultats se ferme
     onkeydown: (e) => { if (e.key === 'Escape') { fermer(); e.target.blur(); } } });
   const boite = el('div', { className: 'rg' }, champ, res);
   etat.rgBoite = boite; etat.rgFermer = fermer;
