@@ -63,11 +63,11 @@ Deno.serve(async (req) => {
               portee: ins.reach ?? null, vues: ins.views ?? null, interactions: (m.like_count || 0) + (m.comments_count || 0), enregistrements: ins.saved ?? null, partages: ins.shares ?? null, maj: new Date().toISOString() }); }
         } catch (e) { journal.push('IG posts ' + p.name + ' : ' + (e as Error).message); }
       }
-      try { const posts = (await get(p.id + '/posts', { fields: 'id,message,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0)', limit: 30 }, pt)).data || [];
+      try { const posts = (await get(p.id + '/published_posts', { fields: 'id,message,created_time,permalink_url,shares', limit: 30 }, pt)).data || [];
         for (const m of posts) { if (Date.now() - +new Date(m.created_time) > 60 * 86400000) continue;
-          let portee = null; try { const r = await get(m.id + '/insights', { metric: 'post_impressions_unique' }, pt); portee = r.data?.[0]?.values?.[0]?.value ?? null; } catch (_) { /* indisponible */ }
+          let portee = null, reac = 0; try { const r = await get(m.id + '/insights', { metric: 'post_impressions_unique,post_reactions_by_type_total' }, pt); for (const x of r.data || []) { const v = x.values?.[0]?.value; if (x.name === 'post_impressions_unique') portee = v ?? null; else if (v && typeof v === 'object') reac = Object.values(v).reduce((a: number, b: any) => a + Number(b || 0), 0); } } catch (_) { /* indisponible */ }
           await sb.from('meta_posts').upsert({ id: 'fb_' + m.id, entite: ent, reseau: 'Facebook', jour: m.created_time.slice(0, 10), texte: (m.message || '').slice(0, 300), lien: m.permalink_url,
-            portee, interactions: (m.reactions?.summary?.total_count || 0) + (m.comments?.summary?.total_count || 0), partages: m.shares?.count ?? 0, maj: new Date().toISOString() }); }
+            portee, interactions: reac, partages: m.shares?.count ?? 0, maj: new Date().toISOString() }); }
       } catch (e) { journal.push('FB posts ' + p.name + ' : ' + (e as Error).message); }
       if (rows.length) await sb.from('stats').upsert(rows, { onConflict: 'le,entite,mesure' });
       journal.push('✓ ' + p.name + ' → ' + ent + (ig ? ' (+ Instagram @' + ig.username + ')' : ' (pas d’Instagram relié)'));
@@ -81,8 +81,9 @@ Deno.serve(async (req) => {
     let n = 0;
     for (const q of QP || []) {
       if (q.verdict && !q.verdict_auto) continue; // verdict posé à la main : on n'y touche pas
-      const compteQ = q.espace === 'agence' ? (q.client || '') : q.espace;
-      const proches = (MP || []).filter((m) => (m.entite === compteQ || memeCompte(m.entite, compteQ)) && Math.abs(+new Date(m.jour) - +new Date(q.jour)) <= 86400000 && (!q.reseau || norm(q.reseau).includes(norm(m.reseau))));
+      const compteQ = q.client || q.espace;
+      const cands = (MP || []).filter((m) => (m.entite === compteQ || memeCompte(m.entite, compteQ)) && Math.abs(+new Date(m.jour) - +new Date(q.jour)) <= 2 * 86400000 && (!q.reseau || norm(q.reseau).includes(norm(m.reseau))));
+      const proches = ['Instagram', 'Facebook'].map((r) => cands.filter((m) => m.reseau === r).sort((x, y) => Math.abs(+new Date(x.jour) - +new Date(q.jour)) - Math.abs(+new Date(y.jour) - +new Date(q.jour)))[0]).filter(Boolean);
       if (!proches.length) continue;
       const somme = (k: string) => { const v = proches.map((m: any) => m[k]).filter((x: any) => x != null); return v.length ? v.reduce((a: number, b: number) => a + Number(b), 0) : null; };
       const bilan: Record<string, unknown> = { portee: somme('portee'), vues: somme('vues'), interactions: somme('interactions'), enregistrements: somme('enregistrements'), partages: somme('partages'), liens: proches.map((m) => m.lien), auto: true, maj: auj };
