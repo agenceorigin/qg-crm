@@ -2856,7 +2856,7 @@ async function pageAnalytique() {
           el('small', { className: 'info' }, new Date(d.le + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))); })))) : el('p', { className: 'info' }, 'Aucun chiffre pour l’instant : le premier relevé est prévu lundi 4 janvier.'));
 
   // --- 3. retour sur chaque contenu publié : chiffres, verdict, leçon → la stratégie se revoit ---
-  let { data: P0 } = await sb.from('posts').select('id, jour, espace, client, reseau, format, sujet, publie, bilan, verdict, lecon, bilan_le').lte('jour', auj).order('jour', { ascending: false }).limit(300);
+  let { data: P0 } = await sb.from('posts').select('id, jour, espace, client, reseau, format, sujet, publie, bilan, verdict, verdict_auto, lecon, bilan_le').lte('jour', auj).order('jour', { ascending: false }).limit(300);
   P0 = (P0 || []).filter((p) => !eq || ['festival', 'brasserie'].includes(p.espace));
   const nomP = (p) => [p.client || nomEntite(p.espace), p.reseau, p.format].filter(Boolean).join(' · ');
   const aAnalyser = P0.filter((p) => !p.verdict && p.jour <= ajouterJours(-2));
@@ -2883,10 +2883,36 @@ async function pageAnalytique() {
       : el('p', { className: 'info' }, '✓ Tous les contenus publiés ont leur bilan.'),
     recents.length ? el('div', { className: 'stats-grille' }, tableSynth('Par réseau', synth((p) => p.reseau)), tableSynth('Par format', synth((p) => p.format)), tableSynth('Par compte', synth((p) => p.client || nomEntite(p.espace)))) : null,
     analyses.length ? el('details', {}, el('summary', {}, '🏆 Les contenus analysés, du meilleur au moins bon (' + analyses.length + ')'),
-      el('div', { className: 'pile', style: 'gap:4px' }, analyses.slice().sort((a, b) => (eng(b) || -1) - (eng(a) || -1)).slice(0, 40).map((p) => el('div', { className: 'stats-ligne' }, el('span', {}, VERD[p.verdict] ? VERD[p.verdict][0] : '•'), el('span', { className: 'stats-m' }, (p.sujet || '') + ' · ' + nomP(p)), el('b', {}, eng(p) == null ? '—' : eng(p).toFixed(1) + ' %'), p.lecon ? el('small', { className: 'info' }, '💡 ' + p.lecon) : null)))) : null);
+      el('div', { className: 'pile', style: 'gap:4px' }, analyses.slice().sort((a, b) => (eng(b) || -1) - (eng(a) || -1)).slice(0, 40).map((p) => el('div', { className: 'stats-ligne' }, el('span', {}, VERD[p.verdict] ? VERD[p.verdict][0] : '•'), el('span', { className: 'stats-m' }, (p.sujet || '') + ' · ' + nomP(p) + (p.verdict_auto ? ' · auto' : '')), el('b', {}, eng(p) == null ? '—' : eng(p).toFixed(1) + ' %'), p.lecon ? el('small', { className: 'info' }, '💡 ' + p.lecon) : null)))) : null);
+
+  // --- relevé automatique Meta (fonction « releve-meta », chaque nuit à 6 h 17) ---
+  let blocMeta = null;
+  if (proprio() && !etat.apercu) {
+    const [{ data: cleLe }, { data: R }, { data: C }] = await Promise.all([sb.rpc('cle_meta_presente'), sb.from('meta_releves').select('le, journal').order('id', { ascending: false }).limit(1), sb.from('meta_comptes').select('*').order('nom')]);
+    const dernier = (R || [])[0];
+    const cle = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Colle ici la clé Meta (elle ne sera plus jamais affichée)', style: 'flex:1;min-width:260px' });
+    const msg = el('p', { className: 'info', style: 'margin:0' });
+    const relancer = async (e) => { e.target.disabled = true; msg.textContent = '⏳ Relevé en cours (environ 30 secondes)…'; const { error } = await sb.rpc('lancer_releve_meta'); if (error) { msg.textContent = 'Erreur : ' + error.message; e.target.disabled = false; return; } setTimeout(rendu, 35000); };
+    blocMeta = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🔌 Relevé automatique Instagram + Facebook'),
+      el('p', { className: 'sous-maquette' }, 'Chaque nuit à 6 h 17, le QG lit les chiffres de chaque page (abonnés, portée, interactions) et de chaque post des 60 derniers jours, remplit le bilan des posts du calendrier et donne un verdict auto (comparé à la moyenne du compte). Un verdict posé à la main n’est jamais remplacé.'),
+      el('p', { style: 'margin:0' }, cleLe ? '🔑 Clé Meta enregistrée le ' + new Date(cleLe).toLocaleDateString('fr-FR') : '🔑 Pas encore de clé Meta : le relevé attend la clé (étapes ci-dessous).'),
+      dernier ? el('div', { className: 'q-carte', style: 'margin:0' }, el('b', {}, 'Dernier relevé · ' + new Date(dernier.le).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), el('ul', { style: 'margin:6px 0 0;padding-left:18px' }, (dernier.journal || []).map((l) => el('li', {}, l)))) : null,
+      el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' }, cle, el('button', { className: 'btn', onclick: async () => { if (!cle.value.trim()) return; const { error } = await sb.rpc('enregistrer_cle_meta', { cle: cle.value.trim() }); cle.value = ''; if (error) { msg.textContent = 'Clé refusée : ' + error.message; return; } msg.textContent = '✓ Clé enregistrée. Lancement du premier relevé…'; await sb.rpc('lancer_releve_meta'); setTimeout(rendu, 35000); } }, 'Enregistrer la clé'),
+        el('button', { className: 'btn btn-l', onclick: relancer }, '↻ Relever maintenant')), msg,
+      (C || []).length ? el('details', {}, el('summary', {}, 'Pages Meta trouvées (' + C.length + ') : lesquelles suivre ?'), el('div', { className: 'pile', style: 'gap:6px;margin-top:6px' }, C.map((c) => { const sel = el('select', { onchange: async () => { await sb.from('meta_comptes').update({ entite: sel.value || null, actif: !!sel.value }).eq('page_id', c.page_id); rendu(); } }, el('option', { value: '' }, '— ne pas suivre —'), STATS_ENTITES.map(([k, l]) => el('option', { value: k, selected: c.actif && c.entite === k }, l)));
+        return el('div', { className: 'stats-ligne' }, el('span', { className: 'stats-m' }, c.nom), sel); }))) : null,
+      el('details', {}, el('summary', {}, 'Créer la clé Meta (une seule fois, gratuit, environ 15 minutes)'),
+        el('ol', { style: 'line-height:1.6' },
+          el('li', {}, 'Va sur developers.facebook.com › Mes apps › Créer une app › type « Entreprise ». Nom : « QG Relevé ». Relie-la à ton portefeuille d’entreprise.'),
+          el('li', {}, 'Dans business.facebook.com › Paramètres › Utilisateurs › Utilisateurs système : crée « QG relevé » (rôle Administrateur).'),
+          el('li', {}, 'Sur cet utilisateur système : « Attribuer des éléments » → coche les Pages (Brasserie Caquot, Ours en Scène et les clients) et leurs comptes Instagram, en lecture (« Afficher les performances »).'),
+          el('li', {}, '« Générer un jeton » → choisis l’app « QG Relevé », expiration « Jamais », et coche : pages_show_list, pages_read_engagement, read_insights, instagram_basic, instagram_manage_insights, business_management.'),
+          el('li', {}, 'Copie le jeton et colle-le dans le champ ci-dessus, puis « Enregistrer la clé ». Le premier relevé part tout de suite.')),
+        el('p', { className: 'info' }, 'L’app peut rester en mode « développement » : elle ne lit que tes propres pages. Pour les pages des clients, il faut qu’elles soient dans ton portefeuille (accès partenaire), comme dans Meta Business Suite. Un compte Instagram non relié à sa page Facebook (ex. La Banche) ne remontera pas : il faudra le relier.')));
+  }
   const blocSite = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🌐 Sites internet'),
     el('p', { className: 'sous-maquette' }, 'Visites, pages vues et provenance (réseaux, Google…) : à noter dans « Mes chiffres » avec les mesures « Site · … » à chaque relevé mensuel. Le relevé automatique demande de brancher Google Analytics ou Search Console (gratuits) — à faire ensemble.'));
-  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocContenus, blocTravail, blocChiffres, blocSite))];
+  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocMeta, blocContenus, blocTravail, blocChiffres, blocSite))];
 }
 
 async function pageAlertes() {
