@@ -469,7 +469,7 @@ async function pageCrm() {
     web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : nom ? chercheSite(nom) : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
   // Coordonnées écrites en clair + prochain RDV en rouge, tiré de l'agenda Google synchronisé (demande de Camille 16/12/2026)
   if (proprio() && !etat.releves) { try { await chargerReleves(); } catch (e) { /* agenda indisponible */ } }
-  const auj0 = aujourdhui();
+  const auj0 = new Date().toLocaleDateString('sv-SE'); // date locale (Paris), pas UTC : après minuit, hier n'est plus « à venir »
   const agendaF = (((etat.releves || {}).agenda || {}).items || []).filter((x) => x.d && x.d >= auj0 && x.t).map((x) => Object.assign({}, x, { n: ' ' + normNom(x.t) + ' ' })).sort((a, b) => (a.d + (a.h || '')).localeCompare(b.d + (b.h || '')));
   const MOTS_VIDES = new Set(['direction', 'toi', 'camille', 'a trouver', 'trouver', 'contact', 'contacts', 'rdv', 'ours', 'ours en scene', 'brasserie', 'festival', 'equipe', 'presidence', 'co presidence', 'secretaire', 'tresorier']);
   const clesRdv = (...txts) => [...new Set(txts.flatMap((t) => String(t || '').split(/\s*[·,\/]\s*|\s+et\s+|\s+-\s+/)).map(normNom).filter((k) => k.length >= 4 && !MOTS_VIDES.has(k)))];
