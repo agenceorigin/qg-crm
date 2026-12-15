@@ -1333,3 +1333,4 @@ html.sombre .cqm-ligne.bon { background: #16271F; } html.sombre .cqm-ligne.faibl
   body.impression .rp-couv { border-radius: 0; }
   body.impression .carte-graphe, body.impression .rp-tuile, body.impression .rp-post, body.impression .cqm-ligne { break-inside: avoid; }
 }
+.rp-barre select { width: auto; max-width: 200px; }

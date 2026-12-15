@@ -2906,7 +2906,8 @@ async function ouvrirRapport(compte, moisInit) {
       sb.from('rapports').select('*').eq('entite', compte).eq('mois', mois).maybeSingle(),
       ESP ? sb.from('taches').select('texte, faite_le, espace').eq('faite', true).in('espace', ESP).gte('faite_le', debut).lte('faite_le', fin + 'T23:59:59') : Promise.resolve({ data: [] }),
       sb.from('posts').select('jour, reseau, format, sujet, espace, client').gte('jour', mSuiv + '-01').lte('jour', finMois(mSuiv)).order('jour')]);
-    const jm = (GJ || []).filter((x) => x.jour >= debut), jp = (GJ || []).filter((x) => x.jour < debut);
+    const jm = (GJ || []).filter((x) => x.jour >= debut), dernierJ = jm.length ? +jm[jm.length - 1].jour.slice(8, 10) : 31;
+    const jp = (GJ || []).filter((x) => x.jour < debut && +x.jour.slice(8, 10) <= dernierJ); // mois en cours : on compare aux mêmes jours du mois d'avant
     const som = (l, k) => l.reduce((a, x) => a + +x[k], 0), evo = (a, b) => (b ? (a - b) / b * 100 : null);
     const clics = som(jm, 'clics'), affi = som(jm, 'affichages'), posL = jm.filter((x) => +x.position > 0), pos = posL.length ? posL.reduce((a, x) => a + +x.position, 0) / posL.length : null;
     const derV = (m) => { const l = (ST || []).filter((x) => x.mesure === m); return l.length ? l[l.length - 1].valeur : null; };
@@ -2940,7 +2941,7 @@ async function ouvrirRapport(compte, moisInit) {
           derV('Instagram · abonnés') != null ? tuileR(nbFr(derV('Instagram · abonnés')), 'abonnés Instagram', premV('Instagram · abonnés') ? evo(derV('Instagram · abonnés'), premV('Instagram · abonnés')) : null) : null,
           derV('Facebook · abonnés') != null ? tuileR(nbFr(derV('Facebook · abonnés')), 'abonnés Facebook', premV('Facebook · abonnés') ? evo(derV('Facebook · abonnés'), premV('Facebook · abonnés')) : null) : null,
           tuileR(String((MP || []).length), 'publications'), moy != null ? tuileR(nbFr(moy, 1) + ' %', 'engagement moyen') : null),
-        jm.length > 1 ? el('div', { className: 'rp-graphe' }, el('h3', {}, 'Visites depuis Google, jour par jour'), grapheCourbe(jm.map((x) => [x.jour, x.clics]), '#7A1A37', ' visites')) : null),
+        jm.length > 1 ? el('div', { className: 'rp-graphe' }, el('h3', {}, 'Visites depuis Google, jour par jour' + (dernierJ < +finMois(mois).slice(8) ? ' (du 1er au ' + dernierJ + ', comparé aux mêmes jours du mois précédent)' : '')), grapheCourbe(jm.map((x) => [x.jour, x.clics]), '#7A1A37', ' visites')) : null),
       el('section', { className: 'rp-sec' }, el('h2', {}, '2. Ce qu’on a publié et ce qui a marché'),
         avecE.length ? el('div', { className: 'rp-graphe' }, el('h3', {}, 'Engagement de chaque publication'), grapheBarres(avecE.map(({ m, e }) => ({ v: e, c: e >= (moy || 0) * 1.2 ? '#2F8F6B' : e <= (moy || 0) * 0.7 ? '#D97757' : '#C9B8A8', t: (m.texte || '').slice(0, 50), d: dateCourteFr(m.jour) })), moy)) : el('p', {}, 'Aucune publication mesurée ce mois-ci.'),
         tries.length ? el('div', { className: 'rp-deux' },
