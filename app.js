@@ -3087,7 +3087,7 @@ async function rendu() {
         el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
           el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
           el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée sur cet appareil', onclick: basculerConfiance }, el('span', {}))),
-        el('span', { className: 'avatar' }, 'CA'), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.apercu ? 'Méline (aperçu)' : (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : '')), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
+        (() => { const n = etat.apercu ? 'Méline' : etat.prenom || 'Camille', camille = !etat.apercu && proprio(); return el('span', { className: 'avatar', style: camille ? '' : 'background:#2F8F6B' }, camille ? 'CA' : n.normalize('NFD').replace(/[̀-ͯ]/g, '')[0].toUpperCase()); })(), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.apercu ? 'Méline (aperçu)' : (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : '')), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
