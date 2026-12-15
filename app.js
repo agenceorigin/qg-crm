@@ -889,12 +889,14 @@ async function blocContexte(D) {
   return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, /^tache:/.test(D.cle) ? '🧭 Pourquoi cette tâche' : '🧭 D’où ça vient'), corps);
 }
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
+// Contexte commun des prompts Brasserie (stocké « § » dans la tâche, la base limite le texte à 500 caractères)
+const CTX_BRASSERIE = 'Contexte : Brasserie Caquot, brasserie artisanale familiale et indépendante (Entrelacs, Savoie), bières et softs, boutique, privatisations et tireuses (Ours Event), 10 ans en 2027. Piliers : sport (porté par les softs, loi Évin), haute gastronomie, culture et art. Ton fun, propre, de saison, humain et familial. ';
 // Corps d'une tâche du rétroplanning : « Livrable », « Prompt à coller dans Claude » (bouton Copier), « Source ».
 function detailTache(texte) {
   const parts = String(texte || '').split(/\n\n/).slice(1); if (!parts.length) return [];
   return parts.map((p) => {
-    let m = p.match(/^Prompt à coller dans Claude :\n([\s\S]*)$/);
-    if (m) { const pr = m[1].trim(); const b = el('button', { className: 'btn mini', onclick: async () => { try { await navigator.clipboard.writeText(pr); b.textContent = '✓ Copié'; } catch (e) { b.textContent = 'Sélectionne le texte'; } } }, '📋 Copier le prompt');
+    let m = p.match(/^Prompt(?: à coller dans Claude)? :\n([\s\S]*)$/);
+    if (m) { const pr = m[1].trim().replace(/^§\s*/, CTX_BRASSERIE); const b = el('button', { className: 'btn mini', onclick: async () => { try { await navigator.clipboard.writeText(pr); b.textContent = '✓ Copié'; } catch (e) { b.textContent = 'Sélectionne le texte'; } } }, '📋 Copier le prompt');
       return el('section', { className: 'q-carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' }, el('h3', { style: 'margin:0' }, '🤖 Prompt à coller dans Claude'), b), el('p', { style: 'white-space:pre-wrap;margin:8px 0 0' }, pr)); }
     m = p.match(/^Livrable : ([\s\S]*)$/); if (m) return el('p', {}, el('b', {}, '🎯 Résultat attendu : '), m[1]);
     m = p.match(/^Source : ([\s\S]*)$/); if (m) return el('p', { className: 'info' }, el('b', {}, '🧭 D’où ça vient : '), m[1]);
