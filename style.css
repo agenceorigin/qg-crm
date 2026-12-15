@@ -1296,3 +1296,40 @@ html.sombre .tuile-kpi, html.sombre .carte-graphe { background: #1C1C20; border-
 .cqm-ligne.bon { background: #EEF7F2; } .cqm-ligne.bon b { color: #2F8F6B; }
 .cqm-ligne.faible { background: #FDF1EC; } .cqm-ligne.faible b { color: #B4532A; }
 html.sombre .cqm-ligne.bon { background: #16271F; } html.sombre .cqm-ligne.faible { background: #2E1E18; }
+/* ----- Rapport mensuel (écran + PDF) ----- */
+.rapport-voile { justify-content: center; overflow: auto; background: #3A2A2240; z-index: 70; }
+.rp-cadre { width: min(900px, 100%); margin: 20px auto; }
+.rp-barre { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; padding: 10px 14px; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.12); margin-bottom: 14px; }
+.rapport { background: #fff; color: #2B211C; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.18); padding: 0 0 20px; font-size: 14px; line-height: 1.5; }
+.rp-couv { background: linear-gradient(135deg, #7A1A37, #5A3A2A); color: #FBF6F0; padding: 46px 48px 40px; border-radius: 6px 6px 0 0; }
+.rp-couv small { opacity: .8; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+.rp-couv h1 { margin: 10px 0 6px; font-size: 36px; line-height: 1.1; }
+.rp-couv p { margin: 0 0 18px; font-size: 18px; }
+.rp-sec { padding: 22px 48px 6px; }
+.rp-sec h2 { color: #7A1A37; font-size: 20px; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 2px solid #F0E6DC; }
+.rp-sec h3 { font-size: 14px; margin: 14px 0 8px; color: #5A3A2A; }
+.rp-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.rp-tuile { background: #FBF6F0; border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
+.rp-tuile b { font-size: 24px; color: #2B211C; } .rp-tuile span { font-size: 12px; color: #6B5B50; }
+.rp-tuile small.haut { color: #2F8F6B; } .rp-tuile small.bas { color: #B42318; }
+.rp-graphe { margin-top: 12px; } .rp-graphe .carte-graphe { border: 0; padding: 0; }
+.rp-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.rp-post { background: #FBF6F0; border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; font-size: 13px; }
+.rp-texte { width: 100%; border: 1px dashed #D8C8B8; border-radius: 10px; padding: 12px 14px; font: inherit; line-height: 1.6; background: #FFFDFB; resize: vertical; white-space: pre-wrap; }
+.rp-liste { margin: 0; padding-left: 18px; font-size: 13px; } .rp-liste li { margin: 2px 0; }
+.rp-pied { margin: 24px 48px 0; padding-top: 10px; border-top: 1px solid #F0E6DC; font-size: 11px; color: #8A7B70; text-align: center; }
+@media (max-width: 700px) { .rp-sec { padding: 18px 18px 4px; } .rp-couv { padding: 30px 20px; } .rp-deux { grid-template-columns: 1fr; } }
+@page { size: A4; margin: 12mm; }
+@media print {
+  body.impression > *:not(.rapport-voile) { display: none !important; }
+  body.impression .rapport-voile { position: static !important; background: none !important; overflow: visible !important; display: block !important; }
+  body.impression .rp-barre { display: none !important; }
+  body.impression .rp-cadre { margin: 0; width: 100%; }
+  body.impression .rapport { box-shadow: none; border-radius: 0; font-size: 12px; }
+  body.impression * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.impression .rp-texte { border: 0; background: none; padding: 0; resize: none; overflow: visible; }
+  body.impression .rp-sec { break-inside: avoid-page; padding: 14px 10mm 4px; }
+  body.impression .rp-saut { break-before: page; }
+  body.impression .rp-couv { border-radius: 0; }
+  body.impression .carte-graphe, body.impression .rp-tuile, body.impression .rp-post, body.impression .cqm-ligne { break-inside: avoid; }
+}

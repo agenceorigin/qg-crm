@@ -2867,6 +2867,109 @@ function blocCeQuiMarche(A, titre) {
     el('p', { className: 'info', style: 'margin:6px 0 0' }, 'À lire comme des tendances : sur peu de posts, un seul post exceptionnel peut tirer une moyenne. Ça se fiabilise à chaque relevé.'));
 }
 
+
+// ---------- Rapport mensuel par entité : bilan du mois + stratégie du mois suivant, mise en page A4 → PDF (15/12/2026) ----------
+const MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const moisLib = (m) => MOIS_FR[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+const moisDecale = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const finMois = (m) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return m + '-' + String(d.getDate()).padStart(2, '0'); };
+function strategieAuto(A, ctx) {
+  const L = [];
+  if (A) {
+    const forts = A.traits.filter((t) => t.portee >= 1.15 || t.eng >= 2).sort((a, b) => b.portee - a.portee).slice(0, 3);
+    const faibles = A.traits.filter((t) => t.portee <= 0.9 && t.eng <= 0).sort((a, b) => a.portee - b.portee).slice(0, 2);
+    if (forts.length) L.push('À garder et renforcer : ' + forts.map((t) => t.nom.toLowerCase() + ' (portée ×' + nbFr(t.portee, 1) + ')').join(' ; ') + '.');
+    if (faibles.length) L.push('À réduire ou à repenser : ' + faibles.map((t) => t.nom.toLowerCase() + ' (' + Math.round((1 - t.portee) * 100) + ' % de portée en moins)').join(' ; ') + '.');
+    if (A.parJ.length) L.push('Publier en priorité le ' + A.parJ[0].j + (A.parJ[1] ? ' et le ' + A.parJ[1].j : '') + ' (meilleure portée).');
+    if (A.sauv + A.part < A.n) L.push('Presque aucun enregistrement ni partage : prévoir chaque semaine un contenu utile (astuce, « 3 erreurs à éviter », bon plan) qui finit par « enregistre-le » ou « envoie-le à… ».');
+  }
+  if (ctx.nbPosts < 8) L.push('Rythme trop faible (' + ctx.nbPosts + ' posts ce mois) : viser 3 posts par semaine, dont 1 Reel.');
+  else if (!ctx.nbReels) L.push('Aucun Reel ce mois : en prévoir au moins 1 par semaine, c’est le format qui fait découvrir le compte.');
+  if (ctx.topRecherche) L.push('Google : « ' + ctx.topRecherche.cle + ' » est la recherche n°1 (' + nbFr(ctx.topRecherche.clics) + ' clics). ' + (ctx.position > 8 ? 'La position moyenne (' + nbFr(ctx.position, 1) + ') reste en bas de 1re page : enrichir les pages clés du site (textes, photos, avis) et y renvoyer depuis les réseaux.' : 'Bonne position : continuer à faire vivre le site (actualités, événements).'));
+  L.push('Identifier systématiquement les partenaires (collaboration Instagram) et montrer l’équipe / les coulisses dans au moins 1 post sur 3.');
+  return L.map((x) => '• ' + x).join('\n');
+}
+async function ouvrirRapport(compte, moisInit) {
+  const nomC = (STATS_ENTITES.find((e) => e[0] === compte) || [compte, compte])[1];
+  let mois = moisInit;
+  const voile = el('div', { className: 'voile rapport-voile' });
+  const fermer = () => { voile.remove(); document.body.classList.remove('impression'); };
+  const rendre = async () => {
+    const debut = mois + '-01', fin = finMois(mois), mPrec = moisDecale(mois, -1), mSuiv = moisDecale(mois, 1);
+    const ESP = { festival: ['festival', 'oes'], brasserie: ['brasserie', 'bc'], agence: ['agence'] }[compte];
+    const [{ data: GJ }, { data: GT }, { data: MP }, { data: MP90 }, { data: ST }, { data: R0 }, { data: TF }, { data: PS }] = await Promise.all([
+      sb.from('gsc_jours').select('*').eq('entite', compte).gte('jour', mPrec + '-01').lte('jour', fin).order('jour'),
+      sb.from('gsc_top').select('*').eq('entite', compte).order('clics', { ascending: false }),
+      sb.from('meta_posts').select('*').eq('entite', compte).gte('jour', debut).lte('jour', fin).order('jour'),
+      sb.from('meta_posts').select('*').eq('entite', compte).gte('jour', moisDecale(mois, -2) + '-01').lte('jour', fin),
+      sb.from('stats').select('*').eq('entite', compte).lte('le', fin).order('le'),
+      sb.from('rapports').select('*').eq('entite', compte).eq('mois', mois).maybeSingle(),
+      ESP ? sb.from('taches').select('texte, faite_le, espace').eq('faite', true).in('espace', ESP).gte('faite_le', debut).lte('faite_le', fin + 'T23:59:59') : Promise.resolve({ data: [] }),
+      sb.from('posts').select('jour, reseau, format, sujet, espace, client').gte('jour', mSuiv + '-01').lte('jour', finMois(mSuiv)).order('jour')]);
+    const jm = (GJ || []).filter((x) => x.jour >= debut), jp = (GJ || []).filter((x) => x.jour < debut);
+    const som = (l, k) => l.reduce((a, x) => a + +x[k], 0), evo = (a, b) => (b ? (a - b) / b * 100 : null);
+    const clics = som(jm, 'clics'), affi = som(jm, 'affichages'), posL = jm.filter((x) => +x.position > 0), pos = posL.length ? posL.reduce((a, x) => a + +x.position, 0) / posL.length : null;
+    const derV = (m) => { const l = (ST || []).filter((x) => x.mesure === m); return l.length ? l[l.length - 1].valeur : null; };
+    const premV = (m) => { const l = (ST || []).filter((x) => x.mesure === m && x.le >= debut); return l.length > 1 ? l[0].valeur : null; };
+    const posts = (MP || []).filter((m) => m.reseau === 'Instagram' || m.portee);
+    const engP = (m) => (m.portee ? ((+m.interactions || 0) + (+m.enregistrements || 0) + (+m.partages || 0)) / m.portee * 100 : null);
+    const avecE = posts.map((m) => ({ m, e: engP(m) })).filter((x) => x.e != null), moy = avecE.length ? avecE.reduce((a, x) => a + x.e, 0) / avecE.length : null;
+    const tries = avecE.slice().sort((a, b) => b.e - a.e);
+    const A = analyserPosts(MP90 || []);
+    const topR = (GT || []).filter((x) => x.type === 'recherche'), topP = (GT || []).filter((x) => x.type === 'page');
+    const ctx = { nbPosts: (MP || []).filter((m) => m.reseau === 'Instagram').length || (MP || []).length, nbReels: (MP || []).filter((m) => m.format === 'Reel').length, topRecherche: topR[0], position: pos };
+    const bilanAuto = [
+      jm.length ? 'Google : ' + nbFr(clics) + ' visites venues de Google (' + (evo(clics, som(jp, 'clics')) == null ? 'premier mois mesuré' : (evo(clics, som(jp, 'clics')) >= 0 ? '+' : '') + Math.round(evo(clics, som(jp, 'clics'))) + ' % vs ' + MOIS_FR[+mPrec.slice(5) - 1]) + '), ' + nbFr(affi) + ' affichages dans les résultats.' : null,
+      (MP || []).length ? 'Réseaux : ' + (MP || []).length + ' publications (Instagram + Facebook)' + (moy != null ? ', engagement moyen ' + nbFr(moy, 1) + ' %' : '') + (tries[0] ? '. Meilleur post : « ' + (tries[0].m.texte || '').slice(0, 70) + '… » (' + nbFr(tries[0].e, 1) + ' %).' : '.') : 'Réseaux : aucune publication mesurée ce mois-ci.',
+      derV('Instagram · abonnés') != null ? 'Communauté : ' + nbFr(derV('Instagram · abonnés')) + ' abonnés Instagram' + (derV('Facebook · abonnés') != null ? ', ' + nbFr(derV('Facebook · abonnés')) + ' sur Facebook' : '') + '.' : null,
+      (TF || []).length ? 'Travail réalisé : ' + TF.length + ' tâches menées à bien.' : null].filter(Boolean).map((x) => '• ' + x).join('\n');
+    const bilan = el('textarea', { className: 'rp-texte', rows: 7 }); bilan.value = (R0 && R0.bilan) || bilanAuto;
+    const strat = el('textarea', { className: 'rp-texte', rows: 9 }); strat.value = (R0 && R0.strategie) || strategieAuto(A, ctx);
+    const msg = el('span', { className: 'info' });
+    const sauver = async () => { const { error } = await sb.from('rapports').upsert({ entite: compte, mois, bilan: bilan.value, strategie: strat.value, maj: new Date().toISOString(), par: etat.prenom || null }, { onConflict: 'entite,mois' }); msg.textContent = error ? 'Erreur : ' + error.message : '✓ Enregistré'; };
+    const auto = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+    const claude = () => window.open('https://claude.ai/new?q=' + encodeURIComponent('Tu es stratège en communication digitale. Voici le bilan de ' + moisLib(mois) + ' pour ' + nomC + ' :\n' + bilan.value + '\n\nCe qui marche (analyse des posts) :\n' + (A ? A.traits.map((t) => '- ' + t.nom + ' : portée ×' + nbFr(t.portee, 1) + ', engagement ' + (t.eng >= 0 ? '+' : '') + nbFr(t.eng, 1) + ' pt (' + t.n + ' posts)').join('\n') : 'pas assez de posts') + '\n\nRecherches Google principales : ' + topR.slice(0, 5).map((r) => r.cle + ' (' + r.clics + ')').join(', ') + '\n\nRédige en français, de façon claire et concrète : 1) un bilan du mois en 5 lignes, 2) la stratégie de ' + moisLib(mSuiv) + ' : objectifs chiffrés, piliers de contenu, formats et rythme, 4 idées de posts précises, actions site/Google.'), '_blank', 'noopener');
+    const tuileR = (v, l, d) => el('div', { className: 'rp-tuile' }, el('b', {}, v), el('span', {}, l), d == null || !isFinite(d) ? null : el('small', { className: d >= 0 ? 'haut' : 'bas' }, (d >= 0 ? '▲ +' : '▼ ') + Math.round(d) + ' %'));
+    const page = el('article', { className: 'rapport' },
+      el('header', { className: 'rp-couv' }, el('small', {}, 'Rapport mensuel · Agence Origin'), el('h1', {}, nomC), el('p', {}, 'Bilan de ' + moisLib(mois) + ' & stratégie de ' + moisLib(mSuiv)), el('small', {}, 'Édité le ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))),
+      el('section', { className: 'rp-sec' }, el('h2', {}, '1. Les chiffres du mois'),
+        el('div', { className: 'rp-tuiles' },
+          jm.length ? tuileR(nbFr(clics), 'visites depuis Google', evo(clics, som(jp, 'clics'))) : null,
+          jm.length ? tuileR(nbFr(affi), 'affichages Google', evo(affi, som(jp, 'affichages'))) : null,
+          pos ? tuileR(nbFr(pos, 1), 'position moyenne Google') : null,
+          derV('Instagram · abonnés') != null ? tuileR(nbFr(derV('Instagram · abonnés')), 'abonnés Instagram', premV('Instagram · abonnés') ? evo(derV('Instagram · abonnés'), premV('Instagram · abonnés')) : null) : null,
+          derV('Facebook · abonnés') != null ? tuileR(nbFr(derV('Facebook · abonnés')), 'abonnés Facebook', premV('Facebook · abonnés') ? evo(derV('Facebook · abonnés'), premV('Facebook · abonnés')) : null) : null,
+          tuileR(String((MP || []).length), 'publications'), moy != null ? tuileR(nbFr(moy, 1) + ' %', 'engagement moyen') : null),
+        jm.length > 1 ? el('div', { className: 'rp-graphe' }, el('h3', {}, 'Visites depuis Google, jour par jour'), grapheCourbe(jm.map((x) => [x.jour, x.clics]), '#7A1A37', ' visites')) : null),
+      el('section', { className: 'rp-sec' }, el('h2', {}, '2. Ce qu’on a publié et ce qui a marché'),
+        avecE.length ? el('div', { className: 'rp-graphe' }, el('h3', {}, 'Engagement de chaque publication'), grapheBarres(avecE.map(({ m, e }) => ({ v: e, c: e >= (moy || 0) * 1.2 ? '#2F8F6B' : e <= (moy || 0) * 0.7 ? '#D97757' : '#C9B8A8', t: (m.texte || '').slice(0, 50), d: dateCourteFr(m.jour) })), moy)) : el('p', {}, 'Aucune publication mesurée ce mois-ci.'),
+        tries.length ? el('div', { className: 'rp-deux' },
+          el('div', {}, el('h3', {}, '🏆 Les plus performantes'), tries.slice(0, 3).map(({ m, e }) => el('p', { className: 'rp-post' }, el('b', {}, nbFr(e, 1) + ' % · ' + (m.format || m.reseau) + ' · ' + dateCourteFr(m.jour)), el('br'), (m.texte || '').slice(0, 130) + '…'))),
+          el('div', {}, el('h3', {}, '🔁 Les moins performantes'), tries.slice(-2).reverse().map(({ m, e }) => el('p', { className: 'rp-post' }, el('b', {}, nbFr(e, 1) + ' % · ' + (m.format || m.reseau) + ' · ' + dateCourteFr(m.jour)), el('br'), (m.texte || '').slice(0, 130) + '…')))) : null,
+        A ? el('div', { className: 'rp-graphe' }, blocCeQuiMarche(A, 'sur 3 mois')) : null),
+      topR.length ? el('section', { className: 'rp-sec' }, el('h2', {}, '3. Le site et Google'), el('div', { className: 'rp-deux' },
+        el('div', {}, el('h3', {}, 'Ce que les gens tapent sur Google'), barresH(topR.slice(0, 7).map((x) => ({ l: x.cle, v: x.clics })), '#7A1A37')),
+        el('div', {}, el('h3', {}, 'Pages les plus visitées'), barresH(topP.slice(0, 6).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')))) : null,
+      el('section', { className: 'rp-sec rp-saut' }, el('h2', {}, (topR.length ? '4' : '3') + '. Bilan de ' + MOIS_FR[+mois.slice(5) - 1]), bilan,
+        (TF || []).length ? el('div', {}, el('h3', {}, 'Réalisé ce mois-ci'), el('ul', { className: 'rp-liste' }, TF.slice(0, 12).map((t) => el('li', {}, titreCourt(t.texte.replace(/^\d+ (?:h(?: \d+)?|min) · /, ''), 110))))) : null),
+      el('section', { className: 'rp-sec' }, el('h2', {}, (topR.length ? '5' : '4') + '. Stratégie de ' + moisLib(mSuiv)), strat,
+        (() => { const pl = (PS || []).filter((p) => (ESP ? ESP.includes(p.espace) : (p.client || '').toLowerCase().includes(nomC.toLowerCase().split(' ').pop()))); return pl.length ? el('div', {}, el('h3', {}, 'Déjà au calendrier'), el('ul', { className: 'rp-liste' }, pl.slice(0, 14).map((p) => el('li', {}, dateCourteFr(p.jour) + ' · ' + [p.reseau, p.format].filter(Boolean).join(' · ') + ' — ' + (p.sujet || ''))))) : null; })()),
+      el('footer', { className: 'rp-pied' }, 'Agence Origin · contact@agence-origin.fr · Rapport généré depuis le QG'));
+    const choixM = el('select', { onchange: async (e) => { await sauver(); mois = e.target.value; rendre(); } }, [...Array(12)].map((_, i) => moisDecale(aujourdhui().slice(0, 7), -i)).map((m) => el('option', { value: m, selected: m === mois }, moisLib(m))));
+    voile.replaceChildren(el('div', { className: 'rp-cadre' },
+      el('div', { className: 'rp-barre' }, el('b', {}, '📄 Rapport · ' + nomC), choixM,
+        el('button', { className: 'btn btn-l mini', onclick: claude }, '▶ Rédiger avec Claude'),
+        el('button', { className: 'btn btn-l mini', onclick: sauver }, 'Enregistrer'), msg,
+        el('button', { className: 'btn mini', onclick: async () => { await sauver(); document.body.classList.add('impression'); const t0 = document.title; document.title = 'Rapport ' + nomC + ' - ' + moisLib(mois); setTimeout(() => { window.print(); document.title = t0; document.body.classList.remove('impression'); }, 300); } }, '⬇️ Télécharger en PDF'),
+        el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: fermer }, 'Fermer')),
+      page));
+    [bilan, strat].forEach((t) => { t.oninput = () => auto(t); setTimeout(() => auto(t), 50); });
+  };
+  document.body.append(voile);
+  voile.append(el('p', { className: 'info', style: 'margin:auto' }, 'Préparation du rapport…'));
+  await rendre();
+}
+
 // ---------- Analytique (15/12/2026) ----------
 // 1. Mon travail : calculé tout seul depuis les tâches (faite_le, échéances, qui).
 // 2. Mes chiffres : réseaux, ventes, billetterie, clients de l'agence — saisis à chaque relevé (tâches récurrentes) et gardés dans la table « stats ».
@@ -2979,6 +3082,7 @@ async function pageAnalytique() {
     const meilleurs = avecE.slice().sort((a, b) => b.e - a.e).slice(0, 3);
     blocVue = el('section', { className: 'bloc blanc carte-maquette vue-ana' },
       el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap;margin-bottom:12px' }, ordreE.map((k) => el('button', { className: 'filtre' + (k === compte ? ' actif' : ''), onclick: () => { etat.anaCompte = k; rendu(); } }, nomE(k)))),
+      el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap;margin:-4px 0 14px' }, el('button', { className: 'btn', onclick: () => { const d = new Date(); ouvrirRapport(compte, d.getDate() <= 10 ? moisDecale(aujourdhui().slice(0, 7), -1) : aujourdhui().slice(0, 7)); } }, '📄 Rapport mensuel de ' + nomE(compte) + ' (bilan + stratégie, PDF)')),
       el('div', { className: 'tuiles-kpi' },
         jours.length ? tuile(nbFr(clics), 'Clics depuis Google (28 j)', evo(clics, clicsAv), '#1A73E8') : null,
         jours.length ? tuile(nbFr(affi), 'Affichages dans Google', evo(affi, affiAv)) : null,
