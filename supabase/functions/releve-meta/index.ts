@@ -32,7 +32,14 @@ Deno.serve(async (req) => {
   try {
     const { data: comptes } = await sb.from('meta_comptes').select('*');
     const carte = Object.fromEntries((comptes || []).map((c) => [c.page_id, c]));
-    const pages = (await get('me/accounts', { fields: 'id,name,access_token,followers_count,fan_count,instagram_business_account{id,username,followers_count}', limit: 100 })).data || [];
+    // 1) avec la clé de Camille : liste des pages + clés de page (permanentes) gardées en privé ; 2) si sa clé a expiré : on repart des clés de page gardées
+    const champs = 'id,name,access_token,followers_count,fan_count,instagram_business_account{id,username,followers_count}';
+    let pages: any[] = [];
+    try { pages = (await get('me/accounts', { fields: champs, limit: 100 })).data || [];
+      for (const p of pages) if (p.access_token) await sb.from('cles_privees').upsert({ nom: 'PAGE:' + p.id, valeur: p.access_token, maj: new Date().toISOString() });
+    } catch (e) { journal.push('Clé Meta personnelle expirée ou refusée (' + (e as Error).message + ') : relevé avec les clés de page gardées');
+      const { data: cp } = await sb.from('cles_privees').select('nom, valeur').like('nom', 'PAGE:%');
+      for (const k of cp || []) { try { const p = await get(k.nom.slice(5), { fields: champs.replace('access_token,', '') }, k.valeur); pages.push({ ...p, access_token: k.valeur }); } catch (e2) { journal.push('Page ' + k.nom.slice(5) + ' : ' + (e2 as Error).message); } } }
     for (const p of pages) {
       let c = carte[p.id];
       if (!c) { const e = devine(p.name); c = { page_id: p.id, nom: p.name, entite: e, actif: !!e }; await sb.from('meta_comptes').insert(c); }
