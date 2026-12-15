@@ -252,7 +252,7 @@ async function chargerFiches() {
   etat.fichesEspace = etat.espace;
   etat.photosFiches = {};
   if ((proprio() || etat.role === 'equipe') && (etat.fiches || []).length) {
-    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs, telephone, email').in('fiche_id', etat.fiches.map((f) => f.id));
+    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs, telephone, email, facebook').in('fiche_id', etat.fiches.map((f) => f.id));
     etat.coordFiches = {}; (tout || []).forEach((x) => { etat.coordFiches[x.fiche_id] = x; });
     const ph = (tout || []).filter((x) => x.photo);
     if (ph && ph.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ph.map((x) => x.photo), 3600); const parChemin = {}; (u || []).forEach((x) => { if (x.signedUrl) parChemin[x.path] = x.signedUrl; }); ph.forEach((x) => { if (parChemin[x.photo]) etat.photosFiches[x.fiche_id] = parChemin[x.photo]; }); }
@@ -459,7 +459,7 @@ async function pageCrm() {
 
   // Trombinoscope = annuaire pratique : photo ou logo, nom, rôle, et boutons Appeler / SMS / Mail (pas d'état de prospection, demande de Camille 15/12/2026)
   const telNet = (t) => String(t || '').replace(/[^\d+]/g, '');
-  const urlSite = (p) => { const s0 = String(p.site || '').trim(); if (s0) return /^https?:/.test(s0) ? s0 : 'https://' + s0; const d = !MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '') : ''; return d ? 'https://' + d : null; };
+  const urlSite = (p) => { const s0 = String(p.site || '').trim(); if (s0) return /^https?:/.test(s0) ? s0 : 'https://' + s0; const d = !MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '') : ''; return d ? 'https://' + d : p.facebook ? 'https://www.facebook.com/' + p.facebook : null; };
   // Pas de site connu : 🔎 ouvre une recherche Google pour le retrouver (à coller ensuite dans le champ « Site internet » de la fiche)
   const chercheSite = (nom) => el('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent(nom + ' site officiel'), target: '_blank', rel: 'noopener', title: 'Chercher le site de ' + nom, onclick: (e) => e.stopPropagation() }, '🔎');
   const actions = (tel, mail, web, nom) => (tel || mail || web || nom) ? el('div', { className: 'trombi-actions' },
@@ -470,13 +470,13 @@ async function pageCrm() {
   const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)), onload: (e) => { if (e.target.naturalWidth < 32) e.target.replaceWith(avatarPersonne(p, null, t)); } }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
-      imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email, site: c0.site }), { nom: f.nom }, 84),
+      imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email, site: c0.site, facebook: cf.facebook || (cs.find((x) => x.facebook) || {}).facebook }), { nom: f.nom }, 84),
       el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
       (() => { const cf = (etat.coordFiches || {})[f.id] || {}; const k = normNom(f.nom.split('·')[0]); const stock = (cf.interlocuteurs || []).map((x) => [x.prenom, x.nom].filter(Boolean).join(' ')).filter(Boolean);
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
         const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
-      actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email }), f.nom.split('·')[0].trim())); };
+      actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email, facebook: cf.facebook || (cs.find((x) => x.facebook) || {}).facebook }), f.nom.split('·')[0].trim())); };
   const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
     membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
@@ -983,7 +983,8 @@ async function chargerAnnuaire() {
 }
 const MAILS_PERSO = /@(gmail|hotmail|outlook|live|yahoo|icloud|orange|free|sfr|wanadoo|laposte|me)\./i;
 // Logo d'entreprise : depuis le site (colonne site) ou le domaine du mail pro. Service gratuit de Google (autorisé dans la CSP de index.html).
-const logoSociete = (p) => { const site = String(p.site || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
+const logoSociete = (p) => { if (p.facebook) return 'https://graph.facebook.com/' + encodeURIComponent(p.facebook) + '/picture?type=large'; // photo de profil de la page Facebook publique
+  const site = String(p.site || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
   const d = site || (!MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '').trim() : '');
   return d ? 'https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=128&url=' + encodeURIComponent('https://' + d) : null; }; // 404 si pas de logo → initiales
 function gensCites(texte, A) {
