@@ -466,7 +466,7 @@ async function pageCrm() {
   const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)) }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
-      imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email }), { nom: f.nom }, 84),
+      imgOu((etat.photosFiches || {})[f.id], logoSociete({ email: cf.email || c0.email, site: c0.site }), { nom: f.nom }, 84),
       el('b', { className: 'trombi-nom' }, f.nom.split('·')[0].trim()),
       (() => { const cf = (etat.coordFiches || {})[f.id] || {}; const k = normNom(f.nom.split('·')[0]); const stock = (cf.interlocuteurs || []).map((x) => [x.prenom, x.nom].filter(Boolean).join(' ')).filter(Boolean);
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
@@ -978,7 +978,10 @@ async function chargerAnnuaire() {
   return etat.annuaire;
 }
 const MAILS_PERSO = /@(gmail|hotmail|outlook|live|yahoo|icloud|orange|free|sfr|wanadoo|laposte|me)\./i;
-const logoSociete = (p) => { const d = (String(p.email || '').split('@')[1] || '').trim(); return d && !MAILS_PERSO.test(p.email) ? 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(d) : null; };
+// Logo d'entreprise : depuis le site (colonne site) ou le domaine du mail pro. Service gratuit de Google (autorisé dans la CSP de index.html).
+const logoSociete = (p) => { const site = String(p.site || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
+  const d = site || (!MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '').trim() : '');
+  return d ? 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(d) : null; };
 function gensCites(texte, A) {
   if (!A) return [];
   const t = ' ' + normNom(texte) + ' ', mot = (k) => k.length >= 4 && t.includes(' ' + k + ' '), vus = new Set(), out = [];
