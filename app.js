@@ -3096,7 +3096,7 @@ async function rendu() {
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
-  const bandeauApercu = etat.apercu ? el('div', { className: 'presence', style: 'background:#FFF4E3;border-color:#F5D9A8' }, el('b', {}, '👁 Aperçu : voici ce que voit Méline'), el('span', { className: 'info' }, '(Festival et Brasserie seulement, sans tes notes, tes mails, ton Drive ni tes agents)'),
+  const bandeauApercu = etat.apercu ? el('div', { className: 'presence', style: 'background:#FFF4E3;border-color:#F5D9A8' }, el('b', {}, '👁 Aperçu : voici ce que voit Méline'), el('span', { className: 'info' }, '(Festival et Brasserie seulement : notes et contexte des tâches partagés ; pas tes mails, ton Drive, ton agenda ni l’Agence)'),
     el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: () => { etat.apercu = false; etat.page = 'accueil'; history.replaceState(null, '', location.pathname); rendu(); } }, 'Quitter l’aperçu')) : null;
   app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
   bandeauPresence(); suivrePresence();
