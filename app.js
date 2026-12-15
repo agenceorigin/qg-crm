@@ -2910,9 +2910,34 @@ async function pageAnalytique() {
           el('li', {}, 'Copie le jeton et colle-le dans le champ ci-dessus, puis « Enregistrer la clé ». Le premier relevé part tout de suite.')),
         el('p', { className: 'info' }, 'L’app peut rester en mode « développement » : elle ne lit que tes propres pages. Pour les pages des clients, il faut qu’elles soient dans ton portefeuille (accès partenaire), comme dans Meta Business Suite. Un compte Instagram non relié à sa page Facebook (ex. La Banche) ne remontera pas : il faudra le relier.')));
   }
+
+  // --- Google Search Console (fonction « releve-gsc », chaque nuit à 6 h 27) ---
+  let blocGsc = null;
+  {
+    const [{ data: E }, { data: G }] = await Promise.all([proprio() && !etat.apercu ? sb.rpc('gsc_etat') : Promise.resolve({ data: null }), sb.from('gsc_top').select('*').order('clics', { ascending: false })]);
+    const parSite = {}; (G || []).forEach((x) => { (parSite[x.entite] = parSite[x.entite] || { site: x.site, recherche: [], page: [] })[x.type].push(x); });
+    const der = (e, m) => { const l = (groupes[e + '||' + m] || []); return l.length ? l[l.length - 1].valeur : null; };
+    const msgG = el('p', { className: 'info', style: 'margin:0' });
+    const secret = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Colle ici le code secret du client Google (GOCSPX-…)', style: 'flex:1;min-width:260px' });
+    blocGsc = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🔍 Sites internet · Google'),
+      el('p', { className: 'sous-maquette' }, 'Chaque nuit à 6 h 27, le QG lit Google Search Console : clics et affichages venus de Google, taux de clic, position moyenne, et les recherches et pages qui amènent du monde (28 derniers jours).'),
+      E ? el('div', { className: 'pile', style: 'gap:8px' },
+        el('p', { style: 'margin:0' }, (E.secret ? '🔑 Code secret Google enregistré' : '🔑 Il manque le code secret Google') + ' · ' + ((E.comptes || []).length ? 'Comptes connectés : ' + E.comptes.join(', ') : 'aucun compte Google connecté')),
+        !E.secret ? el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' }, secret, el('button', { className: 'btn', onclick: async () => { if (!secret.value.trim()) return; const { error } = await sb.rpc('enregistrer_cle_google', { cle: secret.value.trim() }); secret.value = ''; if (error) { msgG.textContent = 'Refusé : ' + error.message; return; } rendu(); } }, 'Enregistrer')) : null,
+        E.secret ? el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
+          el('button', { className: 'btn', onclick: async () => { const { data: u, error } = await sb.rpc('gsc_url_connexion'); if (error) { msgG.textContent = error.message; return; } window.open(u, '_blank'); msgG.textContent = 'Autorise la lecture dans l’onglet Google qui s’ouvre, puis reviens ici et clique « Relever maintenant ».'; } }, (E.comptes || []).length ? '+ Connecter un autre compte Google' : 'Connecter Google'),
+          el('button', { className: 'btn btn-l', onclick: async (e) => { e.target.disabled = true; msgG.textContent = '⏳ Relevé Google en cours (environ 30 secondes)…'; await sb.rpc('lancer_releve_gsc'); setTimeout(rendu, 35000); } }, '↻ Relever maintenant')) : null, msgG) : null,
+      Object.keys(parSite).length ? el('div', { className: 'stats-grille' }, Object.entries(parSite).map(([e, x]) => el('div', { className: 'stats-carte' },
+        el('b', {}, nomE(e) + ' · ' + x.site),
+        el('div', { className: 'ligne', style: 'gap:14px;flex-wrap:wrap' }, ...[['Google · clics 28 j', 'clics'], ['Google · affichages 28 j', 'affichages'], ['Google · taux de clic 28 j (%)', '% de clic'], ['Google · position moyenne', 'position']].map(([m, l]) => { const v = der(e, m); return v == null ? null : el('span', {}, el('b', {}, fmt(v)), ' ' + l); })),
+        el('small', { className: 'info' }, 'Ce que les gens tapent sur Google :'),
+        ...x.recherche.slice(0, 6).map((r) => el('div', { className: 'stats-ligne' }, el('span', { className: 'stats-m' }, '« ' + r.cle + ' »'), el('b', {}, fmt(r.clics) + ' clics'), el('small', { className: 'info' }, fmt(r.affichages) + ' affich. · pos. ' + fmt(r.position)))),
+        el('small', { className: 'info' }, 'Pages les plus visitées depuis Google :'),
+        ...x.page.slice(0, 5).map((r) => el('div', { className: 'stats-ligne' }, el('span', { className: 'stats-m' }, r.cle.replace(/^https?:\/\/(www\.)?/, '')), el('b', {}, fmt(r.clics) + ' clics')))))) : null);
+  }
   const blocSite = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🌐 Sites internet'),
     el('p', { className: 'sous-maquette' }, 'Visites, pages vues et provenance (réseaux, Google…) : à noter dans « Mes chiffres » avec les mesures « Site · … » à chaque relevé mensuel. Le relevé automatique demande de brancher Google Analytics ou Search Console (gratuits) — à faire ensemble.'));
-  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocMeta, blocContenus, blocTravail, blocChiffres, blocSite))];
+  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocMeta, blocGsc, blocContenus, blocTravail, blocChiffres))];
 }
 
 async function pageAlertes() {
