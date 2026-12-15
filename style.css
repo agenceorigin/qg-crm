@@ -1183,7 +1183,7 @@ html.sombre mark{background:#7A6420;color:#FFF}
 .sombre .trombi-actions a { background: #2A2A2E; }
 
 /* recherche intelligente en haut du QG */
-.rg { position: relative; margin: 0 0 14px; z-index: 30; }
+.rg { position: relative; margin: 0 0 14px; z-index: 8; } /* sous les fiches ouvertes (.voile = 10) */
 .rg-champ { width: 100%; font-size: 16px; padding: 13px 18px; border-radius: 14px; border: 1px solid #E5E1DC; background: #fff; box-shadow: 0 2px 10px rgba(16,24,40,.05); }
 .rg-res { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: #fff; border: 1px solid #ECECF1; border-radius: 16px; box-shadow: 0 14px 40px rgba(16,24,40,.16); padding: 14px; max-height: 70vh; overflow: auto; display: grid; gap: 14px; }
 .rg-titre { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #8A5A3C; }
