@@ -767,7 +767,8 @@ async function pageAccueil() {
   const annu = await chargerAnnuaire().catch(() => null);
   const EMO_T = { 'Tâche': '✅', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
-    const fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [blocGens(x.texte, annu), ...detailTache(x.texte)],
+    let fermer = () => {};
+    fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu), ...detailTache(x.texte)],
       x.id ? [el('button', { className: 'btn', onclick: async () => { fermer(); await sb.from('taches').update({ faite: true }).eq('id', x.id); rendu(); } }, '✓ C’est fait')] : []); };
   const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
@@ -934,6 +935,41 @@ function blocGens(texte, A) {
     el('div', { className: 'pile', style: 'gap:10px' }, G.map((p) => el('button', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit', onclick: () => { etat.annuaire = null; fichePersonne(p, [p.section].filter(Boolean)); } },
       bulleGens(p, A, 44), el('div', {}, el('b', {}, [p.prenom, p.nom].filter(Boolean).join(' ')), el('br'), el('span', { className: 'info' }, [p.role, p.societe].filter(Boolean).join(' · ') || p.groupe || ''))))),
     el('p', { className: 'info', style: 'margin:10px 0 0' }, 'Photo ou logo manquant ? Ajoute-le dans Contacts, il apparaîtra partout.'));
+}
+// Prompt d'une tâche du rétroplanning (« Prompt : » ou « Prompt à coller dans Claude : »), contexte brasserie déplié.
+function promptDe(texte) {
+  const p = String(texte || '').split(/\n\n/).find((x) => /^Prompt(?: à coller dans Claude)? :\n/.test(x));
+  return p ? p.replace(/^Prompt(?: à coller dans Claude)? :\n/, '').trim().replace(/^§\s*/, CTX_BRASSERIE) : '';
+}
+// Gros boutons en haut d'une tâche : Fait, Supprimer, Lancer dans Claude, Confier à un agent (avec l'état de sa réponse).
+// Rien n'est effacé de la base : une tâche faite ou supprimée reste dans l'historique (faite = true) pour les agents, mais sort de « à faire ».
+function barreTache(x, espace, getFermer) {
+  const marque = '[tâche ' + x.id + ']', titre = titreLong(x.texte), pr = promptDe(x.texte);
+  const fin = async (maj) => { const { error } = await sb.from('taches').update(maj).eq('id', x.id); if (error) return alerteErreur(error); getFermer()(); rendu(); window.scrollTo(0, 0); };
+  const fait = () => fin({ faite: true });
+  const suppr = () => { if (!window.confirm('Supprimer « ' + titre.slice(0, 80) + ' » de tes choses à faire ?\n(Elle reste dans l’historique pour les agents.)')) return;
+    fin({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + x.texte).slice(0, 500) }); };
+  const lancer = () => window.open('https://claude.ai/new?q=' + encodeURIComponent((pr || titre) + (pr ? '\n\n(Tâche : ' + titre + ')' : '')), '_blank', 'noopener');
+  const etatAgent = el('div', { className: 'info', style: 'margin-top:8px' });
+  const majEtat = async () => {
+    const motif = '%' + marque.replace(/[%_\\]/g, '\\$&') + '%';
+    const { data } = await sb.from('demandes').select('id, statut, reponse, repondu_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
+    const d = (data || [])[0]; if (!d) return etatAgent.replaceChildren();
+    if (d.reponse) etatAgent.replaceChildren(el('section', { className: 'q-carte', style: 'margin-top:4px' }, el('h3', { style: 'margin:0 0 6px' }, '🤖 Réponse de l’agent' + (d.repondu_le ? ' · ' + heureCourte(d.repondu_le) : '')), texteRiche(d.reponse)));
+    else etatAgent.replaceChildren(el('span', { className: 'pastille', style: 'background:#FFF4E3;color:#8A5A10' }, d.statut === 'en_cours' ? '⏳ L’agent travaille dessus' : '⏳ En file · réponse ' + prochainPassage()));
+  };
+  majEtat();
+  const agent = async (e) => { e.target.disabled = true;
+    const id = await demandeAgent('Fais cette tâche de mon QG ' + marque + ' : « ' + titre + ' ».\n' + (pr ? 'Consigne : ' + pr + '\n' : '') + 'Texte complet de la tâche : ' + String(x.texte).slice(0, 1500) + '\nCherche ce qu’il faut dans le QG, le Drive et Gmail. Ne modifie aucun document partagé, n’envoie rien à personne : prépare le travail (brouillon, tableau, texte) pour que je le valide.', espace);
+    if (id) majEtat(); else e.target.disabled = false; };
+  const gros = 'font-size:16px;padding:12px 18px;border-radius:12px;font-weight:700';
+  return el('div', {},
+    el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:wrap;margin:4px 0 6px' },
+      el('button', { className: 'btn', style: gros, onclick: fait }, '✓ Fait'),
+      el('button', { className: 'btn btn-l', style: gros, onclick: lancer, title: 'Ouvre Claude avec le prompt de la tâche déjà écrit' }, '▶ Lancer dans Claude'),
+      el('button', { className: 'btn btn-l', style: gros, onclick: agent, title: 'Un agent du QG prépare le travail ; sa réponse s’affiche ici' }, '🤖 Confier à un agent'),
+      el('button', { className: 'btn btn-danger', style: gros + ';margin-left:auto', onclick: suppr, 'aria-label': 'Supprimer la tâche' }, '🗑')),
+    etatAgent);
 }
 // Corps d'une tâche du rétroplanning : « Livrable », « Prompt à coller dans Claude » (bouton Copier), « Source ».
 function detailTache(texte) {
