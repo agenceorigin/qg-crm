@@ -17,11 +17,13 @@ const memeCompte = (a: string, b: string) => { const A = mots(a), B = mots(b); i
 
 Deno.serve(async (req) => {
   if (req.headers.get('x-cle') !== Deno.env.get('CLE_RELEVE')) return json({ erreur: 'non autorisé' }, 401);
-  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  let cleS = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  try { const o = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); const v = Object.values(o)[0]; if (typeof v === 'string' && v) cleS = v; } catch (_) { /* format inattendu */ }
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, cleS);
   const journal: string[] = [];
   let tok = Deno.env.get('META_TOKEN');
   if (!tok) { const { data } = await sb.from('cles_privees').select('valeur').eq('nom', 'META_TOKEN').maybeSingle(); tok = data?.valeur; } // collée par Camille dans QG › Analytique
-  if (!tok) { journal.push('META_TOKEN manquant : la clé Meta n’est pas encore enregistrée'); await sb.from('meta_releves').insert({ journal }); return json({ journal }); }
+  if (!tok) { journal.push('META_TOKEN manquant : la clé Meta n’est pas encore enregistrée'); const { error: er0 } = await sb.from('meta_releves').insert({ journal }); return json({ journal, ecriture: er0 ? er0.message : 'ok' }); }
   const get = async (path: string, params: Record<string, string | number> = {}, t = tok as string) => {
     const u = new URL(G + path); Object.entries({ ...params, access_token: t }).forEach(([k, v]) => u.searchParams.set(k, String(v)));
     const j = await (await fetch(u)).json(); if (j.error) throw new Error(j.error.message); return j; };
@@ -88,6 +90,6 @@ Deno.serve(async (req) => {
     }
     journal.push(n + ' post(s) du QG mis à jour');
   } catch (e) { journal.push('Erreur : ' + (e as Error).message); }
-  await sb.from('meta_releves').insert({ journal });
-  return json({ journal });
+  const { error: er1 } = await sb.from('meta_releves').insert({ journal });
+  return json({ journal, ecriture: er1 ? er1.message : 'ok' });
 });
