@@ -252,7 +252,7 @@ async function chargerFiches() {
   etat.fichesEspace = etat.espace;
   etat.photosFiches = {};
   if ((proprio() || etat.role === 'equipe') && (etat.fiches || []).length) {
-    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs, telephone, email, facebook').in('fiche_id', etat.fiches.map((f) => f.id));
+    const { data: tout } = await sb.from('coordonnees').select('fiche_id, photo, societe, interlocuteurs, telephone, email, facebook, adresse').in('fiche_id', etat.fiches.map((f) => f.id));
     etat.coordFiches = {}; (tout || []).forEach((x) => { etat.coordFiches[x.fiche_id] = x; });
     const ph = (tout || []).filter((x) => x.photo);
     if (ph && ph.length) { const { data: u } = await sb.storage.from('pieces').createSignedUrls(ph.map((x) => x.photo), 3600); const parChemin = {}; (u || []).forEach((x) => { if (x.signedUrl) parChemin[x.path] = x.signedUrl; }); ph.forEach((x) => { if (parChemin[x.photo]) etat.photosFiches[x.fiche_id] = parChemin[x.photo]; }); }
@@ -467,6 +467,19 @@ async function pageCrm() {
     tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
     mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null,
     web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : nom ? chercheSite(nom) : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
+  // Coordonnées écrites en clair + prochain RDV en rouge, tiré de l'agenda Google synchronisé (demande de Camille 16/12/2026)
+  if (proprio() && !etat.releves) { try { await chargerReleves(); } catch (e) { /* agenda indisponible */ } }
+  const auj0 = aujourdhui();
+  const agendaF = (((etat.releves || {}).agenda || {}).items || []).filter((x) => x.d && x.d >= auj0 && x.t).map((x) => Object.assign({}, x, { n: ' ' + normNom(x.t) + ' ' })).sort((a, b) => (a.d + (a.h || '')).localeCompare(b.d + (b.h || '')));
+  const MOTS_VIDES = new Set(['direction', 'toi', 'camille', 'a trouver', 'trouver', 'contact', 'contacts', 'rdv', 'ours', 'ours en scene', 'brasserie', 'festival', 'equipe', 'presidence', 'co presidence', 'secretaire', 'tresorier']);
+  const clesRdv = (...txts) => [...new Set(txts.flatMap((t) => String(t || '').split(/\s*[·,\/]\s*|\s+et\s+|\s+-\s+/)).map(normNom).filter((k) => k.length >= 4 && !MOTS_VIDES.has(k)))];
+  const prochainRdv = (cles) => cles.length ? agendaF.find((x) => cles.some((k) => x.n.includes(' ' + k + ' '))) : null;
+  const dateRdv = (x) => { const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(x.d + 'T12:00:00')); return t + (x.h ? ' · ' + x.h.replace(':', 'h') : ''); };
+  const infos = (tel, mail, adr, rdv) => (tel || mail || adr || rdv) ? el('div', { className: 'trombi-infos' },
+    tel ? el('a', { href: 'tel:' + telNet(tel), onclick: (e) => e.stopPropagation() }, '📞 ' + tel) : null,
+    mail ? el('a', { href: 'mailto:' + mail, onclick: (e) => e.stopPropagation(), title: mail }, '✉️ ' + mail) : null,
+    adr ? el('span', { title: adr }, '📍 ' + adr) : null,
+    rdv ? el('span', { className: 'trombi-rdv', title: rdv.t }, '📅 Prochain RDV : ' + dateRdv(rdv)) : null) : null;
   const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)), onload: (e) => { if (e.target.naturalWidth < 32) e.target.replaceWith(avatarPersonne(p, null, t)); } }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
@@ -476,12 +489,14 @@ async function pageCrm() {
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
         const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
+      infos(cf.telephone || c0.telephone, cf.email || c0.email, cf.adresse || c0.adresse, prochainRdv(clesRdv(f.nom.split('·')[0], cf.societe, ...(cf.interlocuteurs || []).map((x) => [x.prenom, x.nom].filter(Boolean).join(' ')), ...cs.map((x) => [x.prenom, x.nom].filter(Boolean).join(' '))))),
       actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email, facebook: cf.facebook || (cs.find((x) => x.facebook) || {}).facebook }), f.nom.split('·')[0].trim())); };
   const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
     membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
+    infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom, x.societe))),
     actions(x.telephone, x.email, urlSite(x), ['Équipe festival', 'Groupe Caquot'].includes(x.section) ? null : (x.societe || x.nom)));
   // clients suivis, rangés par statut
   const etapes = (ESPACES[onglet] || {}).etapes || [];
@@ -521,6 +536,7 @@ async function pageCrm() {
       el('span', { className: 'chef-pole-titre', style: 'color:' + E.couleur }, x.role || 'Pôle à préciser'),
       membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 52) : imgOu(photos[x.photo], null, x, 52),
       el('b', { className: 'trombi-nom' }, nomP(x)),
+      infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom))),
       actions(x.telephone, x.email, null, null));
     const idsChefs = new Set(chefs.map((x) => x.id));
     const reste = chefs.length ? cartes.filter((x) => !(x.id && idsChefs.has(x.id))) : cartes;

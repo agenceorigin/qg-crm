@@ -1384,3 +1384,8 @@ html.sombre .cqm-ligne.bon { background: #16271F; } html.sombre .cqm-ligne.faibl
 /* Chefs de pôle en tête des contacts (16/12/2026) */
 .chef-pole{gap:6px}
 .chef-pole-titre{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;text-align:center;min-height:2.6em;display:flex;align-items:center;justify-content:center}
+.trombi-infos{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35;width:100%;text-align:center;margin-top:4px}
+.trombi-infos a,.trombi-infos span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}
+.trombi-infos a:hover{text-decoration:underline}
+.trombi-infos .trombi-rdv{color:#D32F2F;font-weight:700;white-space:normal}
+html.sombre .trombi-infos .trombi-rdv{color:#FF6B6B}
