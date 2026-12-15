@@ -899,6 +899,7 @@ async function blocContexte(D) {
   return el('section', { className: 'q-carte ctx-carte' }, el('h3', {}, /^tache:/.test(D.cle) ? '🧭 Pourquoi cette tâche' : '🧭 D’où ça vient'), corps);
 }
 // Ouvre la page de carnet d'un élément. Renvoie « fermer » : revient à la page d'avant (l'action qui suit fait le rendu).
+const LIEN_RETRO = 'https://claude.ai/artifact/GAxeVgiKtx2WDvSeCG9qu2'; // rétroplanning 2027 (OES + Brasserie), fait avec Claude le 15/12/2026
 // Contexte commun des prompts Brasserie (stocké « § » dans la tâche, la base limite le texte à 500 caractères)
 const CTX_BRASSERIE = 'Contexte : Brasserie Caquot, brasserie artisanale familiale et indépendante (Entrelacs, Savoie), bières et softs, boutique, privatisations et tireuses (Ours Event), 10 ans en 2027. Piliers : sport (porté par les softs, loi Évin), haute gastronomie, culture et art. Ton fun, propre, de saison, humain et familial. ';
 // Qui est concerné par une tâche : personnes et entreprises de l'annuaire citées dans le texte (photo, sinon logo de la société, sinon initiales).
@@ -974,11 +975,10 @@ function barreTache(x, espace, getFermer) {
 function detailTache(texte) {
   const parts = String(texte || '').split(/\n\n/).slice(1); if (!parts.length) return [];
   return parts.map((p) => {
-    let m = p.match(/^Prompt(?: à coller dans Claude)? :\n([\s\S]*)$/);
-    if (m) { const pr = m[1].trim().replace(/^§\s*/, CTX_BRASSERIE); const b = el('button', { className: 'btn mini', onclick: async () => { try { await navigator.clipboard.writeText(pr); b.textContent = '✓ Copié'; } catch (e) { b.textContent = 'Sélectionne le texte'; } } }, '📋 Copier le prompt');
-      return el('section', { className: 'q-carte' }, el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center' }, el('h3', { style: 'margin:0' }, '🤖 Prompt à coller dans Claude'), b), el('p', { style: 'white-space:pre-wrap;margin:8px 0 0' }, pr)); }
+    if (/^Prompt(?: à coller dans Claude)? :\n/.test(p)) return null; // le bouton ▶ Faire avec Claude l'ouvre déjà
+    let m;
     m = p.match(/^Livrable : ([\s\S]*)$/); if (m) return el('p', {}, el('b', {}, '🎯 Résultat attendu : '), m[1]);
-    m = p.match(/^Source : ([\s\S]*)$/); if (m) return el('p', { className: 'info' }, el('b', {}, '🧭 D’où ça vient : '), m[1]);
+    m = p.match(/^Source : ([\s\S]*)$/); if (m) return el('p', { className: 'info' }, el('b', {}, '🧭 Source : '), m[1], ' · ', el('a', { href: LIEN_RETRO, target: '_blank', rel: 'noopener', className: 'lien-doc' }, '↗ Ouvrir le rétroplanning 2027'));
     return el('p', { style: 'white-space:pre-wrap' }, p); });
 }
 function pageCarnetDe(D, titre, surTitre, contenu, pied) {
@@ -2995,6 +2995,30 @@ window.addEventListener('popstate', async (e) => {
   CLES_HIST.forEach((k) => { etat[k] = snap[k]; });
   etat.depuisHistorique = true; if (etat.page === 'crm' && typeof chargerFiches === 'function') await chargerFiches(); rendu(); window.scrollTo(0, 0);
 });
+// Présence en direct (Supabase Realtime, sans table) : qui a le QG ouvert et sur quoi il travaille.
+const MON_ONGLET = Math.random().toString(36).slice(2);
+let canalPresence = null;
+function quoiJeFais() {
+  if (etat.page === 'carnet' && etat.carnetDef) return 'travaille sur « ' + String(etat.carnetDef.titre || '').replace(/^\d+ (?:h(?: \d+)?|min) · /, '').slice(0, 70) + ' »';
+  const n = NAV.flatMap(([, l]) => l).find(([id]) => id === (etat.page === 'espaces' ? etat.espacePage : etat.page));
+  return 'regarde ' + (n ? '« ' + n[1] + ' »' : 'le QG');
+}
+function bandeauPresence() {
+  const zone = document.getElementById('presence'); if (!zone || !canalPresence) return;
+  const autres = Object.entries(canalPresence.presenceState()).filter(([k]) => k !== MON_ONGLET).map(([, m]) => m[m.length - 1]).filter(Boolean);
+  zone.style.display = autres.length ? '' : 'none';
+  zone.replaceChildren(...autres.map((a) => el('span', { className: 'presence-qui' }, el('i', { className: 'presence-point' }),
+    el('b', {}, a.prenom === (etat.prenom || 'Camille') ? 'Toi (autre appareil)' : a.prenom), ' ', el('span', { className: 'info' }, '(' + (a.quoi || 'connectée') + ')'))));
+}
+async function suivrePresence() {
+  try {
+    if (!canalPresence) {
+      canalPresence = sb.channel('qg-presence', { config: { presence: { key: MON_ONGLET } } });
+      canalPresence.on('presence', { event: 'sync' }, bandeauPresence)
+        .subscribe((st) => { if (st === 'SUBSCRIBED') canalPresence.track({ prenom: etat.prenom || 'Camille', quoi: quoiJeFais() }); });
+    } else canalPresence.track({ prenom: etat.prenom || 'Camille', quoi: quoiJeFais() });
+  } catch (e) { /* la présence est un plus : jamais bloquant */ }
+}
 async function rendu() {
   noterHistorique();
   if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
@@ -3025,7 +3049,8 @@ async function rendu() {
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
-  app.replaceChildren(haut, el('div', { className: 'zone' }, ...corps.filter(Boolean)));
+  app.replaceChildren(haut, el('div', { className: 'zone' }, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
+  bandeauPresence(); suivrePresence();
   if (focus != null) { const r = app.querySelector('input[type=search]'); if (r) { r.focus(); r.setSelectionRange(focus, focus); } }
 }
 

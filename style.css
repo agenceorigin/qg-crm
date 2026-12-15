@@ -1171,3 +1171,9 @@ html.sombre mark{background:#7A6420;color:#FFF}
 .carnet-doc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:100%;padding:10px;text-align:center;text-decoration:none;color:inherit;background:#FFFFFF;border-radius:inherit}
 .carnet-doc-ic{font-size:28px}
 .carnet-doc-nom{font-size:12px;line-height:1.3;word-break:break-word}
+
+/* présence : qui d'autre a le QG ouvert */
+.presence { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 14px; margin: 0 0 12px; border-radius: 12px; background: #ECFDF3; border: 1px solid #BBF7D0; font-size: 13.5px; }
+.presence-qui { display: inline-flex; align-items: center; gap: 6px; }
+.presence-point { width: 9px; height: 9px; border-radius: 50%; background: #22C55E; box-shadow: 0 0 0 3px #22C55E33; display: inline-block; }
+.sombre .presence { background: #052e16; border-color: #14532d; }
