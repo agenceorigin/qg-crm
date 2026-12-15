@@ -2793,6 +2793,102 @@ async function pageEquipes() {
       el('div', { className: 'grille-cartes' }, (E.equipes || []).map((q) => bloc(q.nom, null, q.note && el('p', { className: 'info', style: 'margin:0' }, q.note), el('div', { className: 'pile' }, (q.chefs || []).map((p) => personne(p, 0))))))))];
 }
 
+
+// ---------- Analytique (15/12/2026) ----------
+// 1. Mon travail : calculé tout seul depuis les tâches (faite_le, échéances, qui).
+// 2. Mes chiffres : réseaux, ventes, billetterie, clients de l'agence — saisis à chaque relevé (tâches récurrentes) et gardés dans la table « stats ».
+const STATS_ENTITES = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie Caquot'], ['Un brin de Cosette', 'Un brin de Cosette'], ['La Banche', 'La Banche'], ['Charcutier du Nivolet', 'Charcutier du Nivolet'], ['Grési Paysage', 'Grési Paysage'], ['Pharmacie des Grands Moulins', 'Pharmacie des Grands Moulins'], ['GI-Photo', 'GI-Photo'], ['agence', 'Agence Origin']];
+const STATS_MESURES = ['Instagram · abonnés', 'Instagram · portée 30 j', 'Instagram · interactions 30 j', 'Facebook · abonnés', 'Facebook · portée 30 j', 'Facebook · interactions 30 j', 'LinkedIn · abonnés', 'Billets vendus (cumul)', 'Billetterie · recette (€)', 'Ventes magasin (€)', 'Privatisations (nb)', 'Privatisations (€)', 'Site · visites 30 j', 'Posts publiés (mois)'];
+async function pageAnalytique() {
+  const auj = aujourdhui(), eq = vueEquipe();
+  const { data: T0 } = await sb.from('taches').select('id, texte, echeance, espace, faite, faite_le, faite_par, qui, attente');
+  const T = (T0 || []).filter((t) => !/^🗑/.test(t.texte || '') && (!eq || ['festival', 'oes', 'brasserie', 'bc'].includes(t.espace)));
+  const CAN = { festival: 'oes', oes: 'oes', brasserie: 'bc', bc: 'bc', agence: 'ao', clients: 'ao', ao: 'ao', veilleuse: 've', ve: 've' };
+  const ce = (e) => CAN[e] || 'perso';
+  const lundi = (d) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toLocaleDateString('sv-SE'); };
+  const semaines = [...Array(8)].map((_, i) => { const x = new Date(lundi(auj) + 'T12:00:00'); x.setDate(x.getDate() - 7 * (7 - i)); return x.toLocaleDateString('sv-SE'); });
+  const faites = T.filter((t) => t.faite && t.faite_le);
+  const parSem = semaines.map((s0) => { const f = faites.filter((t) => lundi(new Date(t.faite_le).toLocaleDateString('sv-SE')) === s0); const o = {}; f.forEach((t) => { o[ce(t.espace)] = (o[ce(t.espace)] || 0) + 1; }); return { s0, n: f.length, o }; });
+  const mx = Math.max(1, ...parSem.map((x) => x.n));
+  const cetteSem = parSem[7].n, semPrec = parSem[6].n;
+  const enRetard = T.filter((t) => !t.faite && !t.attente && t.echeance && t.echeance < auj).length;
+  const enAttente = T.filter((t) => !t.faite && t.attente).length;
+  const aLHeure = faites.filter((t) => t.echeance), ponct = aLHeure.length ? Math.round(aLHeure.filter((t) => new Date(t.faite_le).toLocaleDateString('sv-SE') <= t.echeance).length / aLHeure.length * 100) : null;
+  const dimanche = (() => { const x = new Date(lundi(auj) + 'T12:00:00'); x.setDate(x.getDate() + 6); return x.toLocaleDateString('sv-SE'); })();
+  const minutesT = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
+  const resteSem = T.filter((t) => !t.faite && t.echeance && t.echeance <= dimanche).reduce((a, t) => a + minutesT(t.texte), 0);
+  const parMeline = faites.filter((t) => t.faite_par === 'Méline' && lundi(new Date(t.faite_le).toLocaleDateString('sv-SE')) === semaines[7]).length;
+  const kpi = (v, l, c) => el('div', { className: 'kpi' }, el('b', { style: c ? 'color:' + c : '' }, String(v)), el('span', {}, l));
+  const heures = (m) => (m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min');
+  const blocTravail = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '📈 Mon travail'), el('p', { className: 'sous-maquette' }, 'Calculé tout seul à partir des tâches cochées dans le QG.'),
+    el('div', { className: 'kpis' }, kpi(cetteSem, 'faites cette semaine' + (semPrec ? ' (' + (cetteSem >= semPrec ? '+' : '') + (cetteSem - semPrec) + ' vs sem. dernière)' : '')), kpi(enRetard, 'en retard', enRetard ? '#B42318' : ''), kpi(enAttente, 'en attente de quelqu’un'), kpi(resteSem ? heures(resteSem) : '—', 'prévues d’ici dimanche'), kpi(ponct == null ? '—' : ponct + ' %', 'faites à temps'), kpi(parMeline, 'faites par Méline cette semaine', '#2F8F6B')),
+    el('div', { className: 'barres-sem' }, parSem.map((x) => el('div', { className: 'barre-sem', title: x.n + ' tâche(s) faite(s)' },
+      el('div', { className: 'pile-sem', style: 'height:' + Math.round(x.n / mx * 120) + 'px' }, ['oes', 'bc', 'ao', 've', 'perso'].filter((k) => x.o[k]).map((k) => el('span', { style: 'flex:' + x.o[k] + ';background:' + vif(k), title: (ENT[k] || ENT.perso)[0] + ' : ' + x.o[k] }))),
+      el('small', {}, String(x.n)), el('small', { className: 'info' }, new Date(x.s0 + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))))),
+    el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:wrap;margin-top:6px' }, ['oes', 'bc', 'ao', 've', 'perso'].map((k) => el('span', { className: 'info' }, el('span', { style: 'display:inline-block;width:10px;height:10px;border-radius:3px;background:' + vif(k) + ';margin-right:4px' }), (ENT[k] || ENT.perso)[0]))));
+  // --- mes chiffres ---
+  const { data: S0 } = await sb.from('stats').select('*').order('le', { ascending: true });
+  const S = S0 || [];
+  const entites = eq ? STATS_ENTITES.filter(([k]) => ['festival', 'brasserie'].includes(k)) : STATS_ENTITES;
+  const selE = el('select', {}, entites.map(([k, l]) => el('option', { value: k }, l)));
+  const selM = el('input', { list: 'liste-mesures', placeholder: 'Ex. Instagram · abonnés' });
+  const dl = el('datalist', { id: 'liste-mesures' }, STATS_MESURES.map((m) => el('option', { value: m })));
+  const val = el('input', { type: 'number', step: 'any', placeholder: 'Valeur', style: 'max-width:130px' });
+  const dte = el('input', { type: 'date', value: auj, style: 'max-width:160px' });
+  const err = el('p', { className: 'info', style: 'margin:0' });
+  const ajouter = async () => { if (!selM.value.trim() || val.value === '') { err.textContent = 'Il manque la mesure ou la valeur.'; return; }
+    const { error } = await sb.from('stats').insert({ entite: selE.value, mesure: selM.value.trim().slice(0, 80), valeur: Number(val.value), le: dte.value || auj }); if (error) return alerteErreur(error); rendu(); };
+  const groupes = {}; S.forEach((x) => { const k = x.entite + '||' + x.mesure; (groupes[k] = groupes[k] || []).push(x); });
+  const nomE = (k) => (STATS_ENTITES.find((e) => e[0] === k) || [k, k])[1];
+  const fmt = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+  const spark = (l) => { const v = l.slice(-12).map((x) => +x.valeur), mn = Math.min(...v), mx2 = Math.max(...v), w = 90, h = 26; if (v.length < 2) return null;
+    const pts = v.map((y, i) => (i * w / (v.length - 1)).toFixed(1) + ',' + (h - (mx2 === mn ? h / 2 : (y - mn) / (mx2 - mn) * h)).toFixed(1)).join(' ');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', w); svg.setAttribute('height', h + 2); svg.setAttribute('viewBox', '0 -1 ' + w + ' ' + (h + 2));
+    const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('points', pts); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#7A4A2E'); pl.setAttribute('stroke-width', '2'); svg.append(pl); return svg; };
+  const parEnt = {}; Object.entries(groupes).forEach(([k, l]) => { const [e] = k.split('||'); (parEnt[e] = parEnt[e] || []).push([k.split('||')[1], l]); });
+  const blocChiffres = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🔢 Mes chiffres'),
+    el('p', { className: 'sous-maquette' }, 'Réseaux, ventes, billetterie, clients : note les chiffres à chaque relevé (tâches « Stats » du lundi et du début de mois), le QG garde l’historique et la courbe.'),
+    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, selE, selM, dl, val, dte, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')), err,
+    Object.keys(parEnt).length ? el('div', { className: 'stats-grille' }, Object.entries(parEnt).map(([e, ms]) => el('div', { className: 'stats-carte' }, el('b', {}, nomE(e)),
+      ms.map(([m, l]) => { const d = l[l.length - 1], p = l[l.length - 2], dif = p ? d.valeur - p.valeur : null;
+        return el('div', { className: 'stats-ligne' }, el('span', { className: 'stats-m' }, m), spark(l), el('b', {}, fmt(d.valeur)),
+          dif == null ? el('small', { className: 'info' }, '1er relevé') : el('small', { style: 'color:' + (dif > 0 ? '#2F8F6B' : dif < 0 ? '#B42318' : '#6B7280') }, (dif > 0 ? '▲ +' : dif < 0 ? '▼ ' : '= ') + (dif ? fmt(dif) : '') + (p.valeur ? ' (' + (dif >= 0 ? '+' : '') + Math.round(dif / p.valeur * 100) + ' %)' : '')),
+          el('small', { className: 'info' }, new Date(d.le + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))); })))) : el('p', { className: 'info' }, 'Aucun chiffre pour l’instant : le premier relevé est prévu lundi 4 janvier.'));
+
+  // --- 3. retour sur chaque contenu publié : chiffres, verdict, leçon → la stratégie se revoit ---
+  let { data: P0 } = await sb.from('posts').select('id, jour, espace, client, reseau, format, sujet, publie, bilan, verdict, lecon, bilan_le').lte('jour', auj).order('jour', { ascending: false }).limit(300);
+  P0 = (P0 || []).filter((p) => !eq || ['festival', 'brasserie'].includes(p.espace));
+  const nomP = (p) => [p.client || nomEntite(p.espace), p.reseau, p.format].filter(Boolean).join(' · ');
+  const aAnalyser = P0.filter((p) => !p.verdict && p.jour <= ajouterJours(-2));
+  const analyses = P0.filter((p) => p.verdict);
+  const eng = (p) => { const b = p.bilan || {}; return b.portee ? (+(b.interactions || 0) + +(b.enregistrements || 0) + +(b.partages || 0)) / b.portee * 100 : null; };
+  const VERD = { ok: ['✅', 'A marché'], moyen: ['😐', 'Moyen'], repenser: ['🔁', 'À repenser'] };
+  const formBilan = (p) => { const f = {}; const champ = (k, l) => (f[k] = el('input', { type: 'number', min: 0, placeholder: l, value: (p.bilan || {})[k] ?? '', style: 'max-width:120px' }));
+    const lecon = el('input', { placeholder: 'Ce qu’on retient (ex. les vidéos de l’équipe marchent mieux le jeudi)', value: p.lecon || '', style: 'flex:1;min-width:220px' });
+    const sauver = async (v) => { const b = {}; Object.entries(f).forEach(([k, i]) => { if (i.value !== '') b[k] = Number(i.value); });
+      const { error } = await sb.from('posts').update({ bilan: b, verdict: v, lecon: lecon.value.trim() || null, bilan_le: new Date().toISOString() }).eq('id', p.id); if (error) return alerteErreur(error); rendu(); };
+    return el('div', { className: 'bilan-post' }, el('div', {}, el('b', {}, p.sujet || '(sans sujet)'), el('small', { className: 'info' }, ' · ' + nomP(p) + ' · ' + new Date(p.jour + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))),
+      el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' }, champ('portee', 'Portée'), champ('vues', 'Vues'), champ('interactions', 'J’aime + comm.'), champ('enregistrements', 'Enregistr.'), champ('partages', 'Partages'), champ('clics', 'Clics / visites site')),
+      el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' }, lecon, ...Object.entries(VERD).map(([k, [e, l]]) => el('button', { className: 'btn btn-l mini', onclick: () => sauver(k) }, e + ' ' + l)))); };
+  // synthèse par réseau / format / entité, sur les 90 derniers jours
+  const recents = analyses.filter((p) => p.jour >= ajouterJours(-90));
+  const synth = (cle) => { const o = {}; recents.forEach((p) => { const k = cle(p) || '—'; (o[k] = o[k] || []).push(p); });
+    return Object.entries(o).map(([k, l]) => { const e = l.map(eng).filter((x) => x != null); return { k, n: l.length, ok: l.filter((p) => p.verdict === 'ok').length, rep: l.filter((p) => p.verdict === 'repenser').length, eng: e.length ? e.reduce((a, b) => a + b, 0) / e.length : null }; }).sort((a, b) => (b.eng || 0) - (a.eng || 0)); };
+  const tableSynth = (titre, l) => el('div', { className: 'stats-carte' }, el('b', {}, titre), l.map((r) => el('div', { className: 'stats-ligne' }, el('span', { className: 'stats-m' }, r.k), el('b', {}, r.eng == null ? '—' : r.eng.toFixed(1) + ' %'), el('small', { className: 'info' }, r.n + ' contenu' + (r.n > 1 ? 's' : '') + ' · ✅ ' + r.ok + ' · 🔁 ' + r.rep))));
+  const alertes = [...synth((p) => p.client || nomEntite(p.espace)), ...synth((p) => p.format)].filter((r) => r.n >= 3 && r.rep / r.n >= 0.5);
+  const blocContenus = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🧪 Retour sur chaque contenu'),
+    el('p', { className: 'sous-maquette' }, 'Chaque post publié a son bilan (2 à 7 jours après) : les chiffres de Meta Business Suite / Instagram, un verdict et la leçon à retenir. Le taux d’engagement = (j’aime + commentaires + enregistrements + partages) ÷ portée.'),
+    alertes.length ? el('div', { className: 'bandeau-limite' }, alertes.map((r) => el('div', { className: 'limite rouge' }, '🔁 Stratégie à repenser : ' + r.k, el('b', {}, r.rep + ' contenus sur ' + r.n + ' à repenser (90 j)')))) : null,
+    aAnalyser.length ? el('details', { className: 'groupe-retard', open: true }, el('summary', {}, '📝 À analyser (' + aAnalyser.length + ')'), el('div', { className: 'pile', style: 'gap:10px' }, aAnalyser.slice(0, 8).map(formBilan)), aAnalyser.length > 8 ? el('p', { className: 'info' }, '+ ' + (aAnalyser.length - 8) + ' autres plus anciens') : null)
+      : el('p', { className: 'info' }, '✓ Tous les contenus publiés ont leur bilan.'),
+    recents.length ? el('div', { className: 'stats-grille' }, tableSynth('Par réseau', synth((p) => p.reseau)), tableSynth('Par format', synth((p) => p.format)), tableSynth('Par compte', synth((p) => p.client || nomEntite(p.espace)))) : null,
+    analyses.length ? el('details', {}, el('summary', {}, '🏆 Les contenus analysés, du meilleur au moins bon (' + analyses.length + ')'),
+      el('div', { className: 'pile', style: 'gap:4px' }, analyses.slice().sort((a, b) => (eng(b) || -1) - (eng(a) || -1)).slice(0, 40).map((p) => el('div', { className: 'stats-ligne' }, el('span', {}, VERD[p.verdict] ? VERD[p.verdict][0] : '•'), el('span', { className: 'stats-m' }, (p.sujet || '') + ' · ' + nomP(p)), el('b', {}, eng(p) == null ? '—' : eng(p).toFixed(1) + ' %'), p.lecon ? el('small', { className: 'info' }, '💡 ' + p.lecon) : null)))) : null);
+  const blocSite = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🌐 Sites internet'),
+    el('p', { className: 'sous-maquette' }, 'Visites, pages vues et provenance (réseaux, Google…) : à noter dans « Mes chiffres » avec les mesures « Site · … » à chaque relevé mensuel. Le relevé automatique demande de brancher Google Analytics ou Search Console (gratuits) — à faire ensemble.'));
+  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, '📊 Analytique'), blocContenus, blocTravail, blocChiffres, blocSite))];
+}
+
 async function pageAlertes() {
   await chargerReleves();
   const R = etat.releves.alertes;
@@ -3172,13 +3268,13 @@ async function pageFichiers() {
 }
 
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4 M12 17h.01',
+const ICO = { chart: 'M4 20V11 M10 20V5 M16 20v-8 M21 20H3', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4 M12 17h.01',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#2F6FD6', brasserie: '#D99A00', agence: '#8B1E3F', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false]]],
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false], ['analytique', 'Analytique', 'chart', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
   ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
@@ -3290,11 +3386,11 @@ async function suivrePresence() {
 }
 async function rendu() {
   noterHistorique();
-  if (vueEquipe()) { if (!['accueil', 'carnet', 'crm', 'posts', 'fichiers', 'recherche'].includes(etat.page)) etat.page = 'accueil'; }
+  if (vueEquipe()) { if (!['accueil', 'carnet', 'crm', 'posts', 'fichiers', 'recherche', 'analytique'].includes(etat.page)) etat.page = 'accueil'; }
   else if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
-  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'crm', 'posts'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
+  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'crm', 'posts', 'analytique'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
   const haut = el('header', { className: 'haut' + (etat.menuOuvert ? ' ouvert' : '') },
     el('div', { className: 'titre' },
       el('span', { className: 'logo', style: 'width:34px;height:34px' }, icone('home', '#FFFFFF', 18)),
@@ -3314,7 +3410,7 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes };
+    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes, analytique: pageAnalytique };
     corps = vueEquipe() && etat.page === 'accueil' ? await pageAccueilEquipe() : P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
