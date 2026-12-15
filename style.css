@@ -1209,3 +1209,8 @@ body:has(.voile) .rg, body:has(.pn-voile) .rg, body:has(.apercu-voile) .rg { dis
 .trombi { min-width: 0; overflow: hidden; }
 .trombi-actions { flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: auto; padding-top: 8px; max-width: 100%; }
 .trombi-actions a { width: 34px; height: 34px; font-size: 15px; flex: none; }
+/* cartes contacts : grille régulière, boutons toujours sur une seule ligne en bas de la carte */
+.grille-trombi, .grille-trombi.petite { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: stretch; }
+.trombi { padding: 16px 10px; }
+.trombi-actions { flex-wrap: nowrap; gap: 5px; margin-top: auto; padding-top: 10px; }
+.trombi-actions a { width: 32px; height: 32px; font-size: 14px; }
