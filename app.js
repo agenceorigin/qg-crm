@@ -460,11 +460,13 @@ async function pageCrm() {
   // Trombinoscope = annuaire pratique : photo ou logo, nom, rôle, et boutons Appeler / SMS / Mail (pas d'état de prospection, demande de Camille 15/12/2026)
   const telNet = (t) => String(t || '').replace(/[^\d+]/g, '');
   const urlSite = (p) => { const s0 = String(p.site || '').trim(); if (s0) return /^https?:/.test(s0) ? s0 : 'https://' + s0; const d = !MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '') : ''; return d ? 'https://' + d : null; };
-  const actions = (tel, mail, web) => (tel || mail || web) ? el('div', { className: 'trombi-actions' },
+  // Pas de site connu : 🔎 ouvre une recherche Google pour le retrouver (à coller ensuite dans le champ « Site internet » de la fiche)
+  const chercheSite = (nom) => el('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent(nom + ' site officiel'), target: '_blank', rel: 'noopener', title: 'Chercher le site de ' + nom, onclick: (e) => e.stopPropagation() }, '🔎');
+  const actions = (tel, mail, web, nom) => (tel || mail || web || nom) ? el('div', { className: 'trombi-actions' },
     tel ? el('a', { href: 'tel:' + telNet(tel), title: 'Appeler ' + tel, onclick: (e) => e.stopPropagation() }, '📞') : null,
     tel ? el('a', { href: 'sms:' + telNet(tel), title: 'SMS à ' + tel, onclick: (e) => e.stopPropagation() }, '💬') : null,
     mail ? el('a', { href: 'mailto:' + mail, title: 'Écrire à ' + mail, onclick: (e) => e.stopPropagation() }, '✉️') : null,
-    web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
+    web ? el('a', { href: web, target: '_blank', rel: 'noopener', title: 'Site internet : ' + web.replace(/^https?:\/\//, ''), onclick: (e) => e.stopPropagation() }, '🌐') : nom ? chercheSite(nom) : null) : el('span', { className: 'info', style: 'font-size:12px' }, 'Pas de numéro');
   const imgOu = (url, logo, p, t) => url ? avatarPersonne(p, url, t) : logo ? el('img', { className: 'avatar-photo', src: logo, alt: '', style: 'width:' + t + 'px;height:' + t + 'px;object-fit:contain;background:#fff;padding:10px', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, t)) }) : avatarPersonne(p, null, t);
   const carteFiche = (f) => { const cs = contactsDe[f.id] || [], cf = (etat.coordFiches || {})[f.id] || {}, c0 = cs.find((x) => x.telephone || x.email) || {};
     return el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => ouvrirFiche(f) },
@@ -474,13 +476,13 @@ async function pageCrm() {
         if (stock.length || cf.societe) return el('span', { className: 'trombi-role' }, [cf.societe && normNom(cf.societe) !== k ? cf.societe : null, stock.slice(0, 3).join(', ')].filter(Boolean).join(' · ') || null);
         const noms = [...new Set(cs.flatMap((x) => (x.prenom ? [x.prenom + ' ' + x.nom] : String(x.nom || '').split(/\s*[\/,]\s*|\s+-\s+/)).map((t) => t.trim())).filter((t) => t && normNom(t) !== k && !k.includes(normNom(t)) && !normNom(t).includes(k)))];
         return noms.length ? el('span', { className: 'trombi-role' }, noms.slice(0, 2).join(', ')) : f.nom.includes('·') ? el('span', { className: 'trombi-role' }, f.nom.split('·').slice(1).join('·').trim()) : null; })(),
-      actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email }))); };
+      actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email }), f.nom.split('·')[0].trim())); };
   const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
     membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
     el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
-    actions(x.telephone, x.email, urlSite(x)));
+    actions(x.telephone, x.email, urlSite(x), ['Équipe festival', 'Groupe Caquot'].includes(x.section) ? null : (x.societe || x.nom)));
   // clients suivis, rangés par statut
   const etapes = (ESPACES[onglet] || {}).etapes || [];
   const ordre = [...etapes.keys()].reverse().filter((i) => !(onglet === 'agence' && i === 5)).concat(onglet === 'agence' ? [5] : []);
