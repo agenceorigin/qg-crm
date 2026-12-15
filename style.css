@@ -1201,3 +1201,5 @@ html.sombre mark{background:#7A6420;color:#FFF}
 .rg-t-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sombre .rg-champ, .sombre .rg-res, .sombre .rg-tache { background: #1F1F23; border-color: #2E2E33; color: inherit; }
 .sombre .rg-contact { background: #26262B; }
+/* une fiche ou un panneau est ouvert : la recherche disparaît complètement */
+body:has(.voile) .rg, body:has(.pn-voile) .rg, body:has(.apercu-voile) .rg { display: none; }
