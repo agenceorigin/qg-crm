@@ -419,7 +419,7 @@ async function pageCrm() {
   if (!espacesVisibles().includes(etat.espace)) { etat.espace = espacesVisibles()[0]; etat.fichesEspace = null; }
   const onglet = etat.ongletContacts === 'autres' && proprio() && !vueEquipe() ? 'autres' : etat.espace;
   const E = ESPACES[onglet] || { nom: 'Autres contacts', couleur: '#374151' };
-  if (!etat.vue || etat.vue === 'tableau') etat.vue = 'trombi';
+  etat.vue = 'trombi'; // annuaire simple, plus de vues « par étape » ni « liste »
   if (onglet !== 'autres' && etat.fichesEspace !== etat.espace) await chargerFiches();
   const vue = onglet === 'autres' ? 'trombi' : etat.vue;
   // personnes de l'entité
@@ -501,6 +501,18 @@ async function pageCrm() {
     const tous = [...(voirF ? fichesVis.map((f) => ({ n: f.nom, s: '', c: () => carteFiche(f) })) : []), ...persVis.filter((x) => voirG(grp(x))).map((x) => ({ n: nomP(x), s: x.societe || '', c: () => cartePers(x) }))];
     tous.sort((a, b) => FT.t === 'za' ? parNom(b.n, a.n) : FT.t === 'societe' ? (parNom(a.s || '~', b.s || '~') || parNom(a.n, b.n)) : parNom(a.n, b.n));
     if (tous.length) blocsP = [bloc(FT.t === 'societe' ? 'Par entreprise' : 'Par nom', String(tous.length), el('div', { className: 'grille-trombi petite' }, tous.map((x) => x.c())))];
+  }
+  // Annuaire simple (demande de Camille 15/12/2026) : une recherche, un bouton Ajouter, tous les contacts de A à Z, sans filtres ni étapes.
+  if (onglet !== 'autres') {
+    const vus = new Set(), cartes = [];
+    const tousC = [...fichesVis.map((f) => ({ n: f.nom.split('·')[0].trim(), tel: ((etat.coordFiches || {})[f.id] || {}).telephone, c: () => carteFiche(f) })),
+      ...persVis.map((x) => ({ n: nomP(x), tel: x.telephone, c: () => cartePers(x) }))].sort((a, b) => (b.tel ? 1 : 0) - (a.tel ? 1 : 0));
+    tousC.forEach((x) => { const k = normNom(x.n); if (k && vus.has(k)) return; vus.add(k); cartes.push(x); });
+    cartes.sort((a, b) => parNom(a.n, b.n));
+    const simple = el('div', { className: 'barre' },
+      el('button', { className: 'btn ajout', style: 'background:' + E.couleur, onclick: () => fichePersonne(null, sections.length ? sections : [onglet === 'festival' ? 'Contacts festival' : onglet === 'brasserie' ? 'Contacts brasserie' : 'Contacts']) }, '+ Ajouter un contact'), rech);
+    return [nav, simple, el('main', {}, el('div', { className: 'tableau large' },
+      cartes.length ? el('div', { className: 'grille-trombi petite' }, cartes.map((x) => x.c())) : el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact.')))];
   }
   const vide = !blocsF.length && !blocsP.length;
   return [nav, barre, FT.barre, el('main', {}, el('div', { className: 'tableau large' }, ...blocsF, ...blocsP, vide ? el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Rien dans ce filtre.') : null))];
@@ -3051,6 +3063,61 @@ window.addEventListener('popstate', async (e) => {
   CLES_HIST.forEach((k) => { etat[k] = snap[k]; });
   etat.depuisHistorique = true; if (etat.page === 'crm' && typeof chargerFiches === 'function') await chargerFiches(); rendu(); window.scrollTo(0, 0);
 });
+// Recherche intelligente en haut de chaque page : contacts (personnes, entreprises) et tâches, deux rendus bien distincts.
+function ouvrirTacheGlobale(t) {
+  const esp = ['festival', 'oes'].includes(t.espace) ? 'festival' : ['brasserie', 'bc'].includes(t.espace) ? 'brasserie' : t.espace === 'ao' ? 'agence' : t.espace || null;
+  let fermer = () => {};
+  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe() }, titreLong(t.texte), '✅ Tâche' + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
+    [barreTache({ id: t.id, texte: t.texte }, esp, () => fermer), blocGens(t.texte, etat.annuaire), ...detailTache(t.texte)], []);
+}
+function barreRecherche() {
+  const res = el('div', { className: 'rg-res', hidden: true });
+  const fermer = () => { res.hidden = true; };
+  let minut, seq = 0;
+  const chercher = async (q) => {
+    const n = ++seq; q = q.trim(); if (q.length < 2) return fermer();
+    const motif = '%' + q.replace(/[%_\\,()]/g, ' ') + '%', eq = vueEquipe();
+    const ESP_EQ = ['festival', 'oes', 'brasserie', 'bc'];
+    let qp = sb.from('personnes').select('*').or(['nom', 'prenom', 'societe', 'role', 'email'].map((c) => c + '.ilike.' + motif).join(',')).limit(12);
+    let qf = sb.from('fiches_vue').select('id, nom, description, espace').ilike('nom', motif).eq('archivee', false).limit(6);
+    let qt = sb.from('taches').select('id, texte, echeance, espace').eq('faite', false).ilike('texte', motif).order('echeance', { nullsFirst: false }).limit(12);
+    if (eq) { qf = qf.in('espace', ['festival', 'brasserie']); qt = qt.in('espace', ESP_EQ); }
+    const [{ data: P }, { data: F }, { data: T }] = await Promise.all([qp, qf, qt]);
+    if (n !== seq) return;
+    const SECT_EQ = ['Contacts brasserie', 'Contacts festival', 'Équipe festival', 'Groupe Caquot', 'Partenaires & financeurs', 'Prestataires & institutions'];
+    const vus = new Set();
+    const pers = (P || []).filter((p) => !eq || SECT_EQ.includes(p.section)).filter((p) => { const k = normNom([p.prenom, p.nom].join(' ')); if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 8);
+    const A = etat.annuaire || { photos: {} };
+    const tel = (t) => String(t || '').replace(/[^\d+]/g, '');
+    const cartesP = pers.map((p) => el('div', { className: 'rg-contact', role: 'button', tabIndex: 0, onclick: () => { fermer(); fichePersonne(p, [p.section].filter(Boolean)); } },
+      bulleGens(p, A, 40), el('div', { className: 'rg-c-txt' }, el('b', {}, [p.prenom, p.nom].filter(Boolean).join(' ')), el('small', {}, [p.role, p.societe].filter(Boolean).join(' · ') || p.groupe || '')),
+      el('div', { className: 'trombi-actions', style: 'margin:0' },
+        p.telephone ? el('a', { href: 'tel:' + tel(p.telephone), title: 'Appeler', onclick: (e) => e.stopPropagation() }, '📞') : null,
+        p.telephone ? el('a', { href: 'sms:' + tel(p.telephone), title: 'SMS', onclick: (e) => e.stopPropagation() }, '💬') : null,
+        p.email ? el('a', { href: 'mailto:' + p.email, title: 'Mail', onclick: (e) => e.stopPropagation() }, '✉️') : null)));
+    const cartesF = (F || []).filter((f) => !vus.has(normNom(f.nom.split('·')[0]))).map((f) => el('div', { className: 'rg-contact', role: 'button', tabIndex: 0, onclick: () => { fermer(); etat.espace = f.espace; ouvrirFiche(f); } },
+      avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 40), el('div', { className: 'rg-c-txt' }, el('b', {}, f.nom), el('small', {}, f.description || ''))));
+    const auj = aujourdhui();
+    const lignesT = (T || []).map((t) => { const k = ['festival', 'oes'].includes(t.espace) ? 'oes' : ['brasserie', 'bc'].includes(t.espace) ? 'bc' : t.espace === 'ao' ? 'ao' : 'perso';
+      return el('button', { className: 'rg-tache', style: '--c:' + vif(k), onclick: () => { fermer(); ouvrirTacheGlobale(t); } },
+        el('span', { className: 'rg-t-date' + (t.echeance && t.echeance < auj ? ' rouge' : '') }, t.echeance ? (t.echeance < auj ? 'en retard' : dateCourte(t.echeance)) : '—'),
+        el('span', { className: 'rg-t-txt' }, titreCourt(t.texte, 90)), chip(k)); });
+    const contacts = [...cartesP, ...cartesF];
+    res.replaceChildren(
+      contacts.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '👤 Contacts'), el('div', { className: 'rg-grille' }, contacts)) : null,
+      lignesT.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '✅ Tâches'), el('div', { className: 'rg-liste' }, lignesT)) : null,
+      !contacts.length && !lignesT.length ? el('p', { className: 'info', style: 'margin:6px 4px' }, 'Rien trouvé pour « ' + q + ' ».') : null);
+    res.hidden = false;
+  };
+  const champ = el('input', { type: 'search', className: 'rg-champ', placeholder: '🔎 Chercher une personne, une entreprise, une tâche…', 'aria-label': 'Chercher dans tout le QG', value: etat.rgQ || '',
+    oninput: (e) => { etat.rgQ = e.target.value; clearTimeout(minut); minut = setTimeout(() => chercher(etat.rgQ), 250); },
+    onfocus: (e) => { if ((e.target.value || '').trim().length >= 2) chercher(e.target.value); },
+    onkeydown: (e) => { if (e.key === 'Escape') { fermer(); e.target.blur(); } } });
+  const boite = el('div', { className: 'rg' }, champ, res);
+  setTimeout(() => document.addEventListener('click', (e) => { if (!boite.contains(e.target)) fermer(); }, { once: false }), 0);
+  if (!etat.annuaire) chargerAnnuaire().catch(() => {});
+  return boite;
+}
 // Présence en direct (Supabase Realtime, sans table) : qui a le QG ouvert et sur quoi il travaille.
 const MON_ONGLET = Math.random().toString(36).slice(2);
 let canalPresence = null;
@@ -3108,7 +3175,7 @@ async function rendu() {
   app.className = 'coque';
   const bandeauApercu = etat.apercu ? el('div', { className: 'presence', style: 'background:#FFF4E3;border-color:#F5D9A8' }, el('b', {}, '👁 Aperçu : voici ce que voit Méline'), el('span', { className: 'info' }, '(Festival et Brasserie seulement : notes et contexte des tâches partagés ; pas tes mails, ton Drive, ton agenda ni l’Agence)'),
     el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: () => { etat.apercu = false; etat.page = 'accueil'; history.replaceState(null, '', location.pathname); rendu(); } }, 'Quitter l’aperçu')) : null;
-  app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
+  app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, barreRecherche(), el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
   bandeauPresence(); suivrePresence();
   if (focus != null) { const r = app.querySelector('input[type=search]'); if (r) { r.focus(); r.setSelectionRange(focus, focus); } }
 }
