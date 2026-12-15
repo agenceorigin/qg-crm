@@ -887,7 +887,7 @@ async function blocContexte(D) {
   const motif = '%' + marqueCtx(D.cle).replace(/[%_\\]/g, '\\$&') + '%';
   let { data: L } = await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
   let d = (L || [])[0];
-  if (!d && CTX_AUTO.test(D.cle) && !D.sourceConnue && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
+  if (!d && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
     etat.ctxDemande = Object.assign(etat.ctxDemande || {}, { [D.cle]: true });
     const id = await demanderContexteElement(D); if (id) d = { id, statut: 'envoyee' }; }
   const relancer = async (e) => { e.target.disabled = true; const id = await demanderContexteElement(D); if (id) rendu(); };
