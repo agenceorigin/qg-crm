@@ -981,7 +981,7 @@ const MAILS_PERSO = /@(gmail|hotmail|outlook|live|yahoo|icloud|orange|free|sfr|w
 // Logo d'entreprise : depuis le site (colonne site) ou le domaine du mail pro. Service gratuit de Google (autorisé dans la CSP de index.html).
 const logoSociete = (p) => { const site = String(p.site || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
   const d = site || (!MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '').trim() : '');
-  return d ? 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(d) : null; };
+  return d ? 'https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=128&url=' + encodeURIComponent('https://' + d) : null; }; // 404 si pas de logo → initiales
 function gensCites(texte, A) {
   if (!A) return [];
   const t = ' ' + normNom(texte) + ' ', mot = (k) => k.length >= 4 && t.includes(' ' + k + ' '), vus = new Set(), out = [];
