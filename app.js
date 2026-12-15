@@ -510,13 +510,23 @@ async function pageCrm() {
   if (onglet !== 'autres') {
     const vus = new Set(), cartes = [];
     const tousC = [...fichesVis.map((f) => ({ n: f.nom.split('·')[0].trim(), tel: ((etat.coordFiches || {})[f.id] || {}).telephone, c: () => carteFiche(f) })),
-      ...persVis.map((x) => ({ n: nomP(x), tel: x.telephone, c: () => cartePers(x) }))].sort((a, b) => (b.tel ? 1 : 0) - (a.tel ? 1 : 0));
+      ...persVis.map((x) => ({ id: x.id, n: nomP(x), tel: x.telephone, c: () => cartePers(x) }))].sort((a, b) => (b.tel ? 1 : 0) - (a.tel ? 1 : 0));
     tousC.forEach((x) => { const k = normNom(x.n); if (k && vus.has(k)) return; vus.add(k); cartes.push(x); });
     cartes.sort((a, b) => parNom(a.n, b.n));
     const simple = el('div', { className: 'barre' },
       el('button', { className: 'btn ajout', style: 'background:' + E.couleur, onclick: () => fichePersonne(null, sections.length ? sections : [onglet === 'festival' ? 'Contacts festival' : onglet === 'brasserie' ? 'Contacts brasserie' : 'Contacts']) }, '+ Ajouter un contact'), rech);
+    // Chefs de pôle en tête (demande de Camille 16/12/2026 : « je ne trouve pas facilement les chefs de pôle »), masqués pendant une recherche
+    const chefs = !r ? persVis.filter((x) => /référents de commission|chefs? de pôle/i.test(x.groupe || '')) : [];
+    const carteChef = (x) => el('div', { className: 'trombi chef-pole', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
+      el('span', { className: 'chef-pole-titre', style: 'color:' + E.couleur }, x.role || 'Pôle à préciser'),
+      membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 52) : imgOu(photos[x.photo], null, x, 52),
+      el('b', { className: 'trombi-nom' }, nomP(x)),
+      actions(x.telephone, x.email, null, null));
+    const idsChefs = new Set(chefs.map((x) => x.id));
+    const reste = chefs.length ? cartes.filter((x) => !(x.id && idsChefs.has(x.id))) : cartes;
+    const grilleTous = reste.length ? el('div', { className: 'grille-trombi petite' }, reste.map((x) => x.c())) : el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact.');
     return [nav, simple, el('main', {}, el('div', { className: 'tableau large' },
-      cartes.length ? el('div', { className: 'grille-trombi petite' }, cartes.map((x) => x.c())) : el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Aucun contact.')))];
+      ...(chefs.length ? [bloc('Chefs de pôle · commissions', String(chefs.length), el('div', { className: 'grille-trombi petite chefs-pole' }, chefs.map(carteChef))), bloc('Tous les contacts', String(reste.length), grilleTous)] : [grilleTous])))];
   }
   const vide = !blocsF.length && !blocsP.length;
   return [nav, barre, FT.barre, el('main', {}, el('div', { className: 'tableau large' }, ...blocsF, ...blocsP, vide ? el('p', { className: 'info' }, r ? 'Personne ne correspond.' : 'Rien dans ce filtre.') : null))];

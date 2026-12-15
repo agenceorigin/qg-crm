@@ -1380,3 +1380,7 @@ html.sombre .cqm-ligne.bon { background: #16271F; } html.sombre .cqm-ligne.faibl
   .fj-gauche,.fj-droite{max-height:none;overflow:visible}
   .fj-pied .info{display:none}
 }
+
+/* Chefs de pôle en tête des contacts (16/12/2026) */
+.chef-pole{gap:6px}
+.chef-pole-titre{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;text-align:center;min-height:2.6em;display:flex;align-items:center;justify-content:center}
