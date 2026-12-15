@@ -705,7 +705,7 @@ async function pageAccueil() {
     if (error) { e.target.checked = false; e.target.disabled = false; return alerteErreur(error); } rendu(); });
   const estDuJour = (x) => x.type === 'Tâche' ? !!(x.d && x.d <= auj) : x.p === 'urgent';
   const elems = [
-    ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, case: cocher((e) => terminerTache(t, () => { e.target.checked = false; })) })),
+    ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, attente: t.attente, qui: t.qui, documents: t.documents, case: cocher((e) => terminerTache(t, () => { e.target.checked = false; })) })),
     ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
     ...devis.map((d) => ({ type: 'Devis', texte: texteDevis(d), ent: 'ao', d: d.fin, case: cocherReleve(texteDevis(d), 'ao', d.fin) })),
     ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d, case: cocherReleve(t.t, t.e, t.d) }))];
@@ -772,7 +772,7 @@ async function pageAccueil() {
   const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
   (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
   const fil = await chargerFil(7);
-  const { data: aValider } = await sb.from('demandes').select('id, espace').eq('statut', 'a_valider');
+  const { data: aValider } = await sb.from('demandes').select('id, espace, texte, cree_le').eq('statut', 'a_valider').order('cree_le', { ascending: false });
   // cartes par activité : 4 chiffres, rien d'autre
   const CARTES = [['oes', 'Festival', 'festival'], ['bc', 'Brasserie', 'brasserie'], ['ao', 'Agence', 'agence'], ['perso', 'Perso', null]];
   const fEnt = etat.filtreEnt || 'tout';
@@ -802,12 +802,72 @@ async function pageAccueil() {
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
     el('button', { className: 'aj-corps', onclick: () => ouvrirJour(x) }, el('span', { className: 'aj-t' }, titreCourt(x.texte, 64)),
       x.d ? el('small', { className: x.d < auj ? 'rouge' : '' }, x.d < auj ? 'en retard' : jusqua(x.d)) : x.rdv ? el('small', {}, 'aujourd’hui') : null),
-    (() => { const G = gensCites(x.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })());
+    (() => { const G = gensCites(x.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })(),
+    x.qui === 'meline' ? avatarQuiL(x) : null);
+  const avatarQuiL = (x) => el('span', { className: 'qui-av m', title: 'Méline s’en occupe' }, 'M');
   const nbVal = (aValider || []).length;
   // temps total de la journée, lu dans « 30 min · … » / « 1 h 15 · … » en tête des tâches du rétroplanning
   const minutes = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
   const totMin = duJour.filter((x) => !(x.d && x.d < auj)).reduce((a, x) => a + minutes(x.texte), 0);
   const tempsJour = totMin ? (totMin >= 60 ? Math.floor(totMin / 60) + ' h' + (totMin % 60 ? ' ' + String(totMin % 60).padStart(2, '0') : '') : totMin + ' min') + ' prévues' : '';
+
+  // ----- tableau de bord du jour (15/12/2026) : Maintenant, jauge, retards, échéances, en attente, qui fait quoi, agents, Méline, soir -----
+  const fQui = etat.filtreQui || 'tout';
+  const quiDe = (x) => x.qui === 'meline' ? 'meline' : 'camille';
+  const parQui = (x) => fQui === 'tout' || quiDe(x) === fQui;
+  const actifsJ = duJour.filter((x) => !x.attente && parQui(x));
+  const retards = jourVu === auj ? actifsJ.filter((x) => x.d && x.d < auj) : [];
+  const duJourN = actifsJ.filter((x) => !retards.includes(x));
+  const enAttente = elems.filter((x) => x.attente && parQui(x));
+  const faitesV = faitesJ.filter((t) => fQui === 'tout' || (t.qui === 'meline' ? 'meline' : 'camille') === fQui);
+  const maintenant = duJourN[0] || retards[0] || null;
+  const reporter = async (x, d) => { await sb.from('taches').update({ echeance: d }).eq('id', x.id); rendu(); };
+  const supprimerT = async (x) => { if (!window.confirm('Supprimer « ' + titreCourt(x.texte, 70) + ' » ?\n(Elle reste dans l’historique pour les agents.)')) return; await sb.from('taches').update({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + x.texte).slice(0, 500) }).eq('id', x.id); rendu(); };
+  const demain = jourOuvre(auj, 1);
+  const avatarQui = (x) => x.type === 'Tâche' ? el('span', { className: 'qui-av' + (quiDe(x) === 'meline' ? ' m' : ''), title: quiDe(x) === 'meline' ? 'Méline' : 'Camille' }, quiDe(x) === 'meline' ? 'M' : 'CA') : null;
+  // 2. jauge
+  const nbFaitesJ = faitesV.length, nbTot = nbFaitesJ + duJourN.length + retards.length;
+  const restMin = duJourN.concat(retards).reduce((a, x) => a + minutes(x.texte), 0);
+  const jauge = nbTot ? el('div', { className: 'jauge-jour' }, el('div', { className: 'jauge-barre' }, el('span', { style: 'width:' + Math.round(nbFaitesJ / nbTot * 100) + '%' })),
+    el('small', {}, nbFaitesJ + ' faite' + (nbFaitesJ > 1 ? 's' : '') + ' sur ' + nbTot + (restMin ? ' · ' + (restMin >= 60 ? Math.floor(restMin / 60) + ' h' + (restMin % 60 ? ' ' + String(restMin % 60).padStart(2, '0') : '') : restMin + ' min') + ' restantes' : ''))) : null;
+  // 4. échéances obligatoires (« avant le JJ/MM/AAAA » dans le texte, à moins de 60 jours)
+  const limites = (taches || []).filter((t) => !t.faite).map((t) => { const m = String(t.texte).match(/avant le (\d{2})\/(\d{2})\/(\d{4})/i); return m ? { t, lim: m[3] + '-' + m[2] + '-' + m[1] } : null; })
+    .filter((o) => o && o.lim >= auj && (new Date(o.lim) - new Date(auj)) / 86400000 <= 60).sort((a, b) => a.lim.localeCompare(b.lim));
+  const blocLimites = jourVu === auj && limites.length ? el('div', { className: 'bandeau-limite' }, limites.slice(0, 3).map((o) => { const j = Math.round((new Date(o.lim) - new Date(auj)) / 86400000);
+    return el('button', { className: 'limite' + (j <= 15 ? ' rouge' : ''), onclick: () => ouvrirJour({ id: o.t.id, type: 'Tâche', texte: o.t.texte, ent: o.t.espace, d: o.t.echeance }) }, '⏰ ' + titreCourt(o.t.texte.replace(/^\d+ (?:h(?: \d+)?|min) · /, ''), 70), el('b', {}, 'avant le ' + new Date(o.lim + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' · ' + (j === 0 ? 'aujourd’hui' : 'dans ' + j + ' j'))); })) : null;
+  // 1. Maintenant
+  const blocMaintenant = maintenant ? el('div', { className: 'maintenant', style: '--c:' + vif(canon(maintenant.ent)) },
+    el('small', {}, maintenant === retards[0] && !duJourN.length ? '⚠️ Maintenant · en retard' : '👉 Maintenant'),
+    el('button', { className: 'mn-titre', onclick: () => ouvrirJour(maintenant) }, titreCourt(maintenant.texte, 130)),
+    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
+      maintenant.id ? el('button', { className: 'btn', onclick: () => terminerTache({ id: maintenant.id, texte: maintenant.texte, espace: ESP_C[canon(maintenant.ent)] || maintenant.ent, documents: maintenant.documents }) }, '✓ Fait') : null,
+      el('button', { className: 'btn btn-l', onclick: () => { const pr = promptDe(maintenant.texte), ti = titreLong(maintenant.texte); window.open('https://claude.ai/new?q=' + encodeURIComponent((pr || ti) + (pr ? '\n\n(Tâche : ' + ti + ')' : '')), '_blank', 'noopener'); } }, '▶ Faire avec Claude'),
+      el('button', { className: 'btn btn-l', onclick: () => ouvrirJour(maintenant) }, 'Détails'),
+      maintenant.id ? el('button', { className: 'btn btn-l', onclick: () => reporter(maintenant, demain) }, 'Demain')
+        : null)) : null;
+  // 3. retards
+  const ligneRetard = (x) => el('div', { className: 'retard-ligne' }, ligneJour(x), x.id ? el('div', { className: 'retard-actions' },
+    el('button', { className: 'mini-b', onclick: () => reporter(x, auj) }, 'Aujourd’hui'), el('button', { className: 'mini-b', onclick: () => reporter(x, demain) }, 'Demain'), el('button', { className: 'mini-b', title: 'Supprimer', onclick: () => supprimerT(x) }, '🗑')) : null);
+  const blocRetards = retards.length ? el('details', { className: 'groupe-retard', open: true }, el('summary', {}, '⚠️ En retard (' + retards.length + ')'), el('div', { className: 'aj-liste' }, retards.map(ligneRetard))) : null;
+  // 5. en attente
+  const blocAttente = enAttente.length ? el('details', { className: 'groupe-attente' }, el('summary', {}, '⏳ En attente de quelqu’un (' + enAttente.length + ')'),
+    el('div', { className: 'aj-liste' }, enAttente.map((x) => el('div', { className: 'retard-ligne' }, ligneJour(x), el('div', { className: 'retard-actions' }, el('span', { className: 'info' }, 'attend : ' + x.attente),
+      el('button', { className: 'mini-b', onclick: async () => { await sb.from('taches').update({ attente: null, echeance: auj }).eq('id', x.id); rendu(); } }, 'Reçu, je reprends')))))) : null;
+  // 6. réponses d'agents dans la liste
+  const blocAgents = jourVu === auj && (aValider || []).length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, (aValider || []).slice(0, 3).map((d) => el('div', { className: 'aj-tuile', style: '--c:#B4486E' },
+    el('span', { className: 'aj-case' }, '🤖'), el('button', { className: 'aj-corps', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, el('span', { className: 'aj-t' }, 'À valider · ' + titreCourt(String(d.texte || '').replace(/\[tâche [^\]]+\]/g, ''), 60)), el('small', {}, 'réponse d’agent prête'))))) : null;
+  // 7. qui fait quoi
+  const filtresQui = el('div', { className: 'ligne', style: 'gap:6px;margin:6px 0 2px' }, [['tout', 'Tout'], ['camille', 'Mes tâches'], ['meline', 'Méline']].map(([k, l]) =>
+    el('button', { className: 'filtre' + (fQui === k ? ' actif' : ''), onclick: () => { etat.filtreQui = k; rendu(); } }, l)));
+  // 8. fil de Méline aujourd'hui
+  const faitesMeline = (taches || []).filter((t) => t.faite && t.faite_par === 'Méline' && t.faite_le && new Date(t.faite_le).toLocaleDateString('sv-SE') === auj);
+  const blocMeline = jourVu === auj && faitesMeline.length ? el('div', { className: 'fil-meline' }, el('b', {}, '🟢 Méline aujourd’hui'),
+    el('ul', {}, faitesMeline.slice(0, 3).map((t) => el('li', {}, '✅ ' + titreCourt(t.texte, 70))), faitesMeline.length > 3 ? el('li', { className: 'info' }, '+ ' + (faitesMeline.length - 3) + ' autres') : null)) : null;
+  // 9. le soir : récap + préparer demain
+  const heure = new Date().getHours();
+  const restants = duJourN.concat(retards).filter((x) => x.id);
+  const blocSoir = jourVu === auj && heure >= 18 ? el('div', { className: 'soir' }, el('b', {}, '🌙 Ce soir'), el('span', {}, ' ' + nbFaitesJ + ' faite' + (nbFaitesJ > 1 ? 's' : '') + ' · ' + restants.length + ' restante' + (restants.length > 1 ? 's' : '') + ' · ' + elems.filter((x) => x.d === demain).length + ' prévue' + (elems.filter((x) => x.d === demain).length > 1 ? 's' : '') + ' demain'),
+    restants.length ? el('button', { className: 'btn btn-l mini', onclick: async () => { if (!window.confirm('Reporter les ' + restants.length + ' tâche(s) restante(s) à ' + (new Date(demain + 'T12:00:00').getDay() === 1 ? 'lundi' : 'demain') + ' ?')) return; for (const x of restants) await sb.from('taches').update({ echeance: demain }).eq('id', x.id); rendu(); } }, 'Préparer demain : tout reporter') : null) : null;
   const listeJour = el('section', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('div', { className: 'ligne', style: 'gap:8px;align-items:center;flex-wrap:nowrap' },
         el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour précédent', disabled: jourVu <= auj, onclick: () => allerJour(jourOuvre(jourVu, -1) < auj ? auj : jourOuvre(jourVu, -1)) }, '‹'),
@@ -816,8 +876,10 @@ async function pageAccueil() {
         jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
       fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' + (tempsJour ? ' · ' + tempsJour : '') : '')),
     nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
-    duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligneJour)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
-    faitesJ.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, faitesJ.map((t) => ligneFaite(t, () => ouvrirJour({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, documents: t.documents })))) : null,
+    blocSoir, blocLimites, jauge, filtresQui, blocMaintenant,
+    duJourN.filter((x) => x !== maintenant).length ? el('div', { className: 'aj-liste' }, duJourN.filter((x) => x !== maintenant).map(ligneJour)) : (!maintenant ? el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.') : null),
+    blocRetards, blocAgents, blocAttente, blocMeline,
+    faitesV.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, faitesV.map((t) => ligneFaite(t, () => ouvrirJour({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, documents: t.documents })))) : null,
     el('details', { className: 'plus-details' }, el('summary', {}, 'Les jours suivants (' + (elemsF.length - duJour.length) + ') et ajouter une tâche'), blocAFaire));
   return [el('main', {}, el('div', { className: 'tableau large' },
     el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
@@ -1045,7 +1107,7 @@ function terminerTache(t, annuler) {
   const corps = el('div', { className: 'pile', style: 'gap:12px' });
   const fermer = (ok) => { voile.remove(); if (!ok && annuler) annuler(); };
   const valider = async () => {
-    let { error } = await sb.from('taches').update({ faite: true, faite_le: new Date().toISOString(), documents: docs.length ? docs : null }).eq('id', t.id);
+    let { error } = await sb.from('taches').update({ faite: true, faite_le: new Date().toISOString(), faite_par: etat.prenom || null, documents: docs.length ? docs : null }).eq('id', t.id);
     if (error) ({ error } = await sb.from('taches').update({ faite: true }).eq('id', t.id));
     if (error) return alerteErreur(error);
     fermer(true); rendu();
@@ -1111,6 +1173,10 @@ function barreTache(x, espace, getFermer) {
       el('button', { className: 'btn', style: gros, onclick: fait }, '✓ Fait'),
       el('button', { className: 'btn btn-l', style: gros, onclick: lancer, title: 'Ouvre Claude avec le prompt de la tâche déjà écrit' }, '▶ Faire avec Claude'),
       el('button', { className: 'btn btn-danger', style: gros + ';margin-left:auto', onclick: suppr, 'aria-label': 'Supprimer la tâche' }, '🗑')),
+    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap;margin:0 0 6px' },
+      el('span', { className: 'info' }, 'Qui s’en occupe :'),
+      ...[['camille', 'Camille'], ['meline', 'Méline']].map(([k, l]) => el('button', { className: 'filtre' + ((x.qui || 'camille') === k ? ' actif' : ''), onclick: async () => { await sb.from('taches').update({ qui: k === 'camille' ? null : k }).eq('id', x.id); getFermer()(); rendu(); } }, l)),
+      el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: async () => { if (x.attente) { await sb.from('taches').update({ attente: null }).eq('id', x.id); getFermer()(); return rendu(); } const q = window.prompt('En attente de qui ou de quoi ? (ex. signature d’Antoine)'); if (!q) return; await sb.from('taches').update({ attente: q.slice(0, 120) }).eq('id', x.id); getFermer()(); rendu(); } }, x.attente ? '▶ Reprendre (attendait : ' + x.attente + ')' : '⏳ En attente de…')),
     (x.documents || []).length ? el('p', { className: 'info', style: 'margin:4px 0' }, '📎 Documents : ' + x.documents.map((d) => d.nom + (d.drive ? ' (Mac + Drive)' : ' (Mac)')).join(', ')) : null,
     etatAgent);
 }
