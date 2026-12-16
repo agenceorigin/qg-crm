@@ -495,7 +495,7 @@ async function pageCrm() {
       actions(cf.telephone || c0.telephone, cf.email || c0.email, urlSite({ site: c0.site, email: cf.email || c0.email, facebook: cf.facebook || (cs.find((x) => x.facebook) || {}).facebook }), f.nom.split('·')[0].trim())); };
   const cartePers = (x) => el('div', { className: 'trombi', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
     membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 72) : imgOu(photos[x.photo], logoSociete(x), x, 72),
-    el('b', { className: 'trombi-nom' }, [x.prenom, x.nom].filter(Boolean).join(' ')),
+    el('b', { className: 'trombi-nom' }, nomCarte(x)),
     x.role ? el('span', { className: 'trombi-role' }, x.role) : null,
     x.societe ? el('span', { className: 'info' }, x.societe) : null,
     infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom, x.societe)), telsGroupe(x)),
@@ -537,7 +537,7 @@ async function pageCrm() {
     const carteChef = (x) => el('div', { className: 'trombi chef-pole', role: 'button', tabIndex: 0, onclick: () => fichePersonne(x, sections) },
       el('span', { className: 'chef-pole-titre', style: 'color:' + E.couleur }, x.role || 'Pôle à préciser'),
       membresGroupe(x) ? avatarsPersonne(x, photos[x.photo], 52) : imgOu(photos[x.photo], null, x, 52),
-      el('b', { className: 'trombi-nom' }, nomP(x)),
+      el('b', { className: 'trombi-nom' }, nomCarte(x)),
       infos(x.telephone, x.email, x.adresse, prochainRdv(clesRdv([x.prenom, x.nom].filter(Boolean).join(' '), x.nom)), telsGroupe(x)),
       actions(x.telephone || (telsGroupe(x)[0] || {}).tel, x.email, null, null));
     const idsChefs = new Set(chefs.map((x) => x.id));
@@ -1831,11 +1831,18 @@ async function pageAnnuaire() {
       el('div', { className: 'grille-trombi' }, vis.filter((p) => (p.groupe || 'Sans groupe') === g).map(carte)))) : el('p', { className: 'info' }, 'Personne ne correspond.')))];
 }
 // Fiches à plusieurs personnes (« Mauve, Alexandra et Céline ») : une bulle par personne, avec sa photo si elle a sa propre fiche.
+// Plusieurs personnes sur une carte (demande de Camille 16/12/2026 : « quand il y a 2 noms, mettre deux bulles ») :
+// « A, B et C », ou un nom complet dans Prénom + un autre dans Nom, ou deux « Prénom Nom » collés.
+const majMot = (s) => s.replace(/(^|[\s-])(\p{L})/gu, (a, b, c) => b + c.toUpperCase());
 function membresGroupe(x) {
-  const t = [x.prenom, x.nom].filter(Boolean).join(' ').replace(/\(.*?\)/g, '').split('·').pop();
-  const m = t.split(/\s*,\s*|\s+et\s+|\s*&\s*/i).map((s) => s.trim()).filter(Boolean);
+  const pr = String(x.prenom || '').trim(), no = String(x.nom || '').trim();
+  if (/\s/.test(pr) && /\s/.test(no) && !/[,&·]|\set\s/i.test(pr + ' ' + no)) return [majMot(pr), majMot(no)];
+  const t = [pr, no].filter(Boolean).join(' ').replace(/\(.*?\)/g, '').split('·').pop();
+  let m = t.split(/\s*,\s*|\s+et\s+|\s*&\s*/i).map((s) => s.trim()).filter(Boolean);
+  m = m.flatMap((s) => { const w = s.split(/\s+/); return w.length === 4 && w.every((v) => /^\p{Lu}/u.test(v)) ? [w.slice(0, 2).join(' '), w.slice(2).join(' ')] : [s]; });
   return m.length > 1 ? m : null;
 }
+const nomCarte = (x) => { const m = membresGroupe(x); return m ? (m.length > 1 ? m.slice(0, -1).join(', ') + ' et ' + m[m.length - 1] : m[0]) : [x.prenom, x.nom].filter(Boolean).join(' '); };
 function noterPortraits(liste, photos) {
   etat.portraits = (liste || []).filter((x) => x.photo && photos[x.photo] && !membresGroupe(x))
     .map((x) => ({ n: normNom([x.prenom, x.nom].filter(Boolean).join(' ').replace(/\(.*?\)/g, '').split('·').pop()), url: photos[x.photo] }));
