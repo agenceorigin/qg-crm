@@ -908,13 +908,13 @@ async function pageAccueil() {
   const EMO_T = { 'Tâche': '✏️', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
   const ouvrirJour = (x) => { if (x.action) return x.action();
     let fermer = () => {};
-    fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu), ...detailTache(x.texte)],
+    fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu, ESP_C[canon(x.ent)]), ...detailTache(x.texte)],
       x.id ? [el('button', { className: 'btn', onclick: () => { fermer(); terminerTache({ id: x.id, texte: x.texte, espace: x.ent }); } }, '✓ C’est fait')] : []); };
   const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
     x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
     el('button', { className: 'aj-corps', onclick: () => ouvrirJour(x) }, el('span', { className: 'aj-t' }, titreCourt(x.texte, 64)),
       x.d ? el('small', { className: x.d < auj ? 'rouge' : '' }, x.d < auj ? 'en retard' : jusqua(x.d)) : x.rdv ? el('small', {}, 'aujourd’hui') : null),
-    (() => { const G = gensCites(x.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })(),
+    (() => { const G = gensCites(x.texte, annu, ESP_C[canon(x.ent)]); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })(),
     x.qui === 'meline' ? avatarQuiL(x) : null);
   const avatarQuiL = (x) => el('span', { className: 'qui-av m', title: 'Méline s’en occupe' }, 'M');
   const nbVal = (aValider || []).length;
@@ -1063,11 +1063,11 @@ async function pageAccueilEquipe() {
   const duJour = duJourTout.filter((t) => fE === 'tout' || ent(t.espace) === fE);
   const ouvrir = (t) => { let fermer = () => {};
     fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp(t.espace), equipe: true }, titreLong(t.texte), (ent(t.espace) === 'oes' ? 'Ours en Scène' : 'Brasserie') + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
-      [barreTache({ id: t.id, texte: t.texte, documents: t.documents }, esp(t.espace), () => fermer), blocGens(t.texte, annu), ...detailTache(t.texte)], []); };
+      [barreTache({ id: t.id, texte: t.texte, documents: t.documents }, esp(t.espace), () => fermer), blocGens(t.texte, annu, esp(t.espace)), ...detailTache(t.texte)], []); };
   const ligne = (t) => el('div', { className: 'aj-tuile', style: '--c:' + vif(ent(t.espace)) },
     el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: (e) => terminerTache(t, () => { e.target.checked = false; }) }),
     el('button', { className: 'aj-corps', onclick: () => ouvrir(t) }, el('span', { className: 'aj-t' }, titreCourt(t.texte, 64)), t.echeance && t.echeance < auj ? el('small', { className: 'rouge' }, 'en retard') : null),
-    (() => { const G = gensCites(t.texte, annu); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : chip(ent(t.espace)); })());
+    (() => { const G = gensCites(t.texte, annu, esp(t.espace)); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : chip(ent(t.espace)); })());
   const carte = (k, nom) => el('button', { className: 'ent-carte' + (fE === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fE === k ? 'tout' : k; rendu(); } },
     el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(duJourTout.filter((t) => ent(t.espace) === k).length)), el('span', { className: 'ent-sous' }, jourVu === auj ? 'aujourd’hui' : 'ce jour-là'));
   const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500 }), date = el('input', { type: 'date', value: jourVu, style: 'max-width:170px' });
@@ -1164,12 +1164,16 @@ const logoSociete = (p) => { if (p.facebook) return 'https://graph.facebook.com/
   const site = String(p.site || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
   const d = site || (!MAILS_PERSO.test(p.email || '') ? (String(p.email || '').split('@')[1] || '').trim() : '');
   return d ? 'https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=128&url=' + encodeURIComponent('https://' + d) : null; }; // 404 si pas de logo → initiales
-function gensCites(texte, A) {
+// Tâche Brasserie : jamais les gens d'Ours en Scène (commissions, bénévoles, partenaires du festival) — demande de Camille, 17/12/2026.
+const ESP_BRASSERIE = (e) => ['brasserie', 'bc'].includes(e);
+function gensCites(texte, A, espace) {
   if (!A) return [];
+  const L = ESP_BRASSERIE(espace) ? A.L.filter((p) => SECTIONS_ENT(p.section || '', p.groupe) !== 'festival') : A.L;
+  const prenoms = {}; L.forEach((p) => { const k = normNom(p.prenom || ''); if (k) prenoms[k] = (prenoms[k] || 0) + 1; });
   const t = ' ' + normNom(texte) + ' ', mot = (k) => k.length >= 4 && t.includes(' ' + k + ' '), vus = new Set(), out = [];
-  for (const p of A.L) {
+  for (const p of L) {
     const plein = normNom([p.prenom, p.nom].filter(Boolean).join(' ')), pre = normNom(p.prenom || ''), soc = normNom(p.societe || '');
-    const ok = (p.prenom && mot(plein)) || (pre && A.prenoms[pre] === 1 && mot(pre)) || (!p.prenom && mot(normNom(p.nom || ''))) || (soc && mot(soc));
+    const ok = (p.prenom && mot(plein)) || (pre && prenoms[pre] === 1 && mot(pre)) || (!p.prenom && mot(normNom(p.nom || ''))) || (soc && mot(soc));
     if (ok && !vus.has(p.id)) { vus.add(p.id); out.push(p); }
   }
   return out.slice(0, 6);
@@ -1179,8 +1183,8 @@ function bulleGens(p, A, taille) {
   return url ? el('img', { className: 'avatar-photo', src: url, alt: '', title: [p.prenom, p.nom].filter(Boolean).join(' ') + (p.societe ? ' · ' + p.societe : ''), style: 'width:' + taille + 'px;height:' + taille + 'px;object-fit:cover;background:#fff', onerror: (e) => e.target.replaceWith(avatarPersonne(p, null, taille)) })
     : el('span', { title: [p.prenom, p.nom].filter(Boolean).join(' ') }, avatarPersonne(p, null, taille));
 }
-function blocGens(texte, A) {
-  const G = gensCites(texte, A); if (!G.length) return null;
+function blocGens(texte, A, espace) {
+  const G = gensCites(texte, A, espace); if (!G.length) return null;
   return el('section', { className: 'q-carte' }, el('h3', { style: 'margin:0 0 10px' }, '👥 Avec qui'),
     el('div', { className: 'pile', style: 'gap:10px' }, G.map((p) => el('button', { className: 'ligne', style: 'gap:12px;flex-wrap:nowrap;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit', onclick: () => { etat.annuaire = null; fichePersonne(p, [p.section].filter(Boolean)); } },
       bulleGens(p, A, 44), el('div', {}, el('b', {}, [p.prenom, p.nom].filter(Boolean).join(' ')), el('br'), el('span', { className: 'info' }, [p.role, p.societe].filter(Boolean).join(' · ') || p.groupe || ''))))),
@@ -3700,7 +3704,7 @@ function ouvrirTacheGlobale(t) {
   const esp = ['festival', 'oes'].includes(t.espace) ? 'festival' : ['brasserie', 'bc'].includes(t.espace) ? 'brasserie' : t.espace === 'ao' ? 'agence' : t.espace || null;
   let fermer = () => {};
   fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe() }, titreLong(t.texte), '✏️ Tâche' + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
-    [barreTache({ id: t.id, texte: t.texte }, esp, () => fermer), blocGens(t.texte, etat.annuaire), ...detailTache(t.texte)], []);
+    [barreTache({ id: t.id, texte: t.texte }, esp, () => fermer), blocGens(t.texte, etat.annuaire, esp), ...detailTache(t.texte)], []);
 }
 function barreRecherche() {
   const res = el('div', { className: 'rg-res', hidden: true });
