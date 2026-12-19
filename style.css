@@ -577,6 +577,7 @@ html.sombre .erreur{color:#F2A69B}
 .esp-onglets{display:flex;gap:6px;flex-wrap:wrap}
 .esp-onglet{border:0;background:#fff;border-radius:12px;padding:10px 14px;font:inherit;font-size:14px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;border:1px solid #ECE7E1}
 .esp-onglet.on{background:#7A4A2E;color:#fff;border-color:#7A4A2E}
+.esp-outil{background:#FAF7F3}
 .esp-pct{font-size:12px;opacity:.8;background:#00000012;border-radius:999px;padding:1px 7px}
 .esp-corps{display:flex;flex-direction:column;gap:12px}
 .rdv-notes{min-height:46vh;font-size:16px;line-height:1.55;padding:18px;border-radius:14px;border:1px solid #E5DED6;background:#fff;resize:vertical}

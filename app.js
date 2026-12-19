@@ -3849,7 +3849,9 @@ async function espaceClient(zone, f) {
   const choix = el('div', { className: 'svc-choix' }, Object.entries(SERVICES).map(([k, sv]) => el('button', { type: 'button', className: 'svc-puce' + (services.includes(k) ? ' on' : ''), onclick: () => sauverServices(services.includes(k) ? services.filter((x) => x !== k) : [...services, k]) }, sv.ic + ' ' + sv.nom)));
   const onglets = el('nav', { className: 'esp-onglets' },
     el('button', { type: 'button', className: 'esp-onglet' + (onglet === 'rdv' ? ' on' : ''), onclick: () => recharger('rdv') }, '📝 Rendez-vous'),
-    services.map((k) => { const a = avancement(k); return el('button', { type: 'button', className: 'esp-onglet' + (onglet === k ? ' on' : ''), onclick: () => recharger(k) }, SERVICES[k].ic + ' ' + SERVICES[k].nom, a != null ? el('span', { className: 'esp-pct' }, a + ' %') : null); }));
+    services.map((k) => { const a = avancement(k); return el('button', { type: 'button', className: 'esp-onglet' + (onglet === k ? ' on' : ''), onclick: () => recharger(k) }, SERVICES[k].ic + ' ' + SERVICES[k].nom, a != null ? el('span', { className: 'esp-pct' }, a + ' %') : null); }),
+    el('button', { type: 'button', className: 'esp-onglet esp-outil', title: 'Photos, vidéos et documents de ce client', onclick: () => ouvrirDossierFiche(f) }, '📁 Fichiers'),
+    el('button', { type: 'button', className: 'esp-onglet esp-outil', title: 'Notes, photos et vidéos libres sur ce client', onclick: () => pageCarnetDe({ cle: 'fiche:' + f.id, espace: f.espace }, f.nom, '📓 Carnet', [], []) }, '📓 Carnet'));
   let contenu;
   if (onglet === 'rdv' || !services.includes(onglet)) contenu = await vueRdv(f, T, recharger);
   else if (onglet === 'site') contenu = vuePlanning(f, T.filter((t) => t.service === 'site'), recharger);
