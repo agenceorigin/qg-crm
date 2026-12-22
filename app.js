@@ -797,7 +797,7 @@ function titreNet(t, n = 84) {
   if (x.length > n) { x = x.replace(/\s*\([^)]*\)/g, ''); const p = x.split(/(?<=[^.]{12})\. (?=[A-ZÉÀ])/)[0]; if (p.length < x.length) x = p.replace(/\.$/, ''); }
   if (x.length > n) { const m = x.match(/^(.{22,84}?)(?: : |, | – | — |; )/); if (m) x = m[1]; }
   if (x.length > n) x = x.slice(0, n).replace(/\s+\S*$/, '') + '…';
-  return x.charAt(0).toUpperCase() + x.slice(1);
+  return (x.charAt(0).toUpperCase() + x.slice(1)).replace(/« /g, '«\u00a0').replace(/ ([»:?!;])/g, '\u00a0$1');
 }
 const voirAutres = (n) => (n > 1 ? 'Voir les ' + n + ' autres' : 'Voir la dernière');
 const minT = (t) => (t.detail && t.detail.m) || minDe(t.texte);
@@ -899,7 +899,7 @@ async function pageAccueil() {
   const retMoi = ret.filter((t) => vraieT(t) && !t.attente && dansFiltre(t) && aMoi(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? 1 : -1)), attV = att.filter((t) => vraieT(t) && dansFiltre(t)), faites = faitesA.filter((t) => vraieT(t) && dansFiltre(t));
   const relL = aRelancerL(rel), choisi = etat.focus && moi.find((t) => t.id === etat.focus), un = jour === auj ? choisi || moi[0] : null, suite = moi.filter((t) => t !== un), reste = moi.reduce((a, t) => a + minT(t), 0);
   const allerJ = (d) => { etat.jourVu = d === auj ? null : d; etat.focus = null; rendu(); };
-  const D = (un && un.detail) || {}, qui = D.type === 'routine' ? null : (D.c || []).find((c) => c[2] || c[3]), nbv = etat.toutVoir ? 99 : 6;
+  const D = (un && un.detail) || {}, qui = D.type === 'routine' ? null : (D.c || []).find((c) => (c[2] || c[3]) && !(aMoi(un) && c[0].startsWith(eq ? 'Méline' : 'Camille'))), nbv = etat.toutVoir ? 99 : 6;
   const maintenant = un ? el('section', { className: 'une', 'data-e': canonE(un.espace) },
     el('p', {}, [nomEnt(un.espace), minT(un) ? duree(minT(un)) : null, D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : null].filter(Boolean).join(' · ')),
     el('h2', {}, el('button', { onclick: un.ouvrir || (() => ouvrirTache(un)) }, titreNet(un.texte, 110))),
