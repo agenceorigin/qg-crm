@@ -1509,3 +1509,4 @@ html.sombre .nv-note,html.sombre .gros,html.sombre .bs-j.on,html.sombre .tr b,ht
 .cq .zone>.barre:first-child,.cq .zone>.onglets:first-child{padding-top:34px}.cq .zone>.barre,.cq .zone>.onglets{padding-left:44px;padding-right:44px;background:none;border:0}
 .interrupteur.on{background:#1C6F5A}
 @media (max-width:760px){.mob{display:block}.cq .zone>.barre,.cq .zone>.onglets{padding-left:16px;padding-right:16px}.cq .zone>.barre:first-child,.cq .zone>.onglets:first-child{padding-top:max(18px,env(safe-area-inset-top))}.nv[data-n=plus]{font-size:12.5px}.une-a .leger svg{flex:none}}
+.abs{margin:8px 0 0;font-size:14.5px;line-height:1.45;color:var(--doux)}
