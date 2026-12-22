@@ -805,7 +805,7 @@ const debutT = (t) => { const m = String((t.detail && t.detail.h) || '').match(/
 const ordreT = (a, b) => debutT(a) - debutT(b) || ((a.detail && a.detail.p) || 2) - ((b.detail && b.detail.p) || 2) || ((a.detail && a.detail.o) || 900) - ((b.detail && b.detail.o) || 900);
 const nomEnt = (k) => ({ oes: 'Festival', bc: 'Brasserie', ao: 'Agence', ve: 'Veilleuse', perso: 'Perso' })[canonE(k)] || 'Perso';
 const telNet = (x) => String(x || '').replace(/[^\d+]/g, '');
-const vraieT = (t) => !/^🗑/.test(t.texte || '');
+const vraieT = (t) => !/^(🗑|↪)/u.test(t.texte || ''); // supprimées ou confiées à quelqu'un hors du QG : jamais comptées
 const passees = () => { try { const p = JSON.parse(localStorage.getItem('qg_passees') || '{}'); return p.j === aujLocal() ? p.l : []; } catch (e) { return []; } };
 const passer = (id) => { try { localStorage.setItem('qg_passees', JSON.stringify({ j: aujLocal(), l: passees().filter((x) => x !== id).concat(id) })); } catch (e) { /* rien */ } };
 const recuT = async (t) => { const { error } = await sb.from('taches').update({ attente: null, echeance: aujLocal() }).eq('id', t.id); if (error) return alerteErreur(error); rendu(); };
@@ -1012,7 +1012,7 @@ async function pageRetro() {
   }
 
   if (vue === 'historique') {
-    const Q = normNom(etat.histQ || ''), H = hist.concat(tout.filter((t) => t.faite && !hist.includes(t) && (jourDe(t) || '') > (hist.length ? '2026-12-22' : '2026-12-01'))).filter((t) => jourDe(t) && (!Q || normNom(t.texte + ' ' + responsable(t) + ' ' + ((t.detail && (t.detail.com + ' ' + (t.detail.res || ''))) || '')).includes(Q)));
+    const Q = normNom(etat.histQ || ''), H = hist.concat(tout.filter((t) => t.faite && !hist.includes(t) && (jourDe(t) || '') > (hist.length ? '2026-12-22' : '2026-12-01'))).filter((t) => jourDe(t) && jourDe(t) <= auj && (!Q || normNom(t.texte + ' ' + responsable(t) + ' ' + ((t.detail && (t.detail.com + ' ' + (t.detail.res || ''))) || '')).includes(Q)));
     const parJ = {}; H.forEach((t) => { const d = jourDe(t); (parJ[d] = parJ[d] || []).push(t); }); const J = Object.keys(parJ).sort().reverse(), parC = {}; H.forEach((t) => { const c = (t.detail && t.detail.com) || 'Autres'; parC[c] = (parC[c] || 0) + 1; }); const top = Object.entries(parC).sort((a, b) => b[1] - a[1]).slice(0, 6), nbV = etat.histTout ? 999 : 12;
     corps.push(el('section', { className: 'hi-h' }, el('p', {}, el('b', {}, String(H.length)), H.length > 1 ? 'actions terminées' : 'action terminée'), el('div', {}, top.map(([c, n]) => el('span', {}, emoCom(c) + ' ' + c, el('b', {}, String(n)))))),
       el('div', { className: 'mem-a' }, el('input', { type: 'search', className: 'hi-q', placeholder: 'Retrouver une action, une personne, un résultat…', value: etat.histQ || '', 'aria-label': 'Chercher dans l’historique', onchange: (e) => { etat.histQ = e.target.value; rendu(); } }), el('button', { className: 'mini-a', style: 'background:#FFF', onclick: () => copierBilan(H) }, 'Copier le bilan')),
