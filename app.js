@@ -754,339 +754,231 @@ function fenetreJour(d0, items) {
   dessiner();
   return fermer;
 }
+/* ---------- ma journée : accueil refait le 23/12/2026 (planning 2027 : une seule page pour Camille et l'équipe) ----------
+   taches.detail (jsonb) = { cle, com, dos, p, m, h, o, who, moi, et[], fin, rel[], docs[], c[], type, src, nrel, clos, etf[] } */
+const ESP_EQUIPE = ['festival', 'oes', 'brasserie', 'bc'];
+async function toutLire(faire) { // la base rend 1 000 lignes au plus : on lit page par page
+  const out = [];
+  for (let i = 0; ; i += 1000) { const { data, error } = await faire().range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) return out; }
+}
+const canonE = (k) => ({ festival: 'oes', oes: 'oes', ours: 'oes', brasserie: 'bc', bc: 'bc', agence: 'ao', clients: 'ao', ao: 'ao', veilleuse: 've', ve: 've' })[k] || (ENT[k] ? k : 'perso');
+const espLong = (k) => ({ oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' })[canonE(k)] || null;
+const minDe = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
+const duree = (m) => (m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min');
+const sansDuree = (t) => String(t || '').split('\n')[0].replace(/^(?:\d+ h(?: \d+)?|\d+ min) · /, '').replace(/^Passation Livie · /, '').trim();
+const decaler = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv-SE'); };
+const lundiDe = (d) => decaler(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
+const ouvreSuivant = (d) => { let x = decaler(d, 1); while ([0, 6].includes(new Date(x + 'T12:00:00').getDay())) x = decaler(x, 1); return x; };
+const aujLocal = () => new Date().toLocaleDateString('sv-SE');
+const responsable = (t) => (t.detail && t.detail.who) || (t.qui === 'meline' ? 'Méline Theveny' : t.qui === 'johanna' ? 'Johanna' : 'Camille');
+const aMoi = (t) => { const w = responsable(t); return vueEquipe() ? t.qui === 'meline' || /Méline/.test(w) : t.detail && t.detail.who ? /Camille/.test(w) && t.qui !== 'meline' : !t.qui; };
+
+function message(texte, action, nomAction) { // petit message en bas, avec « Annuler »
+  document.querySelectorAll('.msg-bas').forEach((x) => x.remove());
+  const n = el('div', { className: 'msg-bas', role: 'status' }, el('span', {}, texte), action ? el('button', { onclick: () => { n.remove(); action(); } }, nomAction || 'Annuler') : null);
+  document.body.append(n); setTimeout(() => n.remove(), 7000);
+}
+const majDetail = async (t, champs) => { const detail = Object.assign({}, t.detail || {}, champs); const { error } = await sb.from('taches').update({ detail }).eq('id', t.id); if (error) { alerteErreur(error); return false; } t.detail = detail; return true; };
+async function cocherTache(t) { // un clic = fait ; « Annuler » pendant 7 secondes
+  const { error } = await sb.from('taches').update({ faite: true, faite_le: new Date().toISOString(), faite_par: etat.prenom || null }).eq('id', t.id);
+  if (error) return alerteErreur(error);
+  await rendu(); message('✓ ' + titreCourt(sansDuree(t.texte), 60), async () => { await sb.from('taches').update({ faite: false, faite_le: null, faite_par: null }).eq('id', t.id); rendu(); });
+}
+async function reporterTache(t, d) {
+  const avant = t.echeance, champs = { echeance: d }; if (t.detail) champs.detail = Object.assign({}, t.detail, { deplace: true, h: '' });
+  const { error } = await sb.from('taches').update(champs).eq('id', t.id); if (error) return alerteErreur(error);
+  await rendu(); message('Reportée au ' + jourFr(d).toLowerCase(), async () => { await sb.from('taches').update({ echeance: avant, detail: t.detail || null }).eq('id', t.id); rendu(); });
+}
+
+// Bloc « comment faire » d'une tâche du planning : étapes à cocher, fini quand, qui appeler, dossiers, relances
+function blocMethode(t) {
+  const D = t.detail; if (!D) return null;
+  const tel = (x) => String(x || '').replace(/[^\d+]/g, ''), faits = D.etf || [];
+  const etape = (x, i) => { const ok = faits.includes(i);
+    const n = el('label', { className: 'mt-etape' + (ok ? ' ok' : '') }, el('input', { type: 'checkbox', checked: ok, onchange: async (e) => { const l = (t.detail.etf || []).filter((y) => y !== i); if (e.target.checked) l.push(i); n.classList.toggle('ok', e.target.checked); await majDetail(t, { etf: l }); } }), el('span', {}, x)); return n; };
+  return el('div', { className: 'mt' },
+    el('p', { className: 'mt-ligne' }, [D.com, D.dos && D.dos !== D.com ? D.dos : null].filter(Boolean).join(' › ')),
+    el('div', { className: 'mt-faits' }, el('span', {}, el('small', {}, 'Qui'), D.who || responsable(t)), D.h ? el('span', {}, el('small', {}, 'Quand'), D.h) : null, D.m ? el('span', {}, el('small', {}, 'Durée'), duree(D.m)) : null, D.p ? el('span', {}, el('small', {}, 'Priorité'), 'P' + D.p) : null),
+    (D.et || []).length ? el('section', {}, el('h3', {}, D.type === 'routine' ? 'À faire' : 'Comment faire'), (D.et || []).map(etape)) : null,
+    D.fin ? el('p', { className: 'mt-fin' }, el('b', {}, 'C’est fini quand : '), D.fin) : null,
+    (D.c || []).length ? el('section', {}, el('h3', {}, 'Qui contacter'), D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'mt-contact' },
+      el('div', {}, el('b', {}, nom), el('small', {}, role || ''), note ? el('small', {}, note) : null),
+      el('div', { className: 'mt-act' }, tl ? el('a', { href: 'tel:' + tel(tl) }, 'Appeler · ' + tl) : null, tl && /^(06|07|\+336|\+337)/.test(tel(tl)) ? el('a', { href: 'sms:' + tel(tl) }, 'SMS') : null, mail ? el('a', { href: 'mailto:' + mail }, 'Mail · ' + mail) : null, !tl && !mail ? el('small', {}, 'Contact à trouver') : null)))) : null,
+    (D.docs || []).length ? el('section', {}, el('h3', {}, 'Documents'), el('div', { className: 'mt-act' }, D.docs.map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, n + ' ↗')))) : null,
+    (D.rel || []).length ? el('section', {}, el('h3', {}, 'Relances si pas de réponse'), el('p', { style: 'margin:0' }, D.rel.map((r, i) => el('span', { className: 'mt-rel' + (i < (D.nrel || 0) || D.clos ? ' ok' : '') }, dateCourte(r))))) : null,
+    (D.maj || []).length ? el('section', {}, el('h3', {}, 'Reçu par mail'), D.maj.map((m) => el('p', { className: 'mt-maj' }, el('b', {}, dateCourte(m.le) + ' · '), m.quoi))) : null,
+    D.avant ? el('details', {}, el('summary', {}, 'Ce qui était noté avant'), texteRiche(D.avant)) : null);
+}
+function ouvrirTache(t) {
+  const esp = espLong(t.espace); let fermer = () => {};
+  const auj = aujLocal(), autre = el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { if (e.target.value) { fermer(); etat.page = etat.carnetDef.retour; reporterTache(t, e.target.value); } } });
+  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe(), sourceConnue: !!t.detail }, sansDuree(t.texte), (t.echeance ? jourFr(t.echeance) : 'Sans date') + (t.detail && t.detail.h ? ' · ' + t.detail.h : ''),
+    [t.faite ? null : barreTache({ id: t.id, texte: t.texte, qui: t.qui, attente: t.attente, documents: t.documents, detail: t.detail }, esp, () => fermer),
+      t.faite ? null : el('div', { className: 'ligne mt-report' }, el('span', { className: 'info' }, 'Reporter :'), el('button', { className: 'btn btn-l mini', onclick: () => { fermer(); reporterTache(t, ouvreSuivant(auj)); } }, 'Demain'), el('button', { className: 'btn btn-l mini', onclick: () => { fermer(); reporterTache(t, decaler(lundiDe(auj), 7)); } }, 'Lundi prochain'), autre),
+      blocMethode(t), t.detail && (t.detail.c || []).length ? null : blocGens(t.texte, etat.annuaire, esp), ...detailTache(t.texte)], []);
+}
+
+// Une ligne = heure · case · titre · durée. Rien d'autre : le reste s'ouvre au clic.
+function ligneTacheJ(t, o = {}) {
+  const auj = aujLocal(), k = canonE(t.espace), D = t.detail || {}, m = D.m || minDe(t.texte), qui = responsable(t);
+  return el('div', { className: 'tj' + (t.faite ? ' faite' : ''), style: '--c:' + vif(k) },
+    o.heure === false ? null : el('span', { className: 'tj-h' }, D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : ''),
+    el('input', { type: 'checkbox', checked: t.faite, 'aria-label': 'Fait : ' + sansDuree(t.texte).slice(0, 80), onchange: t.cocher || (async (e) => { if (e.target.checked) return cocherTache(t); await sb.from('taches').update({ faite: false, faite_le: null }).eq('id', t.id); rendu(); }) }),
+    el('button', { className: 'tj-t', onclick: t.ouvrir || (() => ouvrirTache(t)) }, el('span', {}, sansDuree(t.texte)),
+      el('small', {}, [ENT[k] ? ENT[k][0] : '', D.com, o.date && t.echeance ? (t.echeance < auj ? 'prévu le ' : '') + dateCourte(t.echeance) : null, o.qui ? qui : null, t.attente ? 'attend : ' + t.attente : null, (D.maj || []).length ? '✉ du nouveau' : null].filter(Boolean).join(' · '))),
+    m ? el('span', { className: 'tj-m' }, duree(m)) : null, o.actions || null);
+}
+const groupeJ = (titre, L, o, classe) => (L.length ? el('section', { className: 'gj ' + (classe || '') }, titre ? el('h3', {}, titre) : null, L.map((t) => ligneTacheJ(t, o))) : null);
+const pliJ = (cle, titre, contenu, ouvert) => el('details', { className: 'pli', open: (etat.plis || {})[cle] != null ? etat.plis[cle] : !!ouvert, ontoggle: (e) => { (etat.plis = etat.plis || {})[cle] = e.target.open; } }, el('summary', {}, titre), contenu);
+
 async function pageAccueil() {
-  await chargerReleves();
-  try { etat.etatValider = (await contenuQG('valider')).etat || {}; } catch (e) { etat.etatValider = {}; }
-  const R = etat.releves, auj = aujourdhui(), fin = ajouterJours(14);
-  const agenda = ((R.agenda && R.agenda.items) || []).filter((x) => x.d >= auj && x.d <= fin);
-  const parJour = {}; agenda.forEach((x) => (parJour[x.d] = parJour[x.d] || []).push(x));
-  const { data: taches } = await sb.from('taches').select('*').order('faite').order('echeance', { nullsFirst: false });
-  const { data: posts } = await sb.from('posts').select('id, jour, espace, client, reseau, sujet, publie').eq('publie', false).lte('jour', ajouterJours(7)).order('jour');
-  // éléments venus des relevés (devis, tâches auto) : cochés = une tâche « faite » au même texte, pour qu'ils restent cochés
-  const faitesTxt = new Set((taches || []).filter((t) => t.faite).map((t) => (t.texte || '').trim()));
-  const texteDevis = (d) => 'Relancer ' + d.num + ' · ' + d.client;
-  const devis = ((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= ajouterJours(10) && !faitesTxt.has(texteDevis(d)));
-  const { data: rappels } = await sb.from('rappels').select('id, texte, echeance, fiche_id, fiches(nom, espace)').eq('fait', false).lte('echeance', ajouterJours(7)).order('echeance');
-  const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500 });
-  const date = el('input', { type: 'date', style: 'max-width:170px' });
-  const ajouter = async () => { const t = champ.value.trim(); if (!t) return; const { error } = await sb.from('taches').insert({ texte: t, echeance: date.value || null }); if (error) return alerteErreur(error); rendu(); };
-  const ligneTache = (t) => el('label', { className: 'tache' + (t.faite ? ' faite' : '') },
-    el('input', { type: 'checkbox', checked: t.faite, style: 'width:auto', onchange: async (e) => { await sb.from('taches').update({ faite: e.target.checked }).eq('id', t.id); rendu(); } }),
-    el('span', { style: 'flex:1' }, t.texte), t.espace && chip(t.espace), t.echeance && el('span', { className: 'pastille ' + (!t.faite && t.echeance < auj ? 'retard' : 'froid') }, dateFr(t.echeance)));
-  const aFaire = (taches || []).filter((t) => !t.faite);
-  const enRetard = aFaire.filter((t) => t.echeance && t.echeance < auj).length;
-  const evtAuj = (parJour[auj] || []).length;
-  const tuile = (titre, n, classe, page) => el('button', { className: 'tuile carte-clic ' + (classe || ''), title: 'Ouvrir', onclick: typeof page === 'function' ? page : () => { etat.page = page; rendu(); } }, el('span', {}, titre), el('b', {}, String(n)));
-  const allerA = (id, filtre) => () => { if (filtre) { etat.filtrePrio = filtre; etat.toutAFaire = true; } const go = () => { const n = document.getElementById(id); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (filtre) rendu().then(() => setTimeout(go, 50)); else go(); };
-  // --- graphiques ---
-  const COUL = { rdv: '#7A4A2E', tache: '#B4486E', post: '#B8862F' };
-  const numsDevis = devis.map((d) => d.num).filter(Boolean);
-  const auto = ((R.taches_auto && R.taches_auto.items) || []).filter((t) => !faitesTxt.has((t.t || '').trim()) && !numsDevis.some((n) => (t.t || '').includes(n)));
-  const jours7 = [...Array(7)].map((_, i) => ajouterJours(i));
-  const semaine = jours7.map((d) => ({ d, rdv: (parJour[d] || []).length, tache: aFaire.filter((t) => t.echeance === d).length + auto.filter((t) => t.d === d).length, post: (posts || []).filter((p) => p.jour === d).length }));
-  const W = 300, H = 150, maxJ = Math.max(1, ...semaine.map((j) => j.rdv + j.tache + j.post)), lb = (W - 20) / 7;
-  const grapheSemaine = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'graphe', role: 'img', 'aria-label': 'Ma semaine : rendez-vous, tâches et posts par jour' },
-    semaine.map((j, i) => { let y = H - 22; const x = 10 + i * lb + lb * 0.2, w = lb * 0.6;
-      return [...['rdv', 'tache', 'post'].map((k) => { if (!j[k]) return null; const h = j[k] / maxJ * (H - 40); y -= h; return svgEl('rect', { x, y, width: w, height: Math.max(h - 1, 1), rx: 3, fill: COUL[k] }, svgEl('title', {}, jourFr(j.d) + ' : ' + j[k] + ' ' + ({ rdv: 'rendez-vous', tache: 'tâche(s)', post: 'post(s)' })[k])); }),
-        j.rdv + j.tache + j.post ? svgEl('text', { x: x + w / 2, y: y - 4, 'text-anchor': 'middle', class: 'graphe-texte' }, String(j.rdv + j.tache + j.post)) : null,
-        svgEl('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle', class: 'graphe-texte', 'font-weight': i ? 400 : 700 }, i ? new Date(j.d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '') : 'auj.')]; }));
-  const legende = (paires) => el('div', { className: 'legende' }, paires.map(([t, c]) => el('span', {}, el('i', { style: 'background:' + c }), t)));
-  const parEnt = {};
-  aFaire.forEach((t) => { const k = t.espace || 'perso'; parEnt[k] = (parEnt[k] || 0) + 1; });
-  auto.forEach((t) => { const k = t.e || 'perso'; parEnt[k] = (parEnt[k] || 0) + 1; });
-  const ents = Object.entries(parEnt).sort((a, b) => b[1] - a[1]).slice(0, 6), maxE = Math.max(1, ...ents.map(([, n]) => n));
-  const grapheEntites = ents.length ? el('div', { className: 'pile', style: 'gap:9px' }, ents.map(([k, n]) => { const e = ENT[k] || ENT.perso;
-    return el('div', { className: 'barre-h' }, el('span', {}, e[0]), el('div', {}, el('i', { style: 'width:' + Math.round(n / maxE * 100) + '%;background:' + e[2] })), el('b', {}, String(n))); })) : el('p', { className: 'info' }, 'Aucune tâche ouverte 🎉');
-  const { data: postsMois } = await sb.from('posts').select('publie').gte('jour', auj.slice(0, 8) + '01').lte('jour', auj.slice(0, 8) + '31');
-  const pub = (postsMois || []).filter((p) => p.publie).length, tot = (postsMois || []).length;
-  const r = 46, circ = 2 * Math.PI * r, part = tot ? pub / tot : 0;
-  const anneau = svgEl('svg', { viewBox: '0 0 120 120', class: 'graphe', style: 'max-width:150px;margin:6px auto 0', role: 'img', 'aria-label': pub + ' posts publiés sur ' + tot + ' ce mois-ci' },
-    svgEl('circle', { cx: 60, cy: 60, r, fill: 'none', class: 'anneau-fond', 'stroke-width': 14 }),
-    part > 0 && svgEl('circle', { cx: 60, cy: 60, r, fill: 'none', stroke: '#B8862F', 'stroke-width': 14, 'stroke-linecap': 'round', 'stroke-dasharray': (circ * part).toFixed(1) + ' ' + circ.toFixed(1), transform: 'rotate(-90 60 60)' }),
-    svgEl('text', { x: 60, y: 60, 'text-anchor': 'middle', class: 'anneau-chiffre' }, pub + '/' + tot),
-    svgEl('text', { x: 60, y: 78, 'text-anchor': 'middle', class: 'graphe-texte' }, 'publiés'));
-  const graphes = el('div', { className: 'graphes' },
-    bloc('Tâches par entité', String(aFaire.length + auto.length), grapheEntites),
-    el('button', { className: 'bloc blanc carte-clic', onclick: () => { etat.page = 'posts'; rendu(); } }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Posts du mois'), el('span', { className: 'info' }, 'voir →')), anneau));
-  // --- une seule liste « À faire », triée par priorité ---
-  const ouvrirDepuis = async (id) => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } };
-  const cocher = (fn) => el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: fn });
-  const cocherReleve = (texte, ent, d) => cocher(async (e) => { e.target.disabled = true;
-    let { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: ent || null, faite: true });
-    if (error) ({ error } = await sb.from('taches').insert({ texte, echeance: d || null, faite: true }));
-    if (error) { e.target.checked = false; e.target.disabled = false; return alerteErreur(error); } rendu(); });
-  const estDuJour = (x) => x.type === 'Tâche' ? !!(x.d && x.d <= auj) : x.p === 'urgent';
-  const elems = [
-    ...aFaire.map((t) => ({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, attente: t.attente, qui: t.qui, documents: t.documents, case: cocher((e) => terminerTache(t, () => { e.target.checked = false; })) })),
-    ...(rappels || []).map((r) => ({ type: 'Rappel', texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, ent: r.fiches && r.fiches.espace, d: r.echeance, action: () => ouvrirDepuis(r.fiche_id), case: cocher(async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); }) })),
-    ...devis.map((d) => ({ type: 'Devis', texte: texteDevis(d), ent: 'ao', d: d.fin, case: cocherReleve(texteDevis(d), 'ao', d.fin) })),
-    ...auto.map((t) => ({ type: 'Auto', texte: t.t, ent: t.e, d: t.d, case: cocherReleve(t.t, t.e, t.d) }))];
-  const ordreP = { urgent: 0, semaine: 1, plus_tard: 2 };
-  elems.forEach((x) => { x.p = niveauPrio(x.d); });
-  elems.sort((x, y) => ordreP[x.p] - ordreP[y.p] || (x.d || '9') .localeCompare(y.d || '9'));
-  const filtreP = etat.filtrePrio || 'tout';
-  // --- entités : une même clé pour Festival, Brasserie, Agence… ---
-  const CANON = { festival: 'oes', ours: 'oes', brasserie: 'bc', agence: 'ao', clients: 'ao' };
-  const canon = (k) => CANON[k] || (ENT[k] ? k : 'perso');
-  const filtreE = etat.filtreEnt || 'tout';
-  const visibles = elems.filter((x) => (filtreP === 'tout' || x.p === filtreP) && (filtreE === 'tout' || canon(x.ent) === filtreE));
-  const ORDRE_ENT = ['oes', 'bc', 'ao', 've', 'perso']; // sans le Charcutier
-  const recapEntites = ORDRE_ENT.map((k) => {
-    const its = elems.filter((x) => canon(x.ent) === k);
-    const rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
-    const pst = (posts || []).filter((p) => canon(p.espace) === k).length;
-    return { k, its, rdv, pst, urg: its.filter((x) => x.p === 'urgent').length, sem: its.filter((x) => x.p === 'semaine').length };
-  }).filter((r) => r.its.length || r.rdv || r.pst);
-  const ESPACE_DE = { oes: 'festival', bc: 'brasserie', ao: 'agence' };
-  const blocRecap = bloc('Récap par entité', filtreE !== 'tout' ? 'filtre : ' + ENT[filtreE][0] : 'clique pour filtrer',
-    recapEntites.length ? el('div', { className: 'recap-ent' }, recapEntites.map((r) => { const e = ENT[r.k];
-      return el('div', { className: 'carte recap-carte' + (filtreE === r.k ? ' actif' : ''), style: 'border-top:4px solid ' + e[2] },
-        el('div', { className: 'ligne', style: 'justify-content:space-between' }, chip(r.k), el('b', {}, r.its.length + ' à faire')),
-        el('div', { className: 'recap-chiffres' },
-          el('span', { className: r.urg ? 'retard' : '' }, el('b', {}, String(r.urg)), ' urgent'),
-          el('span', {}, el('b', {}, String(r.sem)), ' cette sem.'),
-          el('span', {}, el('b', {}, String(r.rdv)), ' RDV 7 j'),
-          el('span', {}, el('b', {}, String(r.pst)), ' posts 7 j')),
-        r.its.length ? el('ul', { className: 'recap-liste' }, r.its.slice(0, 3).map((x) => el('li', {}, x.texte, x.d ? el('span', { className: 'info' }, ' · ' + (x.d < auj ? 'en retard' : dateCourte(x.d))) : null))) : el('span', { className: 'info' }, 'Rien à faire 🎉'),
-        el('div', { className: 'ligne', style: 'gap:6px;flex-wrap:wrap' },
-          el('button', { className: 'btn btn-l mini', onclick: () => { etat.filtreEnt = filtreE === r.k ? 'tout' : r.k; etat.toutAFaire = true; rendu(); } }, filtreE === r.k ? 'Retirer le filtre' : 'Voir ses tâches'),
-          ESPACE_DE[r.k] ? el('button', { className: 'btn btn-l mini', onclick: () => { etat.page = 'espaces'; etat.espacePage = ESPACE_DE[r.k]; rendu(); } }, 'Ouvrir l’espace →') : null)); }))
-      : el('p', { className: 'info' }, 'Rien en cours pour l’instant.'));
-  const jusqua = (d) => { if (!d) return ''; const n = Math.round((new Date(d + 'T12:00:00') - new Date(auj + 'T12:00:00')) / 86400000);
-    return n < 0 ? 'en retard' : n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : 'avant le ' + new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  const fP = etat.filtrePrio && etat.filtrePrio !== 'tout' ? etat.filtrePrio : null;
-  const elemsF = elems.filter((x) => (!fP || x.p === fP) && (filtreE === 'tout' || canon(x.ent) === filtreE));
-  const visT = etat.toutAFaire ? elemsF : elemsF.slice(0, 11);
-  const blocAFaire = el('div', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'À faire'),
-      fP || filtreE !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtrePrio = 'tout'; etat.filtreEnt = 'tout'; rendu(); } }, [fP && (PRIOS[fP] || [''])[0], filtreE !== 'tout' && ENT[filtreE][0]].filter(Boolean).join(' · ') + ' · ' + elemsF.length + ' ✕') : el('span', { className: 'info' }, elems.length + ' en cours')),
-    el('p', { className: 'sous-maquette' }, 'Les plus urgentes en haut. Coche ce qui est fait.'),
-    el('div', { className: 'ligne ajout-tache' }, champ, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')),
-    el('div', { className: 'liste-faire' }, visT.map((x) => el('div', { className: 'faire' },
-      x.case || el('span', { className: 'case-vide', title: 'Repérée automatiquement (' + x.type + ')' }),
-      el('div', { style: 'flex:1;min-width:0' }, el('button', { className: 'lien-prio', onclick: () => ouvrirJour(x) }, titreCourt(x.texte, 90)),
-        x.d ? el('span', { className: 'faire-date' + (x.p === 'urgent' ? ' urgente' : '') }, jusqua(x.d)) : null),
-      x.ent ? chip(x.ent) : null))),
-    elemsF.length > 11 ? el('button', { className: 'lien-plus', onclick: () => { etat.toutAFaire = !etat.toutAFaire; rendu(); } }, etat.toutAFaire ? 'Réduire' : 'Voir tout (' + elemsF.length + ')') : null);
-  const jours7b = [...Array(7)].map((_, i) => ajouterJours(i)), parJ = jours7b.map((d) => (parJour[d] || []).length), mxJ = Math.max(1, ...parJ);
-  const bloc7 = el('div', { className: 'bloc blanc carte-maquette', id: 'sept-jours' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('h3', { className: 'titre-maquette' }, 'Tes 7 prochains jours'), el('span', { className: 'info' }, R.agenda && R.agenda.source === 'Google Agenda' ? 'depuis ton Google Agenda' : luLe({ lu: R.agenda && R.agenda.__lu }))),
-    el('div', { className: 'sept' }, jours7b.map((d, i) => el('div', { className: 'sept-col' }, el('span', { className: 'sept-n' }, parJ[i] ? String(parJ[i]) : ''),
-      el('div', { className: 'sept-barre' + (parJ[i] ? ' pleine' : ''), style: 'height:' + (parJ[i] ? 18 + parJ[i] / mxJ * 30 : 6) + 'px' }),
-      el('span', { className: 'sept-j' + (i ? '' : ' auj') }, i ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '').replace(/^./, (c) => c.toUpperCase()) : 'Auj.')))),
-    el('div', { className: 'liste-jours' }, jours7b.filter((d) => (parJour[d] || []).length).map((d) => { const dt = new Date(d + 'T12:00:00');
-      return el('div', { className: 'jour-ligne' }, el('div', { className: 'date-tuile' }, el('span', {}, d === auj ? 'Auj.' : d === ajouterJours(1) ? 'Demain' : dt.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '').replace(/^./, (c) => c.toUpperCase())), el('b', {}, String(dt.getDate()))),
-        el('div', { className: 'pile', style: 'gap:8px;flex:1;min-width:0' }, parJour[d].map((x) => el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap;align-items:flex-start' },
-          el('i', { className: 'point', style: 'margin-top:6px;background:' + (ENT[x.e] || ENT.perso)[2] }), el('span', { className: 'info', style: 'width:58px;flex:none' }, x.h ? x.h.replace(':', ' h ') : 'journée'), el('a', { style: 'flex:1;color:inherit;text-decoration:none', href: 'https://calendar.google.com/calendar/r/day/' + d.replace(/-/g, '/'), target: '_blank', rel: 'noopener', title: 'Ouvrir ce jour dans Google Agenda' }, x.t), chip(x.e))))); })),
-    !jours7b.some((d) => (parJour[d] || []).length) ? el('p', { className: 'info' }, 'Rien dans les 7 prochains jours.') : null,
-    el('div', { className: 'ligne', style: 'gap:6px' }, ['oes', 'bc', 'ao', 'cn', 've'].map((e) => chip(e))));
-  const calItems = agenda.map((x) => ({ d: x.d, h: x.h, t: x.t, ent: x.e }));
-  const prios = elems.filter((x) => x.p === 'urgent').map((x) => ({ texte: x.texte, ent: x.ent, quand: x.d ? (x.d < auj ? 'en retard' : dateCourte(x.d)) : '', action: x.action }));
-  (parJour[auj] || []).forEach((x) => prios.push({ texte: (x.h ? x.h + ' · ' : '') + x.t, ent: x.e, quand: 'aujourd’hui' }));
-  const fil = await chargerFil(7);
-  const { data: aValider } = await sb.from('demandes').select('id, espace, texte, cree_le').eq('statut', 'a_valider').order('cree_le', { ascending: false });
-  // cartes par activité : 4 chiffres, rien d'autre
-  const CARTES = [['oes', 'Festival', 'festival'], ['bc', 'Brasserie', 'brasserie'], ['ao', 'Agence', 'agence'], ['perso', 'Perso', null]];
-  const fEnt = etat.filtreEnt || 'tout';
-  // « aujourd’hui » = tâches datées d’aujourd’hui ou en retard (le rétroplanning est chargé jour par jour, demande de Camille 15/12/2026)
-  const cartes = el('div', { className: 'ent-cartes' }, CARTES.map(([k, nom, esp]) => {
-    const its = elems.filter((x) => canon(x.ent) === k && estDuJour(x)), ret = its.filter((x) => x.d && x.d < auj).length;
-    const val = (aValider || []).filter((d) => canon(d.espace) === k).length, rdv = agenda.filter((x) => canon(x.e) === k && x.d <= ajouterJours(7)).length;
-    return el('button', { className: 'ent-carte' + (fEnt === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fEnt === k ? 'tout' : k; rendu(); } },
-      el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(its.length)), el('span', { className: 'ent-sous' }, 'aujourd’hui'),
-      el('span', { className: 'ent-mini' }, ret ? el('em', { className: 'rouge' }, ret + ' en retard') : null, val ? el('em', {}, val + ' à valider') : null, rdv ? el('em', {}, rdv + ' RDV') : null));
-  }));
-  // liste du jour : tâches en retard + 2 jours, une ligne courte chacune, détail au clic.
-  // Les rendez-vous du calendrier n'y figurent pas (demande de Camille, 12/12/2026) : ils restent dans le calendrier à côté.
-  // jour affiché : aujourd'hui par défaut, ou le jour choisi (flèches ‹ › ou clic dans le calendrier)
-  const jourVu = etat.jourCal && etat.jourCal >= auj ? etat.jourCal : auj;
-  const allerJour = (d) => { etat.jourCal = d === auj ? null : d; const a = new Date(auj + 'T12:00:00'), b = new Date(d + 'T12:00:00'); etat.moisDecal = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); rendu(); };
-  const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
-  const duJour = elems.filter((x) => jourVu === auj ? estDuJour(x) : x.type === 'Tâche' && x.d === jourVu).filter((x) => fEnt === 'tout' || canon(x.ent) === fEnt);
-  const faitesJ = (taches || []).filter((t) => faitDuJour(t, jourVu) && (fEnt === 'tout' || canon(t.espace) === fEnt));
-  const annu = await chargerAnnuaire().catch(() => null);
-  const EMO_T = { 'Tâche': '✏️', 'Rappel': '🔔', 'Devis': '💶', 'Auto': '⚙️' }, ESP_C = { oes: 'festival', bc: 'brasserie', ao: 'agence', ve: 'veilleuse' };
-  const ouvrirJour = (x) => { if (x.action) return x.action();
-    let fermer = () => {};
-    fermer = pageCarnetDe({ cle: x.id ? 'tache:' + x.id : 'jour:' + cleSure(x.texte).slice(0, 90), espace: ESP_C[canon(x.ent)] || null, sourceConnue: /\n\nSource : /.test(x.texte || '') }, titreLong(x.texte), (x.rdv ? '📅 Rendez-vous' : (EMO_T[x.type] || '•') + ' ' + (x.type || '')) + (x.d ? ' · ' + (x.d < auj ? 'en retard' : jusqua(x.d)) : ''), [x.id ? barreTache(x, ESP_C[canon(x.ent)] || null, () => fermer) : null, blocGens(x.texte, annu, ESP_C[canon(x.ent)]), ...detailTache(x.texte)],
-      x.id ? [el('button', { className: 'btn', onclick: () => { fermer(); terminerTache({ id: x.id, texte: x.texte, espace: x.ent }); } }, '✓ C’est fait')] : []); };
-  const ligneJour = (x) => el('div', { className: 'aj-tuile', style: '--c:' + vif(canon(x.ent)) },
-    x.case || el('span', { className: 'aj-case' }, x.rdv ? '📅' : ''),
-    el('button', { className: 'aj-corps', onclick: () => ouvrirJour(x) }, el('span', { className: 'aj-t' }, titreCourt(x.texte, 64)),
-      x.d ? el('small', { className: x.d < auj ? 'rouge' : '' }, x.d < auj ? 'en retard' : jusqua(x.d)) : x.rdv ? el('small', {}, 'aujourd’hui') : null),
-    (() => { const G = gensCites(x.texte, annu, ESP_C[canon(x.ent)]); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : el('span', { className: 'aj-emo' }, x.rdv ? '📅' : EMO_T[x.type] || '•'); })(),
-    x.qui === 'meline' ? avatarQuiL(x) : null);
-  const avatarQuiL = (x) => el('span', { className: 'qui-av m', title: 'Méline s’en occupe' }, 'M');
-  const nbVal = (aValider || []).length;
-  // temps total de la journée, lu dans « 30 min · … » / « 1 h 15 · … » en tête des tâches du rétroplanning
-  const minutes = (t) => { const m = String(t || '').match(/^(?:(\d+) h(?: (\d+))?|(\d+) min) · /); return m ? (m[3] ? +m[3] : +m[1] * 60 + (+m[2] || 0)) : 0; };
-  const totMin = duJour.filter((x) => !(x.d && x.d < auj)).reduce((a, x) => a + minutes(x.texte), 0);
-  const tempsJour = totMin ? (totMin >= 60 ? Math.floor(totMin / 60) + ' h' + (totMin % 60 ? ' ' + String(totMin % 60).padStart(2, '0') : '') : totMin + ' min') + ' prévues' : '';
+  const auj = aujLocal(), eq = vueEquipe(), jour = etat.jourVu && /^\d{4}/.test(etat.jourVu) ? etat.jourVu : auj, lundi = lundiDe(jour), dim = decaler(lundi, 6), vueJ = etat.vueJ || 'jour';
+  if (!eq) await chargerReleves();
+  const base = () => { const q = sb.from('taches').select('*'); return eq ? q.in('espace', ESP_EQUIPE) : q; };
+  const bornes = [lundi < auj ? lundi : auj, dim > auj ? dim : auj];
+  const [sem, ret, att, faitesA, rel, rap, val, que] = await Promise.all([
+    toutLire(() => base().gte('echeance', bornes[0]).lte('echeance', bornes[1]).order('id')),
+    toutLire(() => base().eq('faite', false).lt('echeance', auj).order('id')),
+    toutLire(() => base().eq('faite', false).not('attente', 'is', null).order('id')),
+    toutLire(() => base().eq('faite', true).gte('faite_le', new Date(jour + 'T00:00:00').toISOString()).lt('faite_le', new Date(decaler(jour, 1) + 'T00:00:00').toISOString()).order('id')),
+    toutLire(() => base().not('detail', 'is', null).gte('echeance', decaler(auj, -90)).lte('echeance', auj).order('id')).catch(() => []),
+    eq ? [] : sb.from('rappels').select('id, texte, echeance, fiche_id, fiches(nom, espace)').eq('fait', false).lte('echeance', auj).then((r) => r.data || []),
+    eq ? [] : sb.from('demandes').select('id').eq('statut', 'a_valider').then((r) => r.data || []),
+    eq ? [] : sb.from('questions').select('id, echeance').in('statut', ['a_poser', 'posee']).then((r) => (r.data || []).filter((q) => !q.echeance || q.echeance <= decaler(auj, 7)))]);
+  chargerAnnuaire().catch(() => null);
+  const R = etat.releves || {}, vrai = (t) => !/^🗑/.test(t.texte || ''), fE = etat.filtreEnt || 'tout', dansF = (t) => fE === 'tout' || canonE(t.espace) === fE;
+  const uniques = (L) => [...new Map(L.map((t) => [t.id, t])).values()].filter(vrai);
+  // rappels de fiches, devis et tâches repérées : mêmes lignes que les autres
+  const extra = [];
+  if (!eq) {
+    const cocherReleve = (texte, espace, d) => async (e) => { e.target.disabled = true; const { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: espace || null, faite: true, faite_le: new Date().toISOString() }); if (error) alerteErreur(error); rendu(); };
+    rap.forEach((r) => extra.push({ id: 'r' + r.id, texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, espace: r.fiches && r.fiches.espace, echeance: r.echeance, cocher: async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); },
+      ouvrir: async () => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', r.fiche_id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } } }));
+    const autoL = [...((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= auj).map((d) => ['Relancer ' + d.num + ' · ' + d.client, 'ao', d.fin]), ...((R.taches_auto && R.taches_auto.items) || []).filter((t) => t.d && t.d <= auj).map((t) => [t.t, t.e, t.d])];
+    if (autoL.length) { const { data: deja } = await sb.from('taches').select('texte').eq('faite', true).in('texte', autoL.map((x) => x[0]).slice(0, 60)); const vus = new Set((deja || []).map((x) => (x.texte || '').trim()));
+      autoL.filter((x) => !vus.has((x[0] || '').trim())).forEach(([texte, espace, d], i) => extra.push({ id: 'a' + i, texte, espace, echeance: d, cocher: cocherReleve(texte, espace, d), ouvrir: () => {} })); }
+  }
+  const debut = (t) => { const m = String((t.detail && t.detail.h) || '').match(/^(\d+) h(?: (\d+))?/); return m ? +m[1] * 60 + (+m[2] || 0) : 1e4; };
+  const S = uniques(sem), ordre = (a, b) => debut(a) - debut(b) || ((a.detail && a.detail.o) || 900) - ((b.detail && b.detail.o) || 900) || ((a.detail && a.detail.p) || 2) - ((b.detail && b.detail.p) || 2);
+  const duJour = S.filter((t) => t.echeance === jour && !t.faite && !t.attente && dansF(t)).concat(jour === auj ? extra.filter(dansF).map((x) => x) : []);
+  const miennes = duJour.filter((t) => aMoi(t)).sort(ordre), autres = duJour.filter((t) => !aMoi(t)).sort((a, b) => responsable(a).localeCompare(responsable(b), 'fr'));
+  retards = uniques(ret).filter((t) => !t.attente && dansF(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? -1 : 1)), retMoi = retards.filter(aMoi), retAutres = retards.filter((t) => !aMoi(t));
+  const faites = uniques(faitesA).filter(dansF);
+  // relances : tâche faite sans réponse, ou tâche confiée à quelqu'un et pas encore faite
+  const aRelancer = uniques(rel).filter((t) => { const D = t.detail, i = D.nrel || 0; return !D.clos && (D.rel || [])[i] && D.rel[i] <= auj && (t.faite || !aMoi(t)) && dansF(t); }).sort((a, b) => a.detail.rel[a.detail.nrel || 0].localeCompare(b.detail.rel[b.detail.nrel || 0]));
+  const min = (t) => (t.detail && t.detail.m) || minDe(t.texte), somme = (L) => L.reduce((a, t) => a + min(t), 0);
+  const matin = miennes.filter((t) => t.detail && t.detail.h && parseInt(t.detail.h, 10) < 13), aprem = miennes.filter((t) => t.detail && t.detail.h && parseInt(t.detail.h, 10) >= 13), libre = miennes.filter((t) => !(t.detail && t.detail.h));
 
-  // ----- tableau de bord du jour (15/12/2026) : Maintenant, jauge, retards, échéances, en attente, qui fait quoi, agents, Méline, soir -----
-  const fQui = etat.filtreQui || 'tout';
-  const quiDe = (x) => x.qui === 'meline' ? 'meline' : 'camille';
-  const parQui = (x) => fQui === 'tout' || quiDe(x) === fQui;
-  const actifsJ = duJour.filter((x) => !x.attente && parQui(x));
-  const retards = jourVu === auj ? actifsJ.filter((x) => x.d && x.d < auj) : [];
-  const duJourN = actifsJ.filter((x) => !retards.includes(x));
-  const enAttente = elems.filter((x) => x.attente && parQui(x));
-  const faitesV = faitesJ.filter((t) => fQui === 'tout' || (t.qui === 'meline' ? 'meline' : 'camille') === fQui);
-  const maintenant = duJourN[0] || retards[0] || null;
-  const reporter = async (x, d) => { await sb.from('taches').update({ echeance: d }).eq('id', x.id); rendu(); };
-  const supprimerT = async (x) => { if (!window.confirm('Supprimer « ' + titreCourt(x.texte, 70) + ' » ?\n(Elle reste dans l’historique pour les agents.)')) return; await sb.from('taches').update({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + x.texte).slice(0, 500) }).eq('id', x.id); rendu(); };
-  const demain = jourOuvre(auj, 1);
-  const avatarQui = (x) => x.type === 'Tâche' ? el('span', { className: 'qui-av' + (quiDe(x) === 'meline' ? ' m' : ''), title: quiDe(x) === 'meline' ? 'Méline' : 'Camille' }, quiDe(x) === 'meline' ? 'M' : 'CA') : null;
-  // 2. jauge
-  const nbFaitesJ = faitesV.length, nbTot = nbFaitesJ + duJourN.length + retards.length;
-  const restMin = duJourN.concat(retards).reduce((a, x) => a + minutes(x.texte), 0);
-  const jauge = nbTot ? el('div', { className: 'jauge-jour' }, el('div', { className: 'jauge-barre' }, el('span', { style: 'width:' + Math.round(nbFaitesJ / nbTot * 100) + '%' })),
-    el('small', {}, nbFaitesJ + ' faite' + (nbFaitesJ > 1 ? 's' : '') + ' sur ' + nbTot + (restMin ? ' · ' + (restMin >= 60 ? Math.floor(restMin / 60) + ' h' + (restMin % 60 ? ' ' + String(restMin % 60).padStart(2, '0') : '') : restMin + ' min') + ' restantes' : ''))) : null;
-  // 4. échéances obligatoires (« avant le JJ/MM/AAAA » dans le texte, à moins de 60 jours)
-  const limites = (taches || []).filter((t) => !t.faite).map((t) => { const m = String(t.texte).match(/avant le (\d{2})\/(\d{2})\/(\d{4})/i); return m ? { t, lim: m[3] + '-' + m[2] + '-' + m[1] } : null; })
-    .filter((o) => o && o.lim >= auj && (new Date(o.lim) - new Date(auj)) / 86400000 <= 60).sort((a, b) => a.lim.localeCompare(b.lim));
-  const blocLimites = jourVu === auj && limites.length ? el('div', { className: 'bandeau-limite' }, limites.slice(0, 3).map((o) => { const j = Math.round((new Date(o.lim) - new Date(auj)) / 86400000);
-    return el('button', { className: 'limite' + (j <= 15 ? ' rouge' : ''), onclick: () => ouvrirJour({ id: o.t.id, type: 'Tâche', texte: o.t.texte, ent: o.t.espace, d: o.t.echeance }) }, '⏰ ' + titreCourt(o.t.texte.replace(/^\d+ (?:h(?: \d+)?|min) · /, ''), 70), el('b', {}, 'avant le ' + new Date(o.lim + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' · ' + (j === 0 ? 'aujourd’hui' : 'dans ' + j + ' j'))); })) : null;
-  // 1. Maintenant
-  const blocMaintenant = maintenant ? el('div', { className: 'maintenant', style: '--c:' + vif(canon(maintenant.ent)) },
-    el('small', {}, maintenant === retards[0] && !duJourN.length ? '⚠️ Maintenant · en retard' : '👉 Maintenant'),
-    el('button', { className: 'mn-titre', onclick: () => ouvrirJour(maintenant) }, titreCourt(maintenant.texte, 130)),
-    el('div', { className: 'ligne', style: 'gap:8px;flex-wrap:wrap' },
-      maintenant.id ? el('button', { className: 'btn', onclick: () => terminerTache({ id: maintenant.id, texte: maintenant.texte, espace: ESP_C[canon(maintenant.ent)] || maintenant.ent, documents: maintenant.documents }) }, '✓ Fait') : null,
-      el('button', { className: 'btn btn-l', onclick: () => { const pr = promptDe(maintenant.texte), ti = titreLong(maintenant.texte); window.open('https://claude.ai/new?q=' + encodeURIComponent((pr || ti) + (pr ? '\n\n(Tâche : ' + ti + ')' : '')), '_blank', 'noopener'); } }, '▶ Faire avec Claude'),
-      el('button', { className: 'btn btn-l', onclick: () => ouvrirJour(maintenant) }, 'Détails'),
-      maintenant.id ? el('button', { className: 'btn btn-l', onclick: () => reporter(maintenant, demain) }, 'Demain')
-        : null)) : null;
-  // 3. retards
-  const ligneRetard = (x) => el('div', { className: 'retard-ligne' }, ligneJour(x), x.id ? el('div', { className: 'retard-actions' },
-    el('button', { className: 'mini-b', onclick: () => reporter(x, auj) }, 'Aujourd’hui'), el('button', { className: 'mini-b', onclick: () => reporter(x, demain) }, 'Demain'), el('button', { className: 'mini-b', title: 'Supprimer', onclick: () => supprimerT(x) }, '🗑')) : null);
-  const blocRetards = retards.length ? el('details', { className: 'groupe-retard', open: true }, el('summary', {}, '⚠️ En retard (' + retards.length + ')'), el('div', { className: 'aj-liste' }, retards.map(ligneRetard))) : null;
-  // 5. en attente
-  const blocAttente = enAttente.length ? el('details', { className: 'groupe-attente' }, el('summary', {}, '⏳ En attente de quelqu’un (' + enAttente.length + ')'),
-    el('div', { className: 'aj-liste' }, enAttente.map((x) => el('div', { className: 'retard-ligne' }, ligneJour(x), el('div', { className: 'retard-actions' }, el('span', { className: 'info' }, 'attend : ' + x.attente),
-      el('button', { className: 'mini-b', onclick: async () => { await sb.from('taches').update({ attente: null, echeance: auj }).eq('id', x.id); rendu(); } }, 'Reçu, je reprends')))))) : null;
-  // 6. réponses d'agents dans la liste
-  const blocAgents = jourVu === auj && (aValider || []).length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, (aValider || []).slice(0, 3).map((d) => el('div', { className: 'aj-tuile', style: '--c:#B4486E' },
-    el('span', { className: 'aj-case' }, '🤖'), el('button', { className: 'aj-corps', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, el('span', { className: 'aj-t' }, 'À valider · ' + titreCourt(String(d.texte || '').replace(/\[tâche [^\]]+\]/g, ''), 60)), el('small', {}, 'réponse d’agent prête'))))) : null;
-  // 7. qui fait quoi
-  const filtresQui = el('div', { className: 'ligne', style: 'gap:6px;margin:6px 0 2px' }, [['tout', 'Tout'], ['camille', 'Mes tâches'], ['meline', 'Méline']].map(([k, l]) =>
-    el('button', { className: 'filtre' + (fQui === k ? ' actif' : ''), onclick: () => { etat.filtreQui = k; rendu(); } }, l)));
-  // 8. fil de Méline aujourd'hui
-  const faitesMeline = (taches || []).filter((t) => t.faite && t.faite_par === 'Méline' && t.faite_le && new Date(t.faite_le).toLocaleDateString('sv-SE') === auj);
-  const blocMeline = jourVu === auj && faitesMeline.length ? el('div', { className: 'fil-meline' }, el('b', {}, '🟢 Méline aujourd’hui'),
-    el('ul', {}, faitesMeline.slice(0, 3).map((t) => el('li', {}, '✅ ' + titreCourt(t.texte, 70))), faitesMeline.length > 3 ? el('li', { className: 'info' }, '+ ' + (faitesMeline.length - 3) + ' autres') : null)) : null;
-  // 9. le soir : récap + préparer demain
-  const heure = new Date().getHours();
-  const restants = duJourN.concat(retards).filter((x) => x.id);
-  const blocSoir = jourVu === auj && heure >= 18 ? el('div', { className: 'soir' }, el('b', {}, '🌙 Ce soir'), el('span', {}, ' ' + nbFaitesJ + ' faite' + (nbFaitesJ > 1 ? 's' : '') + ' · ' + restants.length + ' restante' + (restants.length > 1 ? 's' : '') + ' · ' + elems.filter((x) => x.d === demain).length + ' prévue' + (elems.filter((x) => x.d === demain).length > 1 ? 's' : '') + ' demain'),
-    restants.length ? el('button', { className: 'btn btn-l mini', onclick: async () => { if (!window.confirm('Reporter les ' + restants.length + ' tâche(s) restante(s) à ' + (new Date(demain + 'T12:00:00').getDay() === 1 ? 'lundi' : 'demain') + ' ?')) return; for (const x of restants) await sb.from('taches').update({ echeance: demain }).eq('id', x.id); rendu(); } }, 'Préparer demain : tout reporter') : null) : null;
-  const listeJour = el('section', { className: 'bloc blanc carte-maquette', id: 'a-faire' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' }, el('div', { className: 'ligne', style: 'gap:8px;align-items:center;flex-wrap:nowrap' },
-        el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour précédent', disabled: jourVu <= auj, onclick: () => allerJour(jourOuvre(jourVu, -1) < auj ? auj : jourOuvre(jourVu, -1)) }, '‹'),
-        el('h3', { className: 'titre-maquette', style: 'margin:0' }, (jourVu === auj ? 'Aujourd’hui' : new Date(jourVu + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())) + (fEnt === 'tout' ? '' : ' · ' + (ENT[fEnt] || ENT.perso)[0])),
-        el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour suivant', onclick: () => allerJour(jourOuvre(jourVu, 1)) }, '›'),
-        jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
-      fEnt !== 'tout' ? el('button', { className: 'filtre actif', onclick: () => { etat.filtreEnt = 'tout'; rendu(); } }, 'Tout voir ✕') : el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' + (tempsJour ? ' · ' + tempsJour : '') : '')),
-    nbVal ? el('button', { className: 'bandeau-valider', onclick: () => { etat.page = 'valider'; rendu(); window.scrollTo(0, 0); } }, '✓ ' + nbVal + ' réponse' + (nbVal > 1 ? 's' : '') + ' d’agents à valider', el('span', {}, '→')) : null,
-    blocSoir, blocLimites, jauge, filtresQui, blocMaintenant,
-    duJourN.filter((x) => x !== maintenant).length ? el('div', { className: 'aj-liste' }, duJourN.filter((x) => x !== maintenant).map(ligneJour)) : (!maintenant ? el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.') : null),
-    blocRetards, blocAgents, blocAttente, blocMeline,
-    faitesV.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, faitesV.map((t) => ligneFaite(t, () => ouvrirJour({ id: t.id, type: 'Tâche', texte: t.texte, ent: t.espace, d: t.echeance, documents: t.documents })))) : null,
-    el('details', { className: 'plus-details' }, el('summary', {}, 'Les jours suivants (' + (elemsF.length - duJour.length) + ') et ajouter une tâche'), blocAFaire));
-  return [el('main', {}, el('div', { className: 'tableau large' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
-    cartes,
-    el('div', { className: 'deux-col' }, el('div', { className: 'col' }, listeJour), el('div', { className: 'col' }, blocCalendrierMois((R.agenda && R.agenda.items) || [], auj))),
-    await blocQuestionsJour(),
-    el('details', { className: 'plus-details', open: !!etat.detailsOuverts, ontoggle: (e) => { etat.detailsOuverts = e.target.open; } },
-      el('summary', {}, 'Plus : nouveautés, tri des mails, bilan, graphiques'),
-      blocNouveautes(fil), blocTri(R.tri, auj), blocBilan(R.bilan, auj), blocRecap, graphes)))];
+  // ----- bandeau de la semaine : on change de jour en un clic -----
+  const jours = [...Array(7)].map((_, i) => decaler(lundi, i)), chargeJ = (d) => S.filter((t) => t.echeance === d && aMoi(t) && dansF(t));
+  const allerJ = (d) => { etat.jourVu = d === auj ? null : d; if (vueJ === 'relances') etat.vueJ = 'jour'; rendu(); };
+  const bandeau = el('div', { className: 'bsem' }, el('button', { className: 'bsem-f', 'aria-label': 'Semaine précédente', onclick: () => allerJ(decaler(lundi, -7)) }, '‹'),
+    jours.filter((d, i) => i < 5 || chargeJ(d).length || d === jour || d === auj).map((d) => { const L = chargeJ(d), ouv = L.filter((t) => !t.faite), m = somme(ouv);
+      return el('button', { className: 'bsem-j' + (d === jour ? ' sel' : '') + (d === auj ? ' auj' : ''), 'aria-pressed': String(d === jour), onclick: () => allerJ(d) }, el('small', {}, d === auj ? 'auj.' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')), el('b', {}, String(+d.slice(8))), el('span', {}, m ? duree(m) : L.length && !ouv.length ? '✓' : '–')); }),
+    el('button', { className: 'bsem-f', 'aria-label': 'Semaine suivante', onclick: () => allerJ(decaler(lundi, 7)) }, '›'));
+
+  // ----- les vues -----
+  const vues = [['jour', jour === auj ? 'Aujourd’hui' : 'Ce jour'], ['semaine', 'Semaine'], ['relances', 'Relances' + (aRelancer.length ? ' (' + aRelancer.length + ')' : '')], ['equipe', eq ? 'Toute l’équipe' : 'Les autres']];
+  const ents = eq ? ['oes', 'bc'] : ['oes', 'bc', 'ao', 'perso'];
+  const choix = el('div', { className: 'jv' }, el('div', { className: 'jv-vues', role: 'tablist' }, vues.map(([k, l]) => el('button', { role: 'tab', 'aria-selected': String(vueJ === k), className: vueJ === k ? 'on' : '', onclick: () => { etat.vueJ = k; rendu(); } }, l))),
+    el('div', { className: 'jv-ent' }, [['tout', 'Tout'], ...ents.map((k) => [k, ENT[k][0]])].map(([k, l]) => el('button', { className: fE === k ? 'on' : '', style: k === 'tout' ? '' : '--c:' + vif(k), onclick: () => { etat.filtreEnt = k; rendu(); } }, k === 'tout' ? null : el('i', {}), l))));
+
+  const boutonsRetard = (t) => el('span', { className: 'tj-act' }, el('button', { onclick: () => reporterTache(t, auj) }, 'Aujourd’hui'), el('button', { onclick: () => reporterTache(t, ouvreSuivant(auj)) }, 'Demain'));
+  const toutReporter = async () => { if (!window.confirm('Remettre ces ' + retMoi.length + ' tâches en retard à ' + jourFr(ouvreSuivant(auj)).toLowerCase() + ' ?')) return; for (const t of retMoi) await sb.from('taches').update({ echeance: ouvreSuivant(auj) }).eq('id', t.id); rendu(); };
+  const nTot = miennes.length + faites.length, rdvJ = eq ? [] : ((R.agenda && R.agenda.items) || []).filter((x) => x.d === jour).sort((a, b) => ((a.h || '') < (b.h || '') ? -1 : 1));
+  let corps;
+  if (vueJ === 'semaine') corps = el('div', { className: 'vsem' }, jours.slice(0, 5).concat(jours.slice(5).filter((d) => chargeJ(d).length)).map((d) => { const L = chargeJ(d).sort(ordre), o = L.filter((t) => !t.faite);
+    return el('section', { className: d === auj ? 'auj' : '' }, el('button', { className: 'vsem-t', onclick: () => { etat.vueJ = 'jour'; allerJ(d); } }, el('b', {}, jourFr(d).replace(/ \S+$/, '')), el('small', {}, o.length ? o.length + ' tâche' + (o.length > 1 ? 's' : '') + ' · ' + duree(somme(o)) : 'rien')),
+      L.map((t) => el('button', { className: 'vsem-l' + (t.faite ? ' faite' : ''), style: '--c:' + vif(canonE(t.espace)), onclick: () => ouvrirTache(t) }, el('span', {}, sansDuree(t.texte)), el('small', {}, min(t) ? duree(min(t)) : '')))); }));
+  else if (vueJ === 'relances') corps = aRelancer.length ? el('div', {}, el('p', { className: 'info', style: 'margin:0 0 12px' }, 'Demandes parties sans réponse, et tâches confiées à quelqu’un. « Relancé » fait passer à la relance suivante.'), aRelancer.map((t) => { const D = t.detail, i = D.nrel || 0, c = (D.c || [])[0];
+    return ligneTacheJ(t, { heure: false, qui: true, actions: el('span', { className: 'tj-act' }, el('small', {}, 'relance ' + (i + 1) + ' sur ' + D.rel.length + ' · ' + dateCourte(D.rel[i])), c && c[2] ? el('a', { href: 'tel:' + c[2].replace(/[^\d+]/g, '') }, 'Appeler') : null, c && c[3] ? el('a', { href: 'mailto:' + c[3] }, 'Mail') : null,
+      el('button', { onclick: async () => { if (await majDetail(t, { nrel: i + 1 })) rendu(); } }, 'Relancé'), el('button', { className: 'ok', onclick: async () => { if (await majDetail(t, { clos: true })) rendu(); } }, 'Réponse reçue')) }); })) : el('p', { className: 'vide-j' }, 'Aucune relance à faire.');
+  else if (vueJ === 'equipe') { const par = {}; S.filter((t) => !t.faite && dansF(t) && !aMoi(t)).concat(retAutres.filter((t) => t.echeance < bornes[0])).forEach((t) => { const p = responsable(t); (par[p] = par[p] || []).push(t); });
+    corps = Object.keys(par).length ? el('div', { className: 'veq' }, Object.entries(par).sort((a, b) => b[1].length - a[1].length).map(([p, L]) => el('section', {}, el('h3', {}, p, el('small', {}, L.length + ' cette semaine')), L.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true }))))) : el('p', { className: 'vide-j' }, 'Personne d’autre n’a de tâche cette semaine.'); }
+  else corps = el('div', { className: 'vj' }, el('div', {},
+      nTot ? el('div', { className: 'avance' }, el('div', {}, el('span', { style: 'width:' + Math.round(faites.length / nTot * 100) + '%' })), el('small', {}, faites.length + ' faite' + (faites.length > 1 ? 's' : '') + ' sur ' + nTot + (somme(miennes) ? ' · reste ' + duree(somme(miennes)) : ''))) : null,
+      groupeJ('Matin', matin, {}), groupeJ('Après-midi', aprem, {}), groupeJ(matin.length || aprem.length ? 'Quand tu peux' : '', libre, { heure: false }),
+      !miennes.length ? el('p', { className: 'vide-j' }, faites.length ? 'Tout est fait pour ce jour.' : 'Rien de prévu ce jour-là.') : null,
+      jour === auj && retMoi.length ? pliJ('retard', 'En retard · ' + retMoi.length, el('div', {}, el('button', { className: 'btn btn-l mini', style: 'margin:4px 0 8px', onclick: toutReporter }, 'Tout remettre à ' + jourFr(ouvreSuivant(auj)).split(' ')[0].toLowerCase()), retMoi.map((t) => ligneTacheJ(t, { heure: false, date: true, actions: boutonsRetard(t) }))), retMoi.length < 6) : null,
+      att.filter((t) => vrai(t) && dansF(t)).length ? pliJ('attente', 'En attente de quelqu’un · ' + att.filter((t) => vrai(t) && dansF(t)).length, el('div', {}, att.filter((t) => vrai(t) && dansF(t)).map((t) => ligneTacheJ(t, { heure: false, actions: el('span', { className: 'tj-act' }, el('button', { onclick: async () => { await sb.from('taches').update({ attente: null, echeance: auj }).eq('id', t.id); rendu(); } }, 'Reçu, je reprends')) })))) : null,
+      autres.length ? pliJ('autres', 'Ce que font les autres ce jour · ' + autres.length, el('div', {}, autres.map((t) => ligneTacheJ(t, { heure: false, qui: true })))) : null,
+      faites.length ? pliJ('faites', 'Fait · ' + faites.length, el('div', {}, faites.map((t) => ligneTacheJ(t, { heure: false })))) : null),
+    el('aside', {},
+      eq ? null : el('section', { className: 'cote' }, el('h3', {}, 'Rendez-vous'), rdvJ.length ? rdvJ.map((x) => el('a', { className: 'cote-l', href: x.lien || 'https://calendar.google.com/calendar/r/day/' + jour.replace(/-/g, '/'), target: '_blank', rel: 'noopener' }, el('b', {}, x.h ? x.h.replace(':', ' h ') : 'Journée'), el('span', {}, x.t))) : el('p', { className: 'info' }, 'Aucun rendez-vous.')),
+      (() => { const L = [[aRelancer.length, 'relance' + (aRelancer.length > 1 ? 's' : '') + ' à faire', () => { etat.vueJ = 'relances'; rendu(); }], [val.length, 'réponse' + (val.length > 1 ? 's' : '') + ' à valider', () => aller('valider')], [que.length, 'question' + (que.length > 1 ? 's' : '') + ' à poser', () => aller('questions')]].filter((x) => x[0]);
+        return L.length ? el('section', { className: 'cote' }, el('h3', {}, 'À traiter'), L.map(([n, l, f]) => el('button', { className: 'cote-l', onclick: f }, el('b', {}, String(n)), el('span', {}, l), el('i', {}, '›')))) : null; })(),
+      (() => { const M = S.filter((t) => aMoi(t) && t.echeance >= lundi && t.echeance <= dim), f = somme(M.filter((t) => canonE(t.espace) === 'oes')), b = somme(M.filter((t) => canonE(t.espace) === 'bc')), T = f + b; if (!T) return null;
+        return el('section', { className: 'cote' }, el('h3', {}, 'Heures de la semaine'), el('div', { className: 'part' }, el('span', { style: 'flex:' + (f || 0.01) + ';background:' + vif('oes') }), el('span', { style: 'flex:' + (b || 0.01) + ';background:' + vif('bc') })),
+          el('p', { className: 'part-t' }, el('span', {}, 'Festival ', el('b', {}, duree(f)), ' · ' + Math.round(f / T * 100) + ' %'), el('span', {}, 'Brasserie ', el('b', {}, duree(b)), ' · ' + Math.round(b / T * 100) + ' %')), eq ? null : el('p', { className: 'info', style: 'margin:0' }, 'Repère du contrat : 70 % festival, 30 % brasserie.')); })()));
+
+  // ----- ajouter -----
+  const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500, 'aria-label': 'Nouvelle tâche' }), quand = el('input', { type: 'date', value: jour < auj ? auj : jour, 'aria-label': 'Date' });
+  const quel = el('select', { 'aria-label': 'Pour' }, ents.map((k) => el('option', { value: espLong(k) || '', selected: fE === k }, ENT[k][0])));
+  const ajouter = async (e) => { e.preventDefault(); const t = champ.value.trim(); if (!t) return champ.focus(); const { error } = await sb.from('taches').insert(Object.assign({ texte: t, echeance: quand.value || null, espace: quel.value || null }, eq && !etat.apercu ? { qui: 'meline' } : {})); if (error) return alerteErreur(error); rendu(); };
+  return [el('main', {}, el('div', { className: 'tableau large journee' },
+    el('header', { className: 'jtete' }, el('div', {}, el('h1', {}, jourFr(jour)), el('p', { className: 'info' }, jour === auj ? 'Bonjour ' + (etat.apercu ? 'Méline' : etat.prenom || '') : el('button', { className: 'lien-plus', style: 'margin:0;padding:0', onclick: () => allerJ(auj) }, 'Revenir à aujourd’hui'))),
+      el('form', { className: 'jajout', onsubmit: ajouter }, champ, quel, quand, el('button', { className: 'btn', type: 'submit' }, 'Ajouter'))),
+    bandeau, choix, corps))];
 }
 
-// Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
-function avecLiens(texte) {
-  const t = String(texte || ''), out = []; let i = 0; const re = /https:\/\/[^\s<>"')\]]+/g; let m;
-  while ((m = re.exec(t))) { if (m.index > i) out.push(enRiche(t.slice(i, m.index))); let u = m[0].replace(/[.,;:!?»]+$/, '');
-    let nom = 'lien'; try { const h = new URL(u).hostname; nom = /docs\.google|drive\.google/.test(h) ? 'Drive' : /mail\.google/.test(h) ? 'Gmail' : /notion/.test(h) ? 'Notion' : /canva/.test(h) ? 'Canva' : /calendar\.google/.test(h) ? 'Agenda' : /abby/.test(h) ? 'Abby' : /claude\.ai/.test(h) ? 'Claude' : h.replace(/^www\./, ''); } catch (e) {}
-    out.push(el('a', { href: u, target: '_blank', rel: 'noopener', className: 'lien-doc', title: u }, '↗ Ouvrir · ' + nom)); i = m.index + u.length; }
-  if (i < t.length) out.push(enRiche(t.slice(i)));
-  return out;
+/* ---------- rétroplanning : l'année par mois et par dossier ---------- */
+async function pageRetro() {
+  const eq = vueEquipe(), auj = aujLocal(), ent = etat.retroEnt || 'oes', noms = { oes: 'Ours en Scène', bc: 'Brasserie Caquot' };
+  const T = (await toutLire(() => sb.from('taches').select('*').in('espace', ent === 'oes' ? ['festival', 'oes'] : ['brasserie', 'bc']).gte('echeance', '2026-12-01').lte('echeance', '2027-12-31').order('id'))).filter((t) => !/^🗑/.test(t.texte || ''));
+  const moisL = [...Array(13)].map((_, i) => { const d = new Date(2026, 11 + i, 1, 12); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }), mois = etat.retroMois || (auj.slice(0, 7) > '2027-12' ? '2027-12' : auj.slice(0, 7));
+  const min = (t) => (t.detail && t.detail.m) || minDe(t.texte), h = moisL.map((m) => { const L = T.filter((t) => t.echeance.slice(0, 7) === m && aMoi(t)); return { m, tot: L.reduce((a, t) => a + min(t), 0), fait: L.filter((t) => t.faite).reduce((a, t) => a + min(t), 0) }; }), mx = Math.max(60, ...h.map((x) => x.tot));
+  const q = normNom(etat.retroQ || ''), quiF = etat.retroQui || 'tout', L = T.filter((t) => (q ? normNom(t.texte + ' ' + responsable(t) + ' ' + ((t.detail && t.detail.dos) || '')).includes(q) : t.echeance.slice(0, 7) === mois) && (quiF === 'tout' || (quiF === 'moi' ? aMoi(t) : !aMoi(t))));
+  const routines = L.filter((t) => t.detail && t.detail.type === 'routine'), par = {}; L.filter((t) => !routines.includes(t)).forEach((t) => { const c = (t.detail && t.detail.com) || 'Autres tâches'; (par[c] = par[c] || []).push(t); });
+  const nomM = (m) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
+  const champ = el('input', { type: 'search', placeholder: 'Chercher dans l’année', value: etat.retroQ || '', onchange: (e) => { etat.retroQ = e.target.value; rendu(); } });
+  return [el('main', {}, el('div', { className: 'tableau large journee' },
+    el('header', { className: 'jtete' }, el('div', {}, el('h1', {}, 'Rétroplanning 2027'), el('p', { className: 'info' }, noms[ent] + ' · ' + T.filter((t) => t.faite).length + ' tâches faites sur ' + T.length)), !eq && proprio() ? el('button', { className: 'btn btn-l', onclick: () => aller('importer') }, 'Charger le planning') : null),
+    el('div', { className: 'jv' }, el('div', { className: 'jv-vues' }, Object.entries(noms).map(([k, l]) => el('button', { className: ent === k ? 'on' : '', onclick: () => { etat.retroEnt = k; rendu(); } }, l))),
+      el('div', { className: 'jv-ent' }, [['tout', 'Tout le monde'], ['moi', 'Mes tâches'], ['autres', 'Les autres']].map(([k, l]) => el('button', { className: quiF === k ? 'on' : '', onclick: () => { etat.retroQui = k; rendu(); } }, l)), champ)),
+    el('div', { className: 'rmois', style: '--c:' + vif(ent) }, h.map((x) => el('button', { className: x.m === mois && !q ? 'on' : '', title: nomM(x.m) + ' : ' + duree(x.tot), onclick: () => { etat.retroMois = x.m; etat.retroQ = ''; rendu(); } }, el('small', {}, x.tot ? Math.round(x.tot / 60) + ' h' : ''), el('span', { style: 'height:' + Math.max(3, Math.round(x.tot / mx * 88)) + 'px' }, el('i', { style: 'height:' + (x.tot ? Math.round(x.fait / x.tot * 100) : 0) + '%' })), el('b', {}, new Date(x.m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''))))),
+    el('p', { className: 'info', style: 'margin:-4px 0 14px' }, (eq ? 'Heures de Méline' : 'Tes heures') + ' par mois ; la partie foncée est déjà faite.'),
+    el('h2', { className: 'rtitre' }, q ? L.length + ' résultat' + (L.length > 1 ? 's' : '') : nomM(mois)),
+    Object.keys(par).length ? Object.entries(par).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([c, l]) => pliJ('r' + ent + c, el('span', {}, c, el('small', {}, l.filter((t) => t.faite).length + '/' + l.length)), el('div', {}, l.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true, qui: true }))), !!q || Object.keys(par).length < 4)) : el('p', { className: 'vide-j' }, 'Rien pour ce mois.'),
+    routines.length ? pliJ('routines', el('span', {}, 'Routines', el('small', {}, String(routines.length))), el('div', {}, routines.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true })))) : null))];
 }
 
-/* ---------- panneau latéral (détail au clic) et texte mis en forme ---------- */
-function panneau(titre, surTitre, contenu, pied) {
-  const echap = (e) => { if (e.key === 'Escape') fermer(); };
-  const fermer = () => { v.remove(); document.removeEventListener('keydown', echap); };
-  const v = el('div', { className: 'pn-voile', onclick: (e) => { if (e.target === v) fermer(); } },
-    el('aside', { className: 'pn', role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
-      el('div', { className: 'pn-tete' }, el('div', { style: 'flex:1;min-width:0' }, surTitre ? el('div', { className: 'pn-sur' }, surTitre) : null, el('h2', {}, titre)),
-        el('button', { className: 'pn-x', 'aria-label': 'Fermer', onclick: fermer }, '✕')),
-      el('div', { className: 'pn-corps' }, contenu),
-      pied ? el('div', { className: 'pn-pied' }, pied) : null));
-  document.addEventListener('keydown', echap); document.body.append(v);
-  return fermer;
+/* ---------- charger le planning (fichier « Planning 2027 pour le QG.json ») : aperçu d'abord, rien n'est supprimé ---------- */
+function preparerImport(F, T, notes) { // renvoie ce qui sera ajouté, mis à jour, masqué
+  const parCle = new Map(T.filter((t) => t.detail && t.detail.cle).map((t) => [t.detail.cle, t])), pris = new Set(), ajout = [], maj = [], cache = [];
+  F.taches.forEach((n) => { const { garde, cle, ...ligne } = n; ligne.detail = Object.assign({}, n.detail, { cle });
+    let t = parCle.get(cle) || (garde && T.find((x) => x.id.startsWith(garde) && !(x.detail && x.detail.cle)));
+    if (!t) return ajout.push(ligne);
+    pris.add(t.id); if (t.faite || (t.detail && t.detail.deplace)) return;
+    if (!t.detail) ligne.detail.avant = t.texte; else ['avant', 'nrel', 'clos', 'etf', 'maj'].forEach((k) => { if (t.detail[k] != null) ligne.detail[k] = t.detail[k]; });
+    if (t.qui && !ligne.qui) ligne.qui = t.qui;
+    maj.push({ id: t.id, champs: ligne }); });
+  T.forEach((t) => { if (pris.has(t.id) || t.faite || t.detail || t.attente || (t.documents || []).length || notes.has('tache:' + t.id)) return;
+    if (ESP_EQUIPE.includes(t.espace) && t.echeance && t.echeance >= F.depuis && /^(\d+ h|\d+ min)/.test(t.texte) && !/Salon du mariage|Revue du mois Ours/.test(t.texte)) cache.push(t); });
+  return { ajout, maj, cache };
 }
-const MAJ_TITRE = /^[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,}$/u;
-function texteRiche(t) {
-  const src = String(t || '').trim().replace(/\n(?=\s*(✅|🔎|👉))/g, '\n\n');
-  if (!src) return null;
-  return el('div', { className: 'riche' }, src.split(/\n\s*\n/).map((b) => {
-    const lignes = b.split('\n'); let titre = null;
-    if (MAJ_TITRE.test(lignes[0].trim())) { const s = lignes.shift().trim().toLowerCase(); titre = s.charAt(0).toUpperCase() + s.slice(1); }
-    else { const m = lignes[0].match(/^\s*(✅|🔎|👉)\s*([^:«]{2,30}):\s*(.*)$/); if (m) { titre = m[1] + ' ' + m[2].trim(); lignes[0] = m[3]; } }
-    const items = []; let liste = null;
-    lignes.forEach((l) => { const s = l.trim(); if (!s) return;
-      if (/^[-•·]\s+/.test(s)) { if (!liste) { liste = el('ul', {}); items.push(liste); } liste.append(el('li', {}, avecLiens(s.replace(/^[-•·]\s+/, '')))); }
-      else { liste = null; items.push(el('p', {}, avecLiens(s))); } });
-    return el('section', { className: 'riche-bloc' }, titre ? el('h4', {}, titre) : null, items);
-  }));
+async function pageImporter() {
+  const suivi = el('p', { className: 'info', role: 'status' }), zone = el('div', {});
+  const lire = async (fichier) => { zone.replaceChildren(); suivi.textContent = 'Lecture…';
+    let F; try { F = JSON.parse(await fichier.text()); } catch (e) { F = null; }
+    if (!F || F.qg !== 'pilotage' || !Array.isArray(F.taches)) { suivi.textContent = 'Ce n’est pas le bon fichier. Choisis « Planning 2027 pour le QG.json ».'; return; }
+    const T = await toutLire(() => sb.from('taches').select('*').order('id')), C = await toutLire(() => sb.from('carnet').select('cle, notes, medias').order('cle'));
+    const P = preparerImport(F, T, new Set(C.filter((c) => (c.notes || '').trim() || (c.medias || []).length).map((c) => c.cle)));
+    suivi.textContent = '';
+    const go = el('button', { className: 'btn', onclick: async () => { go.disabled = true; let n = 0; const tot = P.ajout.length + P.maj.length + P.cache.length, dire = () => { suivi.textContent = 'Chargement… ' + n + ' sur ' + tot; };
+      try {
+        for (let i = 0; i < P.ajout.length; i += 200) { const l = P.ajout.slice(i, i + 200); const { error } = await sb.from('taches').insert(l); if (error) throw error; n += l.length; dire(); }
+        const lot = async (L, f) => { for (let i = 0; i < L.length; i += 8) { const r = await Promise.all(L.slice(i, i + 8).map(f)); const x = r.find((y) => y.error); if (x) throw x.error; n += r.length; dire(); } };
+        await lot(P.maj, (m) => sb.from('taches').update(m.champs).eq('id', m.id));
+        await lot(P.cache, (t) => sb.from('taches').update({ faite: true, texte: ('🗑 Remplacée par le planning du 22/12 · ' + t.texte).slice(0, 500), detail: { remplacee: true, avant: t.texte } }).eq('id', t.id));
+        zone.replaceChildren(el('p', { className: 'vide-j' }, 'Planning chargé.'), el('button', { className: 'btn', onclick: () => aller('accueil') }, 'Voir ma journée')); suivi.textContent = '';
+      } catch (e) { alerteErreur(e); suivi.textContent = 'Arrêté à ' + n + ' sur ' + tot + '. Choisis le fichier à nouveau : ce qui est déjà chargé ne sera pas mis en double.'; go.remove(); } } }, 'Charger le planning');
+    zone.replaceChildren(el('div', { className: 'imp' }, [[P.ajout.length, 'tâches ajoutées'], [P.maj.length, 'tâches mises à jour'], [P.cache.length, 'anciennes tâches remplacées (masquées, récupérables)'], [T.filter((t) => t.faite).length, 'tâches déjà faites, conservées']].map(([a, b]) => el('p', {}, el('b', {}, String(a)), ' ' + b))), P.ajout.length + P.maj.length + P.cache.length ? go : el('p', { className: 'info' }, 'Tout est déjà à jour.')); };
+  return [el('main', {}, el('div', { className: 'tableau journee' }, el('h1', {}, 'Charger le planning 2027'), el('p', {}, 'Choisis « Planning 2027 pour le QG.json » dans Bureau › OURS EN SCENE 2027 › Camille › Reunion Antoine 22-12-2026. Tu vois d’abord ce qui va changer.'),
+    el('input', { type: 'file', accept: '.json,application/json', onchange: (e) => e.target.files[0] && lire(e.target.files[0]) }), suivi, zone))];
 }
-const apercu = (t, n = 150) => { const s = String(t || '').replace(/(^|\n)\s*[-•]\s+/g, ' ').replace(/(✅|🔎|👉)\s*[^:]{2,30}:\s*/g, '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-function prochainPassage() { const d = new Date(); return d.getHours() < 8 || (d.getHours() === 8 && d.getMinutes() < 37) ? 'ce matin à 8 h 37' : 'demain matin à 8 h 37'; }
-const initiales = (n) => String(n || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).map((m) => m[0]).join('').slice(0, 2).toUpperCase();
-async function demandeAgent(texte, espace) {
-  const { data, error } = await sb.from('demandes').insert({ texte: texte.slice(0, 3900), espace: ['agence', 'festival', 'brasserie', 'veilleuse', 'perso'].includes(espace) ? espace : null }).select('id').single();
-  if (error) { alerteErreur(error); return null; } return data.id;
-}
-
-// Accueil de l'équipe (Méline) : les tâches Festival et Brasserie du jour, flèches ‹ ›, mêmes boutons que Camille.
-async function pageAccueilEquipe() {
-  const auj = aujourdhui();
-  const { data: tout } = await sb.from('taches').select('*').in('espace', ['festival', 'oes', 'brasserie', 'bc']).order('echeance', { nullsFirst: false });
-  const T = (tout || []).filter((t) => !t.faite), annu = await chargerAnnuaire().catch(() => null);
-  const ent = (e) => (['festival', 'oes'].includes(e) ? 'oes' : 'bc'), esp = (e) => (ent(e) === 'oes' ? 'festival' : 'brasserie');
-  const jourVu = etat.jourCal && etat.jourCal >= auj ? etat.jourCal : auj;
-  const jourOuvre = (d, sens) => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + sens); } while (x.getDay() === 0 || x.getDay() === 6); return x.toISOString().slice(0, 10); };
-  const allerJour = (d) => { etat.jourCal = d === auj ? null : d; rendu(); };
-  const fE = etat.filtreEnt === 'oes' || etat.filtreEnt === 'bc' ? etat.filtreEnt : 'tout';
-  const duJourTout = T.filter((t) => (jourVu === auj ? t.echeance && t.echeance <= auj : t.echeance === jourVu));
-  const duJour = duJourTout.filter((t) => fE === 'tout' || ent(t.espace) === fE);
-  const ouvrir = (t) => { let fermer = () => {};
-    fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp(t.espace), equipe: true }, titreLong(t.texte), (ent(t.espace) === 'oes' ? 'Ours en Scène' : 'Brasserie') + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
-      [barreTache({ id: t.id, texte: t.texte, documents: t.documents }, esp(t.espace), () => fermer), blocGens(t.texte, annu, esp(t.espace)), ...detailTache(t.texte)], []); };
-  const ligne = (t) => el('div', { className: 'aj-tuile', style: '--c:' + vif(ent(t.espace)) },
-    el('input', { type: 'checkbox', style: 'width:auto', 'aria-label': 'Fait', onchange: (e) => terminerTache(t, () => { e.target.checked = false; }) }),
-    el('button', { className: 'aj-corps', onclick: () => ouvrir(t) }, el('span', { className: 'aj-t' }, titreCourt(t.texte, 64)), t.echeance && t.echeance < auj ? el('small', { className: 'rouge' }, 'en retard') : null),
-    (() => { const G = gensCites(t.texte, annu, esp(t.espace)); return G.length ? el('span', { className: 'ligne', style: 'gap:2px;flex-wrap:nowrap;flex:none' }, G.slice(0, 3).map((p) => bulleGens(p, annu, 24))) : chip(ent(t.espace)); })());
-  const carte = (k, nom) => el('button', { className: 'ent-carte' + (fE === k ? ' actif' : ''), style: '--c:' + vif(k), onclick: () => { etat.filtreEnt = fE === k ? 'tout' : k; rendu(); } },
-    el('span', { className: 'ent-nom' }, badgeEnt(k), nom), el('b', { className: 'ent-gros' }, String(duJourTout.filter((t) => ent(t.espace) === k).length)), el('span', { className: 'ent-sous' }, jourVu === auj ? 'aujourd’hui' : 'ce jour-là'));
-  const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500 }), date = el('input', { type: 'date', value: jourVu, style: 'max-width:170px' });
-  const quel = el('select', { style: 'max-width:160px' }, el('option', { value: 'festival' }, 'Ours en Scène'), el('option', { value: 'brasserie' }, 'Brasserie'));
-  const ajouter = async () => { const t = champ.value.trim(); if (!t) return; const { error } = await sb.from('taches').insert({ texte: t, echeance: date.value || null, espace: quel.value }); if (error) return alerteErreur(error); rendu(); };
-  return [el('main', {}, el('div', { className: 'tableau large' },
-    el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:center;gap:12px' }, el('div', {}, el('h1', { className: 'bonjour' }, 'Bonjour ' + (etat.apercu ? 'Méline' : etat.prenom || '') + ' 👋'), el('p', { className: 'info', style: 'margin:4px 0 0' }, jourFr(auj))), boutonTheme()),
-    el('div', { className: 'ent-cartes' }, carte('oes', 'Festival'), carte('bc', 'Brasserie')),
-    el('section', { className: 'bloc blanc carte-maquette' },
-      el('div', { className: 'ligne', style: 'justify-content:space-between;align-items:baseline' },
-        el('div', { className: 'ligne', style: 'gap:8px;align-items:center;flex-wrap:nowrap' },
-          el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour précédent', disabled: jourVu <= auj, onclick: () => allerJour(jourOuvre(jourVu, -1) < auj ? auj : jourOuvre(jourVu, -1)) }, '‹'),
-          el('h3', { className: 'titre-maquette', style: 'margin:0' }, jourVu === auj ? 'Aujourd’hui' : new Date(jourVu + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())),
-          el('button', { className: 'btn btn-l mini', 'aria-label': 'Jour suivant', onclick: () => allerJour(jourOuvre(jourVu, 1)) }, '›'),
-          jourVu !== auj ? el('button', { className: 'lien-plus', style: 'margin:0', onclick: () => allerJour(auj) }, 'Revenir à aujourd’hui') : null),
-        el('span', { className: 'info' }, duJour.length ? duJour.length + ' à faire' : '')),
-      duJour.length ? el('div', { className: 'aj-liste' }, duJour.map(ligne)) : el('p', { className: 'info' }, jourVu === auj ? '✓ Rien pour aujourd’hui' : 'Rien de prévu ce jour-là.'),
-      (() => { const F = (tout || []).filter((t) => faitDuJour(t, jourVu) && (fE === 'tout' || ent(t.espace) === fE)); return F.length ? el('div', { className: 'aj-liste', style: 'margin-top:8px' }, F.map((t) => ligneFaite(t, () => ouvrir(t)))) : null; })(),
-      el('div', { className: 'ligne ajout-tache', style: 'margin-top:12px' }, champ, quel, date, el('button', { className: 'btn', type: 'button', onclick: ajouter }, 'Ajouter')))))];
+async function pageNouveautes() {
+  const auj = aujourdhui(); await chargerReleves(); const R = etat.releves, fil = await chargerFil(7);
+  return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, 'Nouveautés et bilan'), await blocQuestionsJour(), blocNouveautes(fil), blocTri(R.tri, auj), blocBilan(R.bilan, auj), blocCalendrierMois((R.agenda && R.agenda.items) || [], auj)))];
 }
 
 /* ---------- carnet : chaque élément s'ouvre comme une page de carnet (notes, photos, vidéos) ---------- */
@@ -1131,6 +1023,7 @@ async function blocContexte(D) {
   const motif = '%' + marqueCtx(D.cle).replace(/[%_\\]/g, '\\$&') + '%';
   let { data: L } = await sb.from('demandes').select('id, statut, reponse, repondu_le, cree_le').ilike('texte', motif).order('cree_le', { ascending: false }).limit(1);
   let d = (L || [])[0];
+  if (!d && D.sourceConnue) return null;
   if (!d && proprio() && !etat.apercu && CTX_AUTO.test(D.cle) && !(etat.ctxDemande || {})[D.cle]) { // une seule demande automatique par tâche
     etat.ctxDemande = Object.assign(etat.ctxDemande || {}, { [D.cle]: true });
     const id = await demanderContexteElement(D); if (id) d = { id, statut: 'envoyee' }; }
@@ -1525,7 +1418,7 @@ async function chargerFil(jours = 14) {
   const depuis = new Date(Date.now() - jours * 86400000).toISOString();
   const sur = async (q) => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (e) { return []; } };
   const [taches, fiches, dem, demR, mem, notes, questions] = await Promise.all([
-    sur(sb.from('taches').select('texte, espace, cree_le, faite').gte('cree_le', depuis)),
+    sur(sb.from('taches').select('texte, espace, cree_le, faite').is('detail', null).gte('cree_le', depuis)),
     sur(sb.from('fiches').select('nom, espace, cree_le, maj_le').gte('maj_le', depuis)),
     sur(sb.from('demandes').select('texte, espace, cree_le').gte('cree_le', depuis)),
     sur(sb.from('demandes').select('texte, espace, statut, repondu_le, reponse').gte('repondu_le', depuis)),
@@ -3101,7 +2994,7 @@ const STATS_ENTITES = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie 
 const STATS_MESURES = ['Instagram · abonnés', 'Instagram · portée 30 j', 'Instagram · interactions 30 j', 'Facebook · abonnés', 'Facebook · portée 30 j', 'Facebook · interactions 30 j', 'LinkedIn · abonnés', 'Billets vendus (cumul)', 'Billetterie · recette (€)', 'Ventes magasin (€)', 'Privatisations (nb)', 'Privatisations (€)', 'Site · visites 30 j', 'Posts publiés (mois)'];
 async function pageAnalytique() {
   const auj = aujourdhui(), eq = vueEquipe();
-  const { data: T0 } = await sb.from('taches').select('id, texte, echeance, espace, faite, faite_le, faite_par, qui, attente');
+  const T0 = await toutLire(() => sb.from('taches').select('id, texte, echeance, espace, faite, faite_le, faite_par, qui, attente').order('id'));
   const T = (T0 || []).filter((t) => !/^🗑/.test(t.texte || '') && (!eq || ['festival', 'oes', 'brasserie', 'bc'].includes(t.espace)));
   const CAN = { festival: 'oes', oes: 'oes', brasserie: 'bc', bc: 'bc', agence: 'ao', clients: 'ao', ao: 'ao', veilleuse: 've', ve: 've' };
   const ce = (e) => CAN[e] || 'perso';
@@ -3361,7 +3254,7 @@ function classeurExcel(feuilles) {
       lignes.map((l) => '<Row>' + l.map(cellule).join('') + '</Row>').join('\n') + '\n</Table></Worksheet>').join('\n') + '\n</Workbook>';
 }
 async function toutCharger() {
-  const lire = async (table, ordre) => { const { data, error } = await sb.from(table).select('*').order(ordre || 'id'); if (error) throw error; return data || []; };
+  const lire = (table, ordre) => toutLire(() => { const q = sb.from(table).select('*').order(ordre || 'id'); return table === 'taches' ? q.order('id') : q; });
   const [fiches, coord, notes, rappels, taches, personnes, posts, demandes, memoire] = await Promise.all([
     lire('fiches_vue', 'nom'), lire('coordonnees', 'fiche_id'), lire('notes', 'cree_le'), lire('rappels', 'echeance'), lire('taches', 'cree_le'), lire('personnes', 'ordre'), lire('posts', 'jour'), lire('demandes', 'cree_le'), lire('memoire_agents', 'cree_le')]);
   return { fiches, coordonnees: coord, echanges: notes, rappels, taches, personnes, posts, demandes, memoire_agents: memoire };
@@ -3669,9 +3562,9 @@ const ICO = { chart: 'M4 20V11 M10 20V5 M16 20v-8 M21 20H3', clock: 'M12 21a9 9 
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
 const ACC = { accueil: '#7A4A2E', festival: '#2F6FD6', brasserie: '#D99A00', agence: '#8B1E3F', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['crm', 'Contacts', 'users', false], ['analytique', 'Analytique', 'chart', false]]],
+const NAV = [['', [['accueil', 'Ma journée', 'home', true], ['retro', 'Rétroplanning', 'chart', true], ['posts', 'Publications', 'cal', false], ['crm', 'Contacts', 'users', false]]],
   ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
-  ['Plus', [['claude', 'Demander à Claude', 'spark', true], ['posts', 'Calendrier de posts', 'cal', false], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
+  ['Plus', [['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['analytique', 'Analytique', 'chart', false], ['nouveautes', 'Nouveautés et bilan', 'note', true], ['claude', 'Demander à Claude', 'spark', true], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['importer', 'Charger le planning', 'download', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -3700,12 +3593,7 @@ window.addEventListener('popstate', async (e) => {
   etat.depuisHistorique = true; if (etat.page === 'crm' && typeof chargerFiches === 'function') await chargerFiches(); rendu(); window.scrollTo(0, 0);
 });
 // Recherche intelligente en haut de chaque page : contacts (personnes, entreprises) et tâches, deux rendus bien distincts.
-function ouvrirTacheGlobale(t) {
-  const esp = ['festival', 'oes'].includes(t.espace) ? 'festival' : ['brasserie', 'bc'].includes(t.espace) ? 'brasserie' : t.espace === 'ao' ? 'agence' : t.espace || null;
-  let fermer = () => {};
-  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe() }, titreLong(t.texte), '✏️ Tâche' + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''),
-    [barreTache({ id: t.id, texte: t.texte }, esp, () => fermer), blocGens(t.texte, etat.annuaire, esp), ...detailTache(t.texte)], []);
-}
+const ouvrirTacheGlobale = (t) => ouvrirTache(t);
 function barreRecherche() {
   const res = el('div', { className: 'rg-res', hidden: true });
   const fermer = () => { res.hidden = true; seq++; };
@@ -3716,7 +3604,7 @@ function barreRecherche() {
     const ESP_EQ = ['festival', 'oes', 'brasserie', 'bc'];
     let qp = sb.from('personnes').select('*').or(['nom', 'prenom', 'societe', 'role', 'email'].map((c) => c + '.ilike.' + motif).join(',')).limit(12);
     let qf = sb.from('fiches_vue').select('id, nom, description, espace').ilike('nom', motif).eq('archivee', false).limit(6);
-    let qt = sb.from('taches').select('id, texte, echeance, espace').eq('faite', false).ilike('texte', motif).order('echeance', { nullsFirst: false }).limit(12);
+    let qt = sb.from('taches').select('*').eq('faite', false).ilike('texte', motif).order('echeance', { nullsFirst: false }).limit(12);
     if (eq) { qf = qf.in('espace', ['festival', 'brasserie']); qt = qt.in('espace', ESP_EQ); }
     const [{ data: P }, { data: F }, { data: T }] = await Promise.all([qp, qf, qt]);
     if (n !== seq) return;
@@ -3781,23 +3669,23 @@ async function suivrePresence() {
 }
 async function rendu() {
   noterHistorique();
-  if (vueEquipe()) { if (!['accueil', 'carnet', 'crm', 'posts', 'fichiers', 'recherche', 'analytique'].includes(etat.page)) etat.page = 'accueil'; }
+  if (vueEquipe()) { if (!['accueil', 'carnet', 'retro', 'crm', 'posts', 'fichiers', 'recherche', 'analytique'].includes(etat.page)) etat.page = 'accueil'; }
   else if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
   const acc = ACC[actifId] || ACC.accueil;
-  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'crm', 'posts', 'analytique'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
+  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'retro', 'crm', 'posts', 'analytique'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
   const haut = el('header', { className: 'haut' + (etat.menuOuvert ? ' ouvert' : '') },
     el('div', { className: 'titre' },
       el('span', { className: 'logo', style: 'width:34px;height:34px' }, icone('home', '#FFFFFF', 18)),
       el('span', { style: 'flex:1' }, 'Mon QG'),
       el('button', { className: 'burger', 'aria-label': etat.menuOuvert ? 'Fermer le menu' : 'Ouvrir le menu', 'aria-expanded': String(!!etat.menuOuvert), onclick: () => { etat.menuOuvert = !etat.menuOuvert; document.querySelector('.haut').classList.toggle('ouvert', etat.menuOuvert); } }, icone('menu', null, 20))),
     el('nav', { className: 'menu', 'aria-label': 'Menu' },
-      groupes.map(([titre, liens]) => { const plus = titre === 'Plus', ouvert = !plus || etat.menuPlus || liens.some(([id]) => lienActif(id));
+      groupes.map(([titre, liens]) => { const plus = titre === 'Plus', ouvert = !plus || etat.menuPlus || (!vueEquipe() && liens.some(([id]) => lienActif(id))) || vueEquipe();
         return [plus ? el('button', { className: 'sec sec-plus', 'aria-expanded': String(ouvert), onclick: () => { etat.menuPlus = !ouvert; rendu(); } }, (ouvert ? '⌄ ' : '› ') + 'Plus d’outils') : titre ? el('p', { className: 'sec' }, titre) : null,
         ...(ouvert ? liens : []).map(([id, nom, ic]) => { const on = lienActif(id);
           return el('button', { className: 'lien-menu' + (on ? ' on' : ''), 'aria-current': on ? 'page' : 'false', style: on ? 'color:' + acc : '', onclick: () => aller(id) },
             icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]; }).flat().filter(Boolean),
-      el('div', { className: 'pied-menu' },
+      el('div', { className: 'pied-menu' }, boutonTheme(),
         el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
           el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
           el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée sur cet appareil', onclick: basculerConfiance }, el('span', {}))),
@@ -3805,8 +3693,8 @@ async function rendu() {
         el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
   let corps;
   try {
-    const P = { fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes, analytique: pageAnalytique };
-    corps = vueEquipe() && etat.page === 'accueil' ? await pageAccueilEquipe() : P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
+    const P = { retro: pageRetro, importer: pageImporter, nouveautes: pageNouveautes, fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes, analytique: pageAnalytique };
+    corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
   app.className = 'coque';
