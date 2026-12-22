@@ -6,11 +6,11 @@ import { URL_SUPABASE, CLE_PUBLIQUE, MINUTES_INACTIVITE } from './config.js';
 const sb = createClient(URL_SUPABASE, CLE_PUBLIQUE, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const ESPACES = {
-  agence: { nom: 'Agence Origin', couleur: '#8B1E3F', ajout: 'Nouveau client',
+  agence: { nom: 'Agence Origin', couleur: '#6A1838', ajout: 'Nouveau client',
     etapes: ['Prospect', 'Contacté', 'Proposition', 'Négociation', 'Client actif', 'Ancien client'] },
-  festival: { nom: 'Ours en Scène', couleur: '#2F6FD6', ajout: 'Nouveau partenaire',
+  festival: { nom: 'Ours en Scène', couleur: '#CF3F66', ajout: 'Nouveau partenaire',
     etapes: ['À démarcher', 'Contacté', 'Proposition', 'Contrat envoyé', 'Signé & encaissé'] },
-  brasserie: { nom: 'Brasserie Caquot', couleur: '#D99A00', ajout: 'Nouvelle demande',
+  brasserie: { nom: 'Brasserie Caquot', couleur: '#C48605', ajout: 'Nouvelle demande',
     etapes: ['Demande reçue', 'Devis envoyé', 'Relancé', 'Confirmé', 'Facturé'] }
 };
 const CHALEUR = { chaud: 'Chaud', tiede: 'Tiède', froid: 'Froid' };
@@ -102,7 +102,7 @@ try { if (new URLSearchParams(location.search).get('apercu') === 'equipe') etat.
 
 /* ---------- thème clair / sombre, choisi à la main (clair par défaut) ---------- */
 const themeChoisi = () => { try { return localStorage.getItem('qg_theme') === 'sombre' ? 'sombre' : 'clair'; } catch (e) { return 'clair'; } };
-const appliquerTheme = () => { const t = themeChoisi(); document.documentElement.classList.toggle('sombre', t === 'sombre'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'sombre' ? '#18181B' : '#7A4A2E'; };
+const appliquerTheme = () => { const t = themeChoisi(); document.documentElement.classList.toggle('sombre', t === 'sombre'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'sombre' ? '#16131D' : '#F3F2F7'; };
 appliquerTheme();
 function boutonTheme() {
   const t = themeChoisi();
@@ -571,8 +571,8 @@ const parNom = (a, b) => String(a || '').localeCompare(String(b || ''), 'fr', { 
 const courtGroupe = (g) => String(g || 'Autres').replace(/\s*\(.*\)\s*/g, '').replace(/^Les référents de commission$/i, 'Référents de commission').trim();
 
 /* ---------- autres pages : accueil, qui est qui, posts, réseaux ---------- */
-const ENT = { oes: ['Festival', '#E3EDFC', '#1E4F9C'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#FDE8D7', '#A04A0B'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
-  agence: ['Agence', '#F5E1E7', '#7A1A37'], clients: ['Client agence', '#F5E1E7', '#7A1A37'], brasserie: ['Brasserie', '#FFF3CC', '#7A5600'], festival: ['Festival', '#E3EDFC', '#1E4F9C'] };
+const ENT = { oes: ['Festival', '#FCE7ED', '#A3264A'], bc: ['Brasserie', '#FFF3CC', '#7A5600'], ao: ['Agence', '#F5E1E7', '#7A1A37'], cn: ['Charcutier', '#FDE8D7', '#A04A0B'], ve: ['Veilleuse', '#ECE7FB', '#4C3A86'], perso: ['Perso', '#E3F3E8', '#226B3C'],
+  agence: ['Agence', '#F5E1E7', '#7A1A37'], clients: ['Client agence', '#F5E1E7', '#7A1A37'], brasserie: ['Brasserie', '#FFF3CC', '#7A5600'], festival: ['Festival', '#FCE7ED', '#A3264A'] };
 const chip = (k, texte) => { const e = ENT[k] || ENT.perso; return el('span', { className: 'pastille', style: 'background:' + e[1] + ';color:' + e[2] }, texte || e[0]); };
 const jourFr = (d) => { const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d + 'T12:00:00')); return t.charAt(0).toUpperCase() + t.slice(1); };
 const ajouterJours = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -790,156 +790,252 @@ async function reporterTache(t, d) {
   await rendu(); message('Reportée au ' + jourFr(d).toLowerCase(), async () => { await sb.from('taches').update({ echeance: avant, detail: t.detail || null }).eq('id', t.id); rendu(); });
 }
 
-// Bloc « comment faire » d'une tâche du planning : étapes à cocher, fini quand, qui appeler, dossiers, relances
-function blocMethode(t) {
-  const D = t.detail; if (!D) return null;
-  const tel = (x) => String(x || '').replace(/[^\d+]/g, ''), faits = D.etf || [];
-  const etape = (x, i) => { const ok = faits.includes(i);
-    const n = el('label', { className: 'mt-etape' + (ok ? ' ok' : '') }, el('input', { type: 'checkbox', checked: ok, onchange: async (e) => { const l = (t.detail.etf || []).filter((y) => y !== i); if (e.target.checked) l.push(i); n.classList.toggle('ok', e.target.checked); await majDetail(t, { etf: l }); } }), el('span', {}, x)); return n; };
-  return el('div', { className: 'mt' },
-    el('p', { className: 'mt-ligne' }, [D.com, D.dos && D.dos !== D.com ? D.dos : null].filter(Boolean).join(' › ')),
-    el('div', { className: 'mt-faits' }, el('span', {}, el('small', {}, 'Qui'), D.who || responsable(t)), D.h ? el('span', {}, el('small', {}, 'Quand'), D.h) : null, D.m ? el('span', {}, el('small', {}, 'Durée'), duree(D.m)) : null, D.p ? el('span', {}, el('small', {}, 'Priorité'), 'P' + D.p) : null),
-    (D.et || []).length ? el('section', {}, el('h3', {}, D.type === 'routine' ? 'À faire' : 'Comment faire'), (D.et || []).map(etape)) : null,
-    D.fin ? el('p', { className: 'mt-fin' }, el('b', {}, 'C’est fini quand : '), D.fin) : null,
-    (D.c || []).length ? el('section', {}, el('h3', {}, 'Qui contacter'), D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'mt-contact' },
-      el('div', {}, el('b', {}, nom), el('small', {}, role || ''), note ? el('small', {}, note) : null),
-      el('div', { className: 'mt-act' }, tl ? el('a', { href: 'tel:' + tel(tl) }, 'Appeler · ' + tl) : null, tl && /^(06|07|\+336|\+337)/.test(tel(tl)) ? el('a', { href: 'sms:' + tel(tl) }, 'SMS') : null, mail ? el('a', { href: 'mailto:' + mail }, 'Mail · ' + mail) : null, !tl && !mail ? el('small', {}, 'Contact à trouver') : null)))) : null,
-    (D.docs || []).length ? el('section', {}, el('h3', {}, 'Documents'), el('div', { className: 'mt-act' }, D.docs.map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, n + ' ↗')))) : null,
-    (D.rel || []).length ? el('section', {}, el('h3', {}, 'Relances si pas de réponse'), el('p', { style: 'margin:0' }, D.rel.map((r, i) => el('span', { className: 'mt-rel' + (i < (D.nrel || 0) || D.clos ? ' ok' : '') }, dateCourte(r))))) : null,
-    (D.maj || []).length ? el('section', {}, el('h3', {}, 'Reçu par mail'), D.maj.map((m) => el('p', { className: 'mt-maj' }, el('b', {}, dateCourte(m.le) + ' · '), m.quoi))) : null,
-    D.avant ? el('details', {}, el('summary', {}, 'Ce qui était noté avant'), texteRiche(D.avant)) : null);
+// Titre court : on enlève l'origine (« Mails · », « Notes 10/12 · »…) et on garde l'idée. Le texte entier est au clic.
+const ORIGINE = /^(?:⚠️\s*PRIORITÉ|📸|Mails|Notes(?: Méline)?(?: \d+\/\d+)?(?: \([^)]*\))?|Passation Livie|Communication|Subventions|Catalogues|Association Ours Event|Info|Règlements)\s*·\s*/;
+function titreNet(t, n = 84) {
+  let x = sansDuree(t); while (ORIGINE.test(x)) x = x.replace(ORIGINE, '');
+  if (x.length > n) { x = x.replace(/\s*\([^)]*\)/g, ''); const p = x.split(/(?<=[^.]{12})\. (?=[A-ZÉÀ])/)[0]; if (p.length < x.length) x = p.replace(/\.$/, ''); }
+  if (x.length > n) { const m = x.match(/^(.{22,84}?)(?: : |, | – | — |; )/); if (m) x = m[1]; }
+  if (x.length > n) x = x.slice(0, n).replace(/\s+\S*$/, '') + '…';
+  return x.charAt(0).toUpperCase() + x.slice(1);
 }
+const voirAutres = (n) => (n > 1 ? 'Voir les ' + n + ' autres' : 'Voir la dernière');
+const minT = (t) => (t.detail && t.detail.m) || minDe(t.texte);
+const debutT = (t) => { const m = String((t.detail && t.detail.h) || '').match(/^(\d+) h(?: (\d+))?/); return m ? +m[1] * 60 + (+m[2] || 0) : 1e4; };
+const ordreT = (a, b) => debutT(a) - debutT(b) || ((a.detail && a.detail.p) || 2) - ((b.detail && b.detail.p) || 2) || ((a.detail && a.detail.o) || 900) - ((b.detail && b.detail.o) || 900);
+const nomEnt = (k) => ({ oes: 'Festival', bc: 'Brasserie', ao: 'Agence', ve: 'Veilleuse', perso: 'Perso' })[canonE(k)] || 'Perso';
+const telNet = (x) => String(x || '').replace(/[^\d+]/g, '');
+const vraieT = (t) => !/^🗑/.test(t.texte || '');
+const passees = () => { try { const p = JSON.parse(localStorage.getItem('qg_passees') || '{}'); return p.j === aujLocal() ? p.l : []; } catch (e) { return []; } };
+const passer = (id) => { try { localStorage.setItem('qg_passees', JSON.stringify({ j: aujLocal(), l: passees().filter((x) => x !== id).concat(id) })); } catch (e) { /* rien */ } };
+const recuT = async (t) => { const { error } = await sb.from('taches').update({ attente: null, echeance: aujLocal() }).eq('id', t.id); if (error) return alerteErreur(error); rendu(); };
+
+function etapesT(t, max) {
+  const D = t.detail || {}, L = D.et || [], faits = D.etf || [];
+  return L.slice(0, max || 99).map((x, i) => { const ok = faits.includes(i), m = String(x).match(/^(.*?) \((\d+ (?:min|h)[^)]*)\)$/);
+    const n = el('label', { className: 'etp' + (ok ? ' ok' : '') }, el('input', { type: 'checkbox', checked: ok, onchange: async (e) => { const l = (t.detail.etf || []).filter((y) => y !== i); if (e.target.checked) l.push(i); n.classList.toggle('ok', e.target.checked); await majDetail(t, { etf: l }); } }), el('span', {}, m ? m[1] : x), m ? el('small', {}, m[2]) : null); return n; });
+}
+// Fiche d'une tâche : s'ouvre à droite, la journée reste derrière.
 function ouvrirTache(t) {
-  const esp = espLong(t.espace); let fermer = () => {};
-  const auj = aujLocal(), autre = el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { if (e.target.value) { fermer(); etat.page = etat.carnetDef.retour; reporterTache(t, e.target.value); } } });
-  fermer = pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe(), sourceConnue: !!t.detail }, sansDuree(t.texte), (t.echeance ? jourFr(t.echeance) : 'Sans date') + (t.detail && t.detail.h ? ' · ' + t.detail.h : ''),
-    [t.faite ? null : barreTache({ id: t.id, texte: t.texte, qui: t.qui, attente: t.attente, documents: t.documents, detail: t.detail }, esp, () => fermer),
-      t.faite ? null : el('div', { className: 'ligne mt-report' }, el('span', { className: 'info' }, 'Reporter :'), el('button', { className: 'btn btn-l mini', onclick: () => { fermer(); reporterTache(t, ouvreSuivant(auj)); } }, 'Demain'), el('button', { className: 'btn btn-l mini', onclick: () => { fermer(); reporterTache(t, decaler(lundiDe(auj), 7)); } }, 'Lundi prochain'), autre),
-      blocMethode(t), t.detail && (t.detail.c || []).length ? null : blocGens(t.texte, etat.annuaire, esp), ...detailTache(t.texte)], []);
+  const D = t.detail || {}, esp = espLong(t.espace), auj = aujLocal(), k = canonE(t.espace);
+  document.querySelectorAll('.fiche-v').forEach((x) => x.remove());
+  const fermer = () => { sauverNotes(); v.remove(); document.removeEventListener('keydown', touche); };
+  const touche = (e) => { if (e.key === 'Escape') fermer(); };
+  const puis = (f) => async () => { fermer(); await f(); };
+  const zone = el('textarea', { className: 'fi-notes', rows: 3, placeholder: 'Ce qu’on t’a dit, ce que tu as décidé…' }); let avantN = '';
+  sb.from('carnet').select('notes').eq('cle', 'tache:' + t.id).maybeSingle().then(({ data }) => { avantN = (data && data.notes) || ''; if (!zone.value) zone.value = avantN; });
+  const sauverNotes = () => { if (zone.value === avantN) return; avantN = zone.value; sb.from('carnet').upsert({ cle: 'tache:' + t.id, titre: sansDuree(t.texte).slice(0, 300), espace: esp, notes: zone.value, maj_le: new Date().toISOString(), par: etat.prenom || 'Camille' }).then(({ error }) => { if (error) alerteErreur(error); else message('Note gardée'); }); };
+  zone.addEventListener('blur', sauverNotes);
+  const parag = String(t.texte || '').split(/\n\n/).slice(1).filter((p) => !/^(Prompt|§)/.test(p)), complet = sansDuree(t.texte), net = titreNet(t.texte), prompt = promptDe(t.texte);
+  const sec = (titre, ...c) => el('section', { className: 'fi-sec' }, el('h3', {}, titre), ...c);
+  const majT = (champs) => puis(async () => { const { error } = await sb.from('taches').update(champs).eq('id', t.id); if (error) return alerteErreur(error); rendu(); });
+  const v = el('div', { className: 'fiche-v', onclick: (e) => { if (e.target === v) fermer(); } }, el('aside', { className: 'fiche', 'data-e': k, role: 'dialog', 'aria-modal': 'true', 'aria-label': net },
+    el('header', {}, el('div', { className: 'fi-haut' }, el('span', {}, nomEnt(t.espace) + (D.com ? ' · ' + D.com : '')), el('button', { className: 'rond', 'aria-label': 'Fermer', onclick: fermer }, icone('croix', null, 20))),
+      el('h2', {}, net),
+      el('p', {}, [t.echeance ? (t.echeance < auj && !t.faite ? 'Prévu le ' : '') + (t.echeance === auj ? 'Aujourd’hui' : jourFr(t.echeance)) : 'Sans date', D.h, minT(t) ? duree(minT(t)) : null].filter(Boolean).join(' · ')),
+      t.faite ? el('button', { className: 'gros', onclick: majT({ faite: false, faite_le: null }) }, 'Remettre à faire') : el('div', { className: 'fi-act' }, el('button', { className: 'gros', onclick: puis(() => cocherTache(t)) }, 'C’est fait'), el('button', { className: 'leger', onclick: puis(() => reporterTache(t, ouvreSuivant(auj))) }, 'Demain'),
+        el('label', { className: 'leger date' }, 'Autre date', el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { const d = e.target.value; if (d) { fermer(); reporterTache(t, d); } } })))),
+    el('div', { className: 'fi-corps' },
+      complet !== net ? el('p', { className: 'fi-txt' }, avecLiens(complet)) : null, parag.length ? el('div', { className: 'fi-txt' }, parag.map((p) => el('p', {}, avecLiens(p)))) : null,
+      (D.maj || []).length ? sec('Du nouveau dans les mails', D.maj.map((m) => el('p', { className: 'fi-maj' }, el('b', {}, dateCourte(m.le)), ' ' + m.quoi))) : null,
+      (D.et || []).length ? sec('Comment faire', el('div', { className: 'etps' }, etapesT(t)), D.fin ? el('p', { className: 'fi-fin' }, 'C’est fini quand : ' + D.fin.charAt(0).toLowerCase() + D.fin.slice(1) + '.') : null) : null,
+      (D.c || []).length ? sec('Qui contacter', D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'fi-qui' }, el('div', {}, el('b', {}, nom), el('small', {}, [role, tl, mail, note].filter(Boolean).join(' · ') || 'Contact à trouver')),
+        el('div', { className: 'fi-b' }, tl ? el('a', { className: 'rond', href: 'tel:' + telNet(tl), title: 'Appeler', 'aria-label': 'Appeler ' + nom }, icone('tel', null, 19)) : null, mail ? el('a', { className: 'rond', href: 'mailto:' + mail, title: 'Écrire', 'aria-label': 'Écrire à ' + nom }, icone('mail', null, 19)) : null)))) : null,
+      (D.docs || []).length ? sec('Documents', el('div', { className: 'fi-docs' }, D.docs.map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, icone('folder', null, 18), n)))) : null,
+      sec('Mes notes', zone),
+      (D.rel || []).length ? sec('Relances si pas de réponse', el('p', { className: 'fi-txt' }, D.rel.map((x, i) => el('span', { className: 'rel' + (i < (D.nrel || 0) || D.clos ? ' ok' : '') }, dateCourte(x))))) : null,
+      t.faite ? null : el('div', { className: 'fi-plus' },
+        el('span', {}, 'Qui s’en occupe'), [['', 'Camille'], ['meline', 'Méline']].map(([q, l]) => el('button', { className: 'puce' + ((t.qui || '') === q ? ' on' : ''), onclick: majT({ qui: q || null }) }, l)),
+        el('button', { className: 'puce', onclick: () => { if (t.attente) return recuT(t).then(fermer); const q = window.prompt('Tu attends qui, ou quoi ?'); if (q) majT({ attente: q.slice(0, 120) })(); } }, t.attente ? 'Reçu, je reprends' : 'En attente de…'),
+        prompt && proprio() ? el('button', { className: 'puce', onclick: () => window.open('https://claude.ai/new?q=' + encodeURIComponent(prompt + '\n\n(Tâche : ' + net + ')'), '_blank', 'noopener') }, 'Préparer avec Claude') : null,
+        el('button', { className: 'puce', onclick: puis(() => terminerTache({ id: t.id, texte: t.texte, espace: esp, documents: t.documents })) }, 'Fait, avec un document'),
+        el('button', { className: 'puce', onclick: puis(() => pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe(), sourceConnue: !!t.detail }, sansDuree(t.texte), 'Tâche', detailTache(t.texte), [])) }, 'Photos et historique'),
+        el('button', { className: 'puce danger', onclick: () => { if (window.confirm('Supprimer « ' + net + ' » ?')) majT({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + t.texte).slice(0, 500) })(); } }, 'Supprimer')))));
+  document.addEventListener('keydown', touche); document.body.append(v);
 }
 
-// Une ligne = heure · case · titre · durée. Rien d'autre : le reste s'ouvre au clic.
-function ligneTacheJ(t, o = {}) {
-  const auj = aujLocal(), k = canonE(t.espace), D = t.detail || {}, m = D.m || minDe(t.texte), qui = responsable(t);
-  return el('div', { className: 'tj' + (t.faite ? ' faite' : ''), style: '--c:' + vif(k) },
-    o.heure === false ? null : el('span', { className: 'tj-h' }, D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : ''),
-    el('input', { type: 'checkbox', checked: t.faite, 'aria-label': 'Fait : ' + sansDuree(t.texte).slice(0, 80), onchange: t.cocher || (async (e) => { if (e.target.checked) return cocherTache(t); await sb.from('taches').update({ faite: false, faite_le: null }).eq('id', t.id); rendu(); }) }),
-    el('button', { className: 'tj-t', onclick: t.ouvrir || (() => ouvrirTache(t)) }, el('span', {}, sansDuree(t.texte)),
-      el('small', {}, [ENT[k] ? ENT[k][0] : '', D.com, o.date && t.echeance ? (t.echeance < auj ? 'prévu le ' : '') + dateCourte(t.echeance) : null, o.qui ? qui : null, t.attente ? 'attend : ' + t.attente : null, (D.maj || []).length ? '✉ du nouveau' : null].filter(Boolean).join(' · '))),
-    m ? el('span', { className: 'tj-m' }, duree(m)) : null, o.actions || null);
+function ligneT(t, o = {}) { // case · titre · une précision. Le reste au clic.
+  const k = canonE(t.espace), D = t.detail || {}, m = minT(t);
+  const pr = [o.qui ? responsable(t) : null, o.date && t.echeance ? dateCourte(t.echeance) : null, t.attente ? 'attend ' + t.attente : null, (D.maj || []).length ? 'du nouveau par mail' : null, !o.date && !o.qui && D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : null, m ? duree(m) : null].filter(Boolean).join(' · ');
+  return el('div', { className: 'lt' + (t.faite ? ' faite' : ''), 'data-e': k },
+    el('input', { type: 'checkbox', className: 'coche', checked: t.faite, 'aria-label': 'Fait : ' + titreNet(t.texte), onchange: t.cocher || (async (e) => { if (e.target.checked) return cocherTache(t); await sb.from('taches').update({ faite: false, faite_le: null }).eq('id', t.id); rendu(); }) }),
+    el('button', { className: 'lt-c', onclick: t.ouvrir || (() => ouvrirTache(t)) }, el('b', {}, titreNet(t.texte)), el('small', {}, el('i', {}, nomEnt(t.espace)), pr ? ' · ' + pr : '')), o.actions || null);
 }
-const groupeJ = (titre, L, o, classe) => (L.length ? el('section', { className: 'gj ' + (classe || '') }, titre ? el('h3', {}, titre) : null, L.map((t) => ligneTacheJ(t, o))) : null);
-const pliJ = (cle, titre, contenu, ouvert) => el('details', { className: 'pli', open: (etat.plis || {})[cle] != null ? etat.plis[cle] : !!ouvert, ontoggle: (e) => { (etat.plis = etat.plis || {})[cle] = e.target.open; } }, el('summary', {}, titre), contenu);
+const pli = (cle, titre, n, contenu, ouvert) => el('details', { className: 'pl', open: (etat.plis || {})[cle] != null ? etat.plis[cle] : !!ouvert, ontoggle: (e) => { (etat.plis = etat.plis || {})[cle] = e.target.open; } }, el('summary', {}, titre, n != null ? el('span', {}, String(n)) : null), contenu);
+const choixEnt = () => { const eq = vueEquipe(), f = etat.filtreEnt || 'tout'; return el('select', { className: 'choix', 'aria-label': 'Afficher', onchange: (e) => { etat.filtreEnt = e.target.value; rendu(); } }, [['tout', 'Tout'], ['oes', 'Festival'], ['bc', 'Brasserie'], ...(eq ? [] : [['ao', 'Agence'], ['perso', 'Perso']])].map(([k, l]) => el('option', { value: k, selected: f === k }, l))); };
+const baseT = () => { const q = sb.from('taches').select('*'); return vueEquipe() ? q.in('espace', ESP_EQUIPE) : q; };
+const dansFiltre = (t) => !etat.filtreEnt || etat.filtreEnt === 'tout' || canonE(t.espace) === etat.filtreEnt;
+const aRelancerL = (L) => { const auj = aujLocal(); return L.filter((t) => { const D = t.detail, i = D && (D.nrel || 0); return D && !D.clos && (D.rel || [])[i] && D.rel[i] <= auj && (t.faite || !aMoi(t)) && vraieT(t) && dansFiltre(t); }).sort((a, b) => a.detail.rel[a.detail.nrel || 0].localeCompare(b.detail.rel[b.detail.nrel || 0])); };
+const lireRel = () => toutLire(() => baseT().not('detail', 'is', null).gte('echeance', decaler(aujLocal(), -90)).lte('echeance', aujLocal()).order('id')).catch(() => []);
+function bandeSemaine(jour, S, choisir) {
+  const lundi = lundiDe(jour), auj = aujLocal(), J = [...Array(7)].map((_, i) => decaler(lundi, i)), ch = (d) => S.filter((t) => t.echeance === d && !t.faite && aMoi(t) && dansFiltre(t)).reduce((a, t) => a + minT(t), 0);
+  return el('div', { className: 'bs' }, el('button', { className: 'rond', 'aria-label': 'Semaine précédente', onclick: () => choisir(decaler(lundi, -7)) }, '‹'),
+    J.filter((d, i) => i < 5 || ch(d) || d === jour || d === auj).map((d) => { const m = ch(d); return el('button', { className: 'bs-j' + (d === jour ? ' on' : '') + (d === auj ? ' auj' : ''), title: m ? duree(m) + ' prévues' : 'Rien de prévu', 'aria-pressed': String(d === jour), onclick: () => choisir(d) },
+      new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''), el('b', {}, String(+d.slice(8))), el('span', {}, el('i', { style: 'width:' + Math.min(100, Math.round(m / 420 * 100)) + '%' }))); }),
+    el('button', { className: 'rond', 'aria-label': 'Semaine suivante', onclick: () => choisir(decaler(lundi, 7)) }, '›'));
+}
 
+/* ---------- aujourd'hui : une tâche en grand, la suite en dessous ---------- */
 async function pageAccueil() {
-  const auj = aujLocal(), eq = vueEquipe(), jour = etat.jourVu && /^\d{4}/.test(etat.jourVu) ? etat.jourVu : auj, lundi = lundiDe(jour), dim = decaler(lundi, 6), vueJ = etat.vueJ || 'jour';
+  const auj = aujLocal(), eq = vueEquipe(), jour = /^\d{4}/.test(etat.jourVu || '') ? etat.jourVu : auj, lundi = lundiDe(jour), dim = decaler(lundi, 6);
   if (!eq) await chargerReleves();
-  const base = () => { const q = sb.from('taches').select('*'); return eq ? q.in('espace', ESP_EQUIPE) : q; };
-  const bornes = [lundi < auj ? lundi : auj, dim > auj ? dim : auj];
   const [sem, ret, att, faitesA, rel, rap, val, que] = await Promise.all([
-    toutLire(() => base().gte('echeance', bornes[0]).lte('echeance', bornes[1]).order('id')),
-    toutLire(() => base().eq('faite', false).lt('echeance', auj).order('id')),
-    toutLire(() => base().eq('faite', false).not('attente', 'is', null).order('id')),
-    toutLire(() => base().eq('faite', true).gte('faite_le', new Date(jour + 'T00:00:00').toISOString()).lt('faite_le', new Date(decaler(jour, 1) + 'T00:00:00').toISOString()).order('id')),
-    toutLire(() => base().not('detail', 'is', null).gte('echeance', decaler(auj, -90)).lte('echeance', auj).order('id')).catch(() => []),
+    toutLire(() => baseT().gte('echeance', lundi).lte('echeance', dim).order('id')), toutLire(() => baseT().eq('faite', false).lt('echeance', auj).order('id')), toutLire(() => baseT().eq('faite', false).not('attente', 'is', null).order('id')),
+    toutLire(() => baseT().eq('faite', true).gte('faite_le', new Date(jour + 'T00:00:00').toISOString()).lt('faite_le', new Date(decaler(jour, 1) + 'T00:00:00').toISOString()).order('id')), lireRel(),
     eq ? [] : sb.from('rappels').select('id, texte, echeance, fiche_id, fiches(nom, espace)').eq('fait', false).lte('echeance', auj).then((r) => r.data || []),
     eq ? [] : sb.from('demandes').select('id').eq('statut', 'a_valider').then((r) => r.data || []),
     eq ? [] : sb.from('questions').select('id, echeance').in('statut', ['a_poser', 'posee']).then((r) => (r.data || []).filter((q) => !q.echeance || q.echeance <= decaler(auj, 7)))]);
   chargerAnnuaire().catch(() => null);
-  const R = etat.releves || {}, vrai = (t) => !/^🗑/.test(t.texte || ''), fE = etat.filtreEnt || 'tout', dansF = (t) => fE === 'tout' || canonE(t.espace) === fE;
-  const uniques = (L) => [...new Map(L.map((t) => [t.id, t])).values()].filter(vrai);
-  // rappels de fiches, devis et tâches repérées : mêmes lignes que les autres
-  const extra = [];
-  if (!eq) {
-    const cocherReleve = (texte, espace, d) => async (e) => { e.target.disabled = true; const { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: espace || null, faite: true, faite_le: new Date().toISOString() }); if (error) alerteErreur(error); rendu(); };
-    rap.forEach((r) => extra.push({ id: 'r' + r.id, texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' · ' + r.texte, espace: r.fiches && r.fiches.espace, echeance: r.echeance, cocher: async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); },
+  const R = etat.releves || {}, S = sem.filter(vraieT), extra = [];
+  if (!eq && jour === auj) {
+    rap.forEach((r) => extra.push({ id: 'r' + r.id, texte: ((r.fiches && r.fiches.nom) || 'Fiche') + ' : ' + r.texte, espace: r.fiches && r.fiches.espace, echeance: r.echeance, cocher: async () => { await sb.from('rappels').update({ fait: true }).eq('id', r.id); rendu(); },
       ouvrir: async () => { const { data: fi } = await sb.from('fiches_vue').select('*').eq('id', r.fiche_id).maybeSingle(); if (fi) { etat.espace = fi.espace; ouvrirFiche(fi); } } }));
-    const autoL = [...((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= auj).map((d) => ['Relancer ' + d.num + ' · ' + d.client, 'ao', d.fin]), ...((R.taches_auto && R.taches_auto.items) || []).filter((t) => t.d && t.d <= auj).map((t) => [t.t, t.e, t.d])];
-    if (autoL.length) { const { data: deja } = await sb.from('taches').select('texte').eq('faite', true).in('texte', autoL.map((x) => x[0]).slice(0, 60)); const vus = new Set((deja || []).map((x) => (x.texte || '').trim()));
-      autoL.filter((x) => !vus.has((x[0] || '').trim())).forEach(([texte, espace, d], i) => extra.push({ id: 'a' + i, texte, espace, echeance: d, cocher: cocherReleve(texte, espace, d), ouvrir: () => {} })); }
+    const L = [...((R.abby && R.abby.devis) || []).filter((d) => d.statut === 'Envoyé' && d.fin && d.fin <= auj).map((d) => ['Relancer ' + d.num + ' · ' + d.client, 'ao', d.fin]), ...((R.taches_auto && R.taches_auto.items) || []).filter((t) => t.d && t.d <= auj).map((t) => [t.t, t.e, t.d])];
+    if (L.length) { const { data: deja } = await sb.from('taches').select('texte').eq('faite', true).in('texte', L.map((x) => x[0]).slice(0, 60)); const vus = new Set((deja || []).map((x) => (x.texte || '').trim()));
+      L.filter((x) => !vus.has((x[0] || '').trim())).forEach(([texte, espace, d], i) => { const coche = async () => { const { error } = await sb.from('taches').insert({ texte, echeance: d || null, espace: espace || null, faite: true, faite_le: new Date().toISOString() }); if (error) alerteErreur(error); rendu(); }; extra.push({ id: 'a' + i, texte, espace, echeance: d, cocher: coche, ouvrir: () => message(texte) }); }); }
   }
-  const debut = (t) => { const m = String((t.detail && t.detail.h) || '').match(/^(\d+) h(?: (\d+))?/); return m ? +m[1] * 60 + (+m[2] || 0) : 1e4; };
-  const S = uniques(sem), ordre = (a, b) => debut(a) - debut(b) || ((a.detail && a.detail.o) || 900) - ((b.detail && b.detail.o) || 900) || ((a.detail && a.detail.p) || 2) - ((b.detail && b.detail.p) || 2);
-  const duJour = S.filter((t) => t.echeance === jour && !t.faite && !t.attente && dansF(t)).concat(jour === auj ? extra.filter(dansF).map((x) => x) : []);
-  const miennes = duJour.filter((t) => aMoi(t)).sort(ordre), autres = duJour.filter((t) => !aMoi(t)).sort((a, b) => responsable(a).localeCompare(responsable(b), 'fr'));
-  const retards = uniques(ret).filter((t) => !t.attente && dansF(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? -1 : 1)), retMoi = retards.filter(aMoi), retAutres = retards.filter((t) => !aMoi(t));
-  const faites = uniques(faitesA).filter(dansF);
-  // relances : tâche faite sans réponse, ou tâche confiée à quelqu'un et pas encore faite
-  const aRelancer = uniques(rel).filter((t) => { const D = t.detail, i = D.nrel || 0; return !D.clos && (D.rel || [])[i] && D.rel[i] <= auj && (t.faite || !aMoi(t)) && dansF(t); }).sort((a, b) => a.detail.rel[a.detail.nrel || 0].localeCompare(b.detail.rel[b.detail.nrel || 0]));
-  const min = (t) => (t.detail && t.detail.m) || minDe(t.texte), somme = (L) => L.reduce((a, t) => a + min(t), 0);
-  const matin = miennes.filter((t) => t.detail && t.detail.h && parseInt(t.detail.h, 10) < 13), aprem = miennes.filter((t) => t.detail && t.detail.h && parseInt(t.detail.h, 10) >= 13), libre = miennes.filter((t) => !(t.detail && t.detail.h));
-
-  // ----- bandeau de la semaine : on change de jour en un clic -----
-  const jours = [...Array(7)].map((_, i) => decaler(lundi, i)), chargeJ = (d) => S.filter((t) => t.echeance === d && aMoi(t) && dansF(t));
-  const allerJ = (d) => { etat.jourVu = d === auj ? null : d; if (vueJ === 'relances') etat.vueJ = 'jour'; rendu(); };
-  const bandeau = el('div', { className: 'bsem' }, el('button', { className: 'bsem-f', 'aria-label': 'Semaine précédente', onclick: () => allerJ(decaler(lundi, -7)) }, '‹'),
-    jours.filter((d, i) => i < 5 || chargeJ(d).length || d === jour || d === auj).map((d) => { const L = chargeJ(d), ouv = L.filter((t) => !t.faite), m = somme(ouv);
-      return el('button', { className: 'bsem-j' + (d === jour ? ' sel' : '') + (d === auj ? ' auj' : ''), 'aria-pressed': String(d === jour), onclick: () => allerJ(d) }, el('small', {}, d === auj ? 'auj.' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')), el('b', {}, String(+d.slice(8))), el('span', {}, m ? duree(m) : L.length && !ouv.length ? '✓' : '–')); }),
-    el('button', { className: 'bsem-f', 'aria-label': 'Semaine suivante', onclick: () => allerJ(decaler(lundi, 7)) }, '›'));
-
-  // ----- les vues -----
-  const vues = [['jour', jour === auj ? 'Aujourd’hui' : 'Ce jour'], ['semaine', 'Semaine'], ['relances', 'Relances' + (aRelancer.length ? ' (' + aRelancer.length + ')' : '')], ['equipe', eq ? 'Toute l’équipe' : 'Les autres']];
-  const ents = eq ? ['oes', 'bc'] : ['oes', 'bc', 'ao', 'perso'];
-  const choix = el('div', { className: 'jv' }, el('div', { className: 'jv-vues', role: 'tablist' }, vues.map(([k, l]) => el('button', { role: 'tab', 'aria-selected': String(vueJ === k), className: vueJ === k ? 'on' : '', onclick: () => { etat.vueJ = k; rendu(); } }, l))),
-    el('div', { className: 'jv-ent' }, [['tout', 'Tout'], ...ents.map((k) => [k, ENT[k][0]])].map(([k, l]) => el('button', { className: fE === k ? 'on' : '', style: k === 'tout' ? '' : '--c:' + vif(k), onclick: () => { etat.filtreEnt = k; rendu(); } }, k === 'tout' ? null : el('i', {}), l))));
-
-  const boutonsRetard = (t) => el('span', { className: 'tj-act' }, el('button', { onclick: () => reporterTache(t, auj) }, 'Aujourd’hui'), el('button', { onclick: () => reporterTache(t, ouvreSuivant(auj)) }, 'Demain'));
-  const toutReporter = async () => { if (!window.confirm('Remettre ces ' + retMoi.length + ' tâches en retard à ' + jourFr(ouvreSuivant(auj)).toLowerCase() + ' ?')) return; for (const t of retMoi) await sb.from('taches').update({ echeance: ouvreSuivant(auj) }).eq('id', t.id); rendu(); };
-  const nTot = miennes.length + faites.length, rdvJ = eq ? [] : ((R.agenda && R.agenda.items) || []).filter((x) => x.d === jour).sort((a, b) => ((a.h || '') < (b.h || '') ? -1 : 1));
-  let corps;
-  if (vueJ === 'semaine') corps = el('div', { className: 'vsem' }, jours.slice(0, 5).concat(jours.slice(5).filter((d) => chargeJ(d).length)).map((d) => { const L = chargeJ(d).sort(ordre), o = L.filter((t) => !t.faite);
-    return el('section', { className: d === auj ? 'auj' : '' }, el('button', { className: 'vsem-t', onclick: () => { etat.vueJ = 'jour'; allerJ(d); } }, el('b', {}, jourFr(d).replace(/ \S+$/, '')), el('small', {}, o.length ? o.length + ' tâche' + (o.length > 1 ? 's' : '') + ' · ' + duree(somme(o)) : 'rien')),
-      L.map((t) => el('button', { className: 'vsem-l' + (t.faite ? ' faite' : ''), style: '--c:' + vif(canonE(t.espace)), onclick: () => ouvrirTache(t) }, el('span', {}, sansDuree(t.texte)), el('small', {}, min(t) ? duree(min(t)) : '')))); }));
-  else if (vueJ === 'relances') corps = aRelancer.length ? el('div', {}, el('p', { className: 'info', style: 'margin:0 0 12px' }, 'Demandes parties sans réponse, et tâches confiées à quelqu’un. « Relancé » fait passer à la relance suivante.'), aRelancer.map((t) => { const D = t.detail, i = D.nrel || 0, c = (D.c || [])[0];
-    return ligneTacheJ(t, { heure: false, qui: true, actions: el('span', { className: 'tj-act' }, el('small', {}, 'relance ' + (i + 1) + ' sur ' + D.rel.length + ' · ' + dateCourte(D.rel[i])), c && c[2] ? el('a', { href: 'tel:' + c[2].replace(/[^\d+]/g, '') }, 'Appeler') : null, c && c[3] ? el('a', { href: 'mailto:' + c[3] }, 'Mail') : null,
-      el('button', { onclick: async () => { if (await majDetail(t, { nrel: i + 1 })) rendu(); } }, 'Relancé'), el('button', { className: 'ok', onclick: async () => { if (await majDetail(t, { clos: true })) rendu(); } }, 'Réponse reçue')) }); })) : el('p', { className: 'vide-j' }, 'Aucune relance à faire.');
-  else if (vueJ === 'equipe') { const par = {}; S.filter((t) => !t.faite && dansF(t) && !aMoi(t)).concat(retAutres.filter((t) => t.echeance < bornes[0])).forEach((t) => { const p = responsable(t); (par[p] = par[p] || []).push(t); });
-    corps = Object.keys(par).length ? el('div', { className: 'veq' }, Object.entries(par).sort((a, b) => b[1].length - a[1].length).map(([p, L]) => el('section', {}, el('h3', {}, p, el('small', {}, L.length + ' cette semaine')), L.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true }))))) : el('p', { className: 'vide-j' }, 'Personne d’autre n’a de tâche cette semaine.'); }
-  else corps = el('div', { className: 'vj' }, el('div', {},
-      nTot ? el('div', { className: 'avance' }, el('div', {}, el('span', { style: 'width:' + Math.round(faites.length / nTot * 100) + '%' })), el('small', {}, faites.length + ' faite' + (faites.length > 1 ? 's' : '') + ' sur ' + nTot + (somme(miennes) ? ' · reste ' + duree(somme(miennes)) : ''))) : null,
-      groupeJ('Matin', matin, {}), groupeJ('Après-midi', aprem, {}), groupeJ(matin.length || aprem.length ? 'Quand tu peux' : '', libre, { heure: false }),
-      !miennes.length ? el('p', { className: 'vide-j' }, faites.length ? 'Tout est fait pour ce jour.' : 'Rien de prévu ce jour-là.') : null,
-      jour === auj && retMoi.length ? pliJ('retard', 'En retard · ' + retMoi.length, el('div', {}, el('button', { className: 'btn btn-l mini', style: 'margin:4px 0 8px', onclick: toutReporter }, 'Tout remettre à ' + jourFr(ouvreSuivant(auj)).split(' ')[0].toLowerCase()), retMoi.map((t) => ligneTacheJ(t, { heure: false, date: true, actions: boutonsRetard(t) }))), retMoi.length < 6) : null,
-      att.filter((t) => vrai(t) && dansF(t)).length ? pliJ('attente', 'En attente de quelqu’un · ' + att.filter((t) => vrai(t) && dansF(t)).length, el('div', {}, att.filter((t) => vrai(t) && dansF(t)).map((t) => ligneTacheJ(t, { heure: false, actions: el('span', { className: 'tj-act' }, el('button', { onclick: async () => { await sb.from('taches').update({ attente: null, echeance: auj }).eq('id', t.id); rendu(); } }, 'Reçu, je reprends')) })))) : null,
-      autres.length ? pliJ('autres', 'Ce que font les autres ce jour · ' + autres.length, el('div', {}, autres.map((t) => ligneTacheJ(t, { heure: false, qui: true })))) : null,
-      faites.length ? pliJ('faites', 'Fait · ' + faites.length, el('div', {}, faites.map((t) => ligneTacheJ(t, { heure: false })))) : null),
-    el('aside', {},
-      eq ? null : el('section', { className: 'cote' }, el('h3', {}, 'Rendez-vous'), rdvJ.length ? rdvJ.map((x) => el('a', { className: 'cote-l', href: x.lien || 'https://calendar.google.com/calendar/r/day/' + jour.replace(/-/g, '/'), target: '_blank', rel: 'noopener' }, el('b', {}, x.h ? x.h.replace(':', ' h ') : 'Journée'), el('span', {}, x.t))) : el('p', { className: 'info' }, 'Aucun rendez-vous.')),
-      (() => { const L = [[aRelancer.length, 'relance' + (aRelancer.length > 1 ? 's' : '') + ' à faire', () => { etat.vueJ = 'relances'; rendu(); }], [val.length, 'réponse' + (val.length > 1 ? 's' : '') + ' à valider', () => aller('valider')], [que.length, 'question' + (que.length > 1 ? 's' : '') + ' à poser', () => aller('questions')]].filter((x) => x[0]);
-        return L.length ? el('section', { className: 'cote' }, el('h3', {}, 'À traiter'), L.map(([n, l, f]) => el('button', { className: 'cote-l', onclick: f }, el('b', {}, String(n)), el('span', {}, l), el('i', {}, '›')))) : null; })(),
-      (() => { const M = S.filter((t) => aMoi(t) && t.echeance >= lundi && t.echeance <= dim), f = somme(M.filter((t) => canonE(t.espace) === 'oes')), b = somme(M.filter((t) => canonE(t.espace) === 'bc')), T = f + b; if (!T) return null;
-        return el('section', { className: 'cote' }, el('h3', {}, 'Heures de la semaine'), el('div', { className: 'part' }, el('span', { style: 'flex:' + (f || 0.01) + ';background:' + vif('oes') }), el('span', { style: 'flex:' + (b || 0.01) + ';background:' + vif('bc') })),
-          el('p', { className: 'part-t' }, el('span', {}, 'Festival ', el('b', {}, duree(f)), ' · ' + Math.round(f / T * 100) + ' %'), el('span', {}, 'Brasserie ', el('b', {}, duree(b)), ' · ' + Math.round(b / T * 100) + ' %')), eq ? null : el('p', { className: 'info', style: 'margin:0' }, 'Repère du contrat : 70 % festival, 30 % brasserie.')); })()));
-
-  // ----- ajouter -----
-  const champ = el('input', { placeholder: 'Ajouter une tâche…', maxLength: 500, 'aria-label': 'Nouvelle tâche' }), quand = el('input', { type: 'date', value: jour < auj ? auj : jour, 'aria-label': 'Date' });
-  const quel = el('select', { 'aria-label': 'Pour' }, ents.map((k) => el('option', { value: espLong(k) || '', selected: fE === k }, ENT[k][0])));
-  const ajouter = async (e) => { e.preventDefault(); const t = champ.value.trim(); if (!t) return champ.focus(); const { error } = await sb.from('taches').insert(Object.assign({ texte: t, echeance: quand.value || null, espace: quel.value || null }, eq && !etat.apercu ? { qui: 'meline' } : {})); if (error) return alerteErreur(error); rendu(); };
-  return [el('main', {}, el('div', { className: 'tableau large journee' },
-    el('header', { className: 'jtete' }, el('div', {}, el('h1', {}, jourFr(jour)), el('p', { className: 'info' }, jour === auj ? 'Bonjour ' + (etat.apercu ? 'Méline' : etat.prenom || '') : el('button', { className: 'lien-plus', style: 'margin:0;padding:0', onclick: () => allerJ(auj) }, 'Revenir à aujourd’hui'))),
-      el('form', { className: 'jajout', onsubmit: ajouter }, champ, quel, quand, el('button', { className: 'btn', type: 'submit' }, 'Ajouter'))),
-    bandeau, choix, corps))];
+  const pas = passees(), rang = (t) => pas.indexOf(t.id), duJ = S.filter((t) => t.echeance === jour && !t.faite && !t.attente && dansFiltre(t));
+  const moi = duJ.filter(aMoi).concat(extra.filter(dansFiltre)).sort((a, b) => rang(a) - rang(b) || ordreT(a, b)), autres = duJ.filter((t) => !aMoi(t));
+  const retMoi = ret.filter((t) => vraieT(t) && !t.attente && dansFiltre(t) && aMoi(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? 1 : -1)), attV = att.filter((t) => vraieT(t) && dansFiltre(t)), faites = faitesA.filter((t) => vraieT(t) && dansFiltre(t));
+  const relL = aRelancerL(rel), choisi = etat.focus && moi.find((t) => t.id === etat.focus), un = jour === auj ? choisi || moi[0] : null, suite = moi.filter((t) => t !== un), reste = moi.reduce((a, t) => a + minT(t), 0);
+  const allerJ = (d) => { etat.jourVu = d === auj ? null : d; etat.focus = null; rendu(); };
+  const D = (un && un.detail) || {}, qui = D.type === 'routine' ? null : (D.c || []).find((c) => c[2] || c[3]), nbv = etat.toutVoir ? 99 : 6;
+  const maintenant = un ? el('section', { className: 'une', 'data-e': canonE(un.espace) },
+    el('p', {}, [nomEnt(un.espace), minT(un) ? duree(minT(un)) : null, D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : null].filter(Boolean).join(' · ')),
+    el('h2', {}, el('button', { onclick: un.ouvrir || (() => ouvrirTache(un)) }, titreNet(un.texte, 110))),
+    (D.et || []).length ? el('div', { className: 'etps' }, etapesT(un, 5), D.et.length > 5 ? el('button', { className: 'plus5', onclick: () => ouvrirTache(un) }, 'et ' + (D.et.length - 5) + ' autres étapes') : null) : null,
+    el('div', { className: 'une-a' }, el('button', { className: 'gros', onclick: () => (un.cocher ? un.cocher() : cocherTache(un)) }, 'C’est fait'),
+      qui ? el('a', { className: 'leger', href: qui[2] ? 'tel:' + telNet(qui[2]) : 'mailto:' + qui[3] }, icone(qui[2] ? 'tel' : 'mail', null, 18), (qui[2] ? 'Appeler ' : 'Écrire à ') + qui[0].split(',')[0].split(' ')[0]) : null,
+      suite.length ? el('button', { className: 'leger', onclick: () => { passer(un.id); etat.focus = null; rendu(); } }, 'Plus tard') : null, un.ouvrir ? null : el('button', { className: 'leger', onclick: () => ouvrirTache(un) }, 'Tout voir'))) : null;
+  const rdv = eq ? [] : ((R.agenda && R.agenda.items) || []).filter((x) => x.d === jour).sort((a, b) => ((a.h || '') < (b.h || '') ? -1 : 1));
+  const traiter = [[relL.length, relL.length > 1 ? 'relances à faire' : 'relance à faire', () => { etat.vuePl = 'relances'; aller('planning'); }], [val.length, val.length > 1 ? 'réponses à valider' : 'réponse à valider', () => aller('valider')], [que.length, que.length > 1 ? 'questions à poser' : 'question à poser', () => aller('questions')]].filter((x) => x[0]);
+  return [el('main', { className: 'jour' },
+    el('header', { className: 'jt' }, el('div', {}, el('h1', {}, jourFr(jour)), el('p', {}, jour !== auj ? el('button', { className: 'lien', onclick: () => allerJ(auj) }, 'Revenir à aujourd’hui') : moi.length ? moi.length + ' chose' + (moi.length > 1 ? 's' : '') + ' à faire' + (reste ? ', environ ' + duree(reste) : '') : faites.length ? 'Tout est fait. Bravo.' : 'Rien de prévu.')), bandeSemaine(jour, S, allerJ)),
+    el('div', { className: 'jg' }, el('div', { className: 'jg-a' }, maintenant,
+        el('section', { className: 'bloc-l' }, el('div', { className: 'bl-t' }, el('h2', {}, un ? 'Ensuite' : 'À faire'), choixEnt()),
+          suite.length ? el('div', { className: 'pan' }, suite.slice(0, nbv).map((t) => ligneT(t, { actions: jour === auj ? el('button', { className: 'go', title: 'Faire maintenant', 'aria-label': 'Faire maintenant : ' + titreNet(t.texte), onclick: () => { etat.focus = t.id; rendu(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, icone('play', null, 17)) : null })), suite.length > nbv ? el('button', { className: 'suite', onclick: () => { etat.toutVoir = true; rendu(); } }, voirAutres(suite.length - nbv)) : null) : el('p', { className: 'rien' }, un ? 'Rien d’autre ensuite.' : faites.length ? 'Tout est fait pour ce jour.' : 'Rien de prévu ce jour-là.')),
+        jour === auj && retMoi.length ? pli('retard', 'En retard', retMoi.length, el('div', { className: 'pan' }, retMoi.slice(0, etat.toutRetard ? 200 : 8).map((t) => ligneT(t, { date: true, actions: el('button', { className: 'mini-a', onclick: () => reporterTache(t, auj) }, 'Aujourd’hui') })), retMoi.length > 8 && !etat.toutRetard ? el('button', { className: 'suite', onclick: () => { etat.toutRetard = true; rendu(); } }, voirAutres(retMoi.length - 8)) : null,
+          el('button', { className: 'suite', onclick: async () => { if (!window.confirm('Remettre ces ' + retMoi.length + ' tâches à ' + jourFr(ouvreSuivant(auj)).toLowerCase() + ' ?')) return; for (const t of retMoi) await sb.from('taches').update({ echeance: ouvreSuivant(auj) }).eq('id', t.id); rendu(); } }, 'Tout remettre à ' + jourFr(ouvreSuivant(auj)).split(' ')[0].toLowerCase()))) : null,
+        attV.length ? pli('attente', 'En attente de quelqu’un', attV.length, el('div', { className: 'pan' }, attV.map((t) => ligneT(t, { actions: el('button', { className: 'mini-a', onclick: () => recuT(t) }, 'Reçu') })))) : null,
+        faites.length ? pli('faites', 'Déjà fait', faites.length, el('div', { className: 'pan' }, faites.map((t) => ligneT(t)))) : null),
+      el('aside', { className: 'jg-b' },
+        traiter.length ? el('section', {}, el('h2', {}, 'À traiter'), traiter.map(([n, l, f]) => el('button', { className: 'tr', onclick: f }, el('b', {}, String(n)), l))) : null,
+        eq ? null : el('section', {}, el('h2', {}, 'Rendez-vous'), rdv.length ? rdv.map((x) => el('a', { className: 'rv', 'data-e': canonE(x.e), href: x.lien || 'https://calendar.google.com/calendar/r/day/' + jour.replace(/-/g, '/'), target: '_blank', rel: 'noopener' }, el('b', {}, x.h ? x.h.replace(':', ' h ').replace(' h 00', ' h') : 'Journée'), el('span', {}, x.t))) : el('p', { className: 'rien' }, 'Aucun.')),
+        autres.length ? el('section', {}, el('h2', {}, 'Les autres aujourd’hui'), autres.slice(0, 5).map((t) => el('button', { className: 'rv', 'data-e': canonE(t.espace), onclick: () => ouvrirTache(t) }, el('b', {}, responsable(t).split(' ')[0]), el('span', {}, titreNet(t.texte, 60)))), autres.length > 5 ? el('button', { className: 'lien', onclick: () => { etat.vuePl = 'equipe'; aller('planning'); } }, voirAutres(autres.length - 5)) : null) : null)))];
 }
 
-/* ---------- rétroplanning : l'année par mois et par dossier ---------- */
-async function pageRetro() {
-  const eq = vueEquipe(), auj = aujLocal(), ent = etat.retroEnt || 'oes', noms = { oes: 'Ours en Scène', bc: 'Brasserie Caquot' };
-  const T = (await toutLire(() => sb.from('taches').select('*').in('espace', ent === 'oes' ? ['festival', 'oes'] : ['brasserie', 'bc']).gte('echeance', '2026-12-01').lte('echeance', '2027-12-31').order('id'))).filter((t) => !/^🗑/.test(t.texte || ''));
+/* ---------- planning : semaine, année, équipe, relances ---------- */
+async function pagePlanning() {
+  const vue = etat.vuePl || 'semaine', auj = aujLocal(), jour = etat.semVue || auj, lundi = lundiDe(jour), vues = [['semaine', 'Semaine'], ['annee', 'Année'], ['equipe', 'Équipe'], ['relances', 'Relances']];
+  const tete = (droite) => el('header', { className: 'jt' }, el('div', {}, el('h1', {}, 'Planning')), el('div', { className: 'seg', role: 'tablist' }, vues.map(([k, l]) => el('button', { role: 'tab', 'aria-selected': String(vue === k), className: vue === k ? 'on' : '', onclick: () => { etat.vuePl = k; rendu(); } }, l))), droite || null);
+  if (vue === 'relances') { const L = aRelancerL(await lireRel());
+    return [el('main', { className: 'jour' }, tete(choixEnt()), L.length ? el('div', { className: 'pan' }, L.map((t) => { const D = t.detail, i = D.nrel || 0, c = (D.c || []).find((x) => x[2] || x[3]);
+      return ligneT(t, { qui: true, actions: el('span', { className: 'acts' }, c && c[2] ? el('a', { className: 'rond', href: 'tel:' + telNet(c[2]), 'aria-label': 'Appeler ' + c[0], title: c[0] }, icone('tel', null, 18)) : null, c && c[3] ? el('a', { className: 'rond', href: 'mailto:' + c[3], 'aria-label': 'Écrire à ' + c[0], title: c[0] }, icone('mail', null, 18)) : null,
+        el('button', { className: 'mini-a', title: 'Relance ' + (i + 1) + ' sur ' + D.rel.length, onclick: async () => { if (await majDetail(t, { nrel: i + 1 })) rendu(); } }, 'Relancé (' + (i + 1) + '/' + D.rel.length + ')'), el('button', { className: 'mini-a ok', onclick: async () => { if (await majDetail(t, { clos: true })) rendu(); } }, 'Réponse reçue')) }); })) : el('p', { className: 'rien' }, 'Aucune relance à faire aujourd’hui.'))]; }
+  if (vue === 'annee') return pageAnnee(tete);
+  const S = (await toutLire(() => baseT().gte('echeance', lundi).lte('echeance', decaler(lundi, 6)).order('id'))).filter((t) => vraieT(t) && dansFiltre(t)), nav = (n) => () => { etat.semVue = decaler(lundi, n); rendu(); };
+  const barre = el('div', { className: 'navs' }, el('button', { className: 'rond', 'aria-label': 'Semaine précédente', onclick: nav(-7) }, '‹'), el('b', {}, 'Du ' + dateCourte(lundi) + ' au ' + dateCourte(decaler(lundi, 4))), el('button', { className: 'rond', 'aria-label': 'Semaine suivante', onclick: nav(7) }, '›'), lundi !== lundiDe(auj) ? el('button', { className: 'lien', onclick: () => { etat.semVue = null; rendu(); } }, 'Cette semaine') : null, choixEnt());
+  if (vue === 'equipe') { const par = {}; S.filter((t) => !t.faite).forEach((t) => { const p = responsable(t); (par[p] = par[p] || []).push(t); });
+    return [el('main', { className: 'jour' }, tete(), barre, Object.keys(par).length ? el('div', { className: 'equipe' }, Object.entries(par).sort((a, b) => b[1].length - a[1].length).map(([p, L]) => el('section', {}, el('h2', {}, p, el('span', {}, String(L.length))), el('div', { className: 'pan' }, L.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneT(t, { date: true })))))) : el('p', { className: 'rien' }, 'Rien de prévu cette semaine.'))]; }
+  const M = S.filter(aMoi), J = [...Array(7)].map((_, i) => decaler(lundi, i)).filter((d, i) => i < 5 || M.some((t) => t.echeance === d)), so = (k) => M.filter((t) => canonE(t.espace) === k).reduce((a, t) => a + minT(t), 0), f = so('oes'), b = so('bc');
+  return [el('main', { className: 'jour' }, tete(), barre,
+    f + b ? el('div', { className: 'part' }, el('div', {}, el('i', { 'data-e': 'oes', style: 'flex:' + (f || .01) }), el('i', { 'data-e': 'bc', style: 'flex:' + (b || .01) })), el('span', {}, 'Festival ' + duree(f) + ' (' + Math.round(f / (f + b) * 100) + ' %)'), el('span', {}, 'Brasserie ' + duree(b) + ' (' + Math.round(b / (f + b) * 100) + ' %)'), eqSans(el('small', {}, 'Contrat : 70 % et 30 %'))) : null,
+    el('div', { className: 'sem7' }, J.map((d) => { const L = M.filter((t) => t.echeance === d).sort(ordreT), m = L.filter((t) => !t.faite).reduce((a, t) => a + minT(t), 0);
+      return el('section', { className: d === auj ? 'auj' : '', ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add('vise'); }, ondragleave: (e) => e.currentTarget.classList.remove('vise'), ondrop: (e) => { e.preventDefault(); const t = M.find((x) => x.id === e.dataTransfer.getData('text/plain')); if (t && t.echeance !== d) reporterTache(t, d); else e.currentTarget.classList.remove('vise'); } },
+        el('button', { className: 'sem7-t', onclick: () => { etat.jourVu = d === auj ? null : d; aller('accueil'); } }, el('b', {}, jourFr(d).replace(/ \S+$/, '')), el('span', {}, m ? duree(m) : '')),
+        L.map((t) => el('button', { className: 'ev' + (t.faite ? ' faite' : ''), 'data-e': canonE(t.espace), draggable: true, ondragstart: (e) => e.dataTransfer.setData('text/plain', t.id), onclick: () => ouvrirTache(t) }, titreNet(t.texte, 64), minT(t) ? el('small', {}, duree(minT(t))) : null))); })),
+    el('p', { className: 'aide' }, 'Glisse une tâche sur un autre jour pour la déplacer.'))];
+}
+const eqSans = (n) => (vueEquipe() ? null : n);
+async function pageAnnee(tete) {
+  const auj = aujLocal(), ent = etat.retroEnt || 'oes', noms = { oes: 'Festival', bc: 'Brasserie' };
+  const T = (await toutLire(() => sb.from('taches').select('*').in('espace', ent === 'oes' ? ['festival', 'oes'] : ['brasserie', 'bc']).gte('echeance', '2026-12-01').lte('echeance', '2027-12-31').order('id'))).filter(vraieT);
   const moisL = [...Array(13)].map((_, i) => { const d = new Date(2026, 11 + i, 1, 12); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }), mois = etat.retroMois || (auj.slice(0, 7) > '2027-12' ? '2027-12' : auj.slice(0, 7));
-  const min = (t) => (t.detail && t.detail.m) || minDe(t.texte), h = moisL.map((m) => { const L = T.filter((t) => t.echeance.slice(0, 7) === m && aMoi(t)); return { m, tot: L.reduce((a, t) => a + min(t), 0), fait: L.filter((t) => t.faite).reduce((a, t) => a + min(t), 0) }; }), mx = Math.max(60, ...h.map((x) => x.tot));
-  const q = normNom(etat.retroQ || ''), quiF = etat.retroQui || 'tout', L = T.filter((t) => (q ? normNom(t.texte + ' ' + responsable(t) + ' ' + ((t.detail && t.detail.dos) || '')).includes(q) : t.echeance.slice(0, 7) === mois) && (quiF === 'tout' || (quiF === 'moi' ? aMoi(t) : !aMoi(t))));
-  const routines = L.filter((t) => t.detail && t.detail.type === 'routine'), par = {}; L.filter((t) => !routines.includes(t)).forEach((t) => { const c = (t.detail && t.detail.com) || 'Autres tâches'; (par[c] = par[c] || []).push(t); });
-  const nomM = (m) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
-  const champ = el('input', { type: 'search', placeholder: 'Chercher dans l’année', value: etat.retroQ || '', onchange: (e) => { etat.retroQ = e.target.value; rendu(); } });
-  return [el('main', {}, el('div', { className: 'tableau large journee' },
-    el('header', { className: 'jtete' }, el('div', {}, el('h1', {}, 'Rétroplanning 2027'), el('p', { className: 'info' }, noms[ent] + ' · ' + T.filter((t) => t.faite).length + ' tâches faites sur ' + T.length)), !eq && proprio() ? el('button', { className: 'btn btn-l', onclick: () => aller('importer') }, 'Charger le planning') : null),
-    el('div', { className: 'jv' }, el('div', { className: 'jv-vues' }, Object.entries(noms).map(([k, l]) => el('button', { className: ent === k ? 'on' : '', onclick: () => { etat.retroEnt = k; rendu(); } }, l))),
-      el('div', { className: 'jv-ent' }, [['tout', 'Tout le monde'], ['moi', 'Mes tâches'], ['autres', 'Les autres']].map(([k, l]) => el('button', { className: quiF === k ? 'on' : '', onclick: () => { etat.retroQui = k; rendu(); } }, l)), champ)),
-    el('div', { className: 'rmois', style: '--c:' + vif(ent) }, h.map((x) => el('button', { className: x.m === mois && !q ? 'on' : '', title: nomM(x.m) + ' : ' + duree(x.tot), onclick: () => { etat.retroMois = x.m; etat.retroQ = ''; rendu(); } }, el('small', {}, x.tot ? Math.round(x.tot / 60) + ' h' : ''), el('span', { style: 'height:' + Math.max(3, Math.round(x.tot / mx * 88)) + 'px' }, el('i', { style: 'height:' + (x.tot ? Math.round(x.fait / x.tot * 100) : 0) + '%' })), el('b', {}, new Date(x.m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''))))),
-    el('p', { className: 'info', style: 'margin:-4px 0 14px' }, (eq ? 'Heures de Méline' : 'Tes heures') + ' par mois ; la partie foncée est déjà faite.'),
-    el('h2', { className: 'rtitre' }, q ? L.length + ' résultat' + (L.length > 1 ? 's' : '') : nomM(mois)),
-    Object.keys(par).length ? Object.entries(par).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([c, l]) => pliJ('r' + ent + c, el('span', {}, c, el('small', {}, l.filter((t) => t.faite).length + '/' + l.length)), el('div', {}, l.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true, qui: true }))), !!q || Object.keys(par).length < 4)) : el('p', { className: 'vide-j' }, 'Rien pour ce mois.'),
-    routines.length ? pliJ('routines', el('span', {}, 'Routines', el('small', {}, String(routines.length))), el('div', {}, routines.sort((a, b) => (a.echeance < b.echeance ? -1 : 1)).map((t) => ligneTacheJ(t, { heure: false, date: true })))) : null))];
+  const h = moisL.map((m) => { const L = T.filter((t) => t.echeance.slice(0, 7) === m && aMoi(t)), s = (l) => l.reduce((a, t) => a + minT(t), 0); return { m, tot: s(L), fait: s(L.filter((t) => t.faite)) }; }), mx = Math.max(60, ...h.map((x) => x.tot)), nomM = (m, long) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', long ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '').replace(/^./, (c) => c.toUpperCase());
+  const L = T.filter((t) => t.echeance.slice(0, 7) === mois), rout = L.filter((t) => t.detail && t.detail.type === 'routine'), par = {}; L.filter((t) => !rout.includes(t)).forEach((t) => { const c = (t.detail && t.detail.com) || 'Autres'; (par[c] = par[c] || []).push(t); });
+  const tri = (l) => l.sort((a, b) => (a.echeance < b.echeance ? -1 : 1));
+  return [el('main', { className: 'jour' }, tete(el('div', { className: 'seg' }, Object.entries(noms).map(([k, l]) => el('button', { className: ent === k ? 'on' : '', onclick: () => { etat.retroEnt = k; rendu(); } }, l)))),
+    el('div', { className: 'an', 'data-e': ent }, h.map((x) => el('button', { className: x.m === mois ? 'on' : '', title: nomM(x.m, true) + ' : ' + duree(x.tot), onclick: () => { etat.retroMois = x.m; rendu(); } }, el('small', {}, x.tot ? Math.round(x.tot / 60) + ' h' : ''), el('span', { style: 'height:' + Math.max(4, Math.round(x.tot / mx * 110)) + 'px' }, el('i', { style: 'height:' + (x.tot ? Math.round(x.fait / x.tot * 100) : 0) + '%' })), nomM(x.m)))),
+    el('h2', { className: 'gm' }, nomM(mois, true)), el('p', { className: 'aide' }, L.filter((t) => t.faite).length + ' faites sur ' + L.length + '. En foncé dans le graphique : ce qui est déjà fait.'),
+    Object.keys(par).length ? Object.entries(par).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([c, l]) => pli('an' + ent + c, c, l.filter((t) => t.faite).length + '/' + l.length, el('div', { className: 'pan' }, tri(l).map((t) => ligneT(t, { date: true, qui: true }))))) : el('p', { className: 'rien' }, 'Rien ce mois-ci.'),
+    rout.length ? pli('anr', 'Tâches répétées', rout.length, el('div', { className: 'pan' }, tri(rout).map((t) => ligneT(t, { date: true })))) : null)];
+}
+
+/* ---------- deuxième cerveau : noter en 3 secondes, tout retrouver ---------- */
+const JS_ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+function comprendre(txt) { // « Appeler Céline lundi pour la brasserie » → date, casquette, texte propre
+  const auj = aujLocal(), t = ' ' + normNom(txt) + ' '; let d = null, m, s = txt;
+  if (/ apres demain /.test(t)) { d = decaler(auj, 2); s = s.replace(/\s*après[- ]demain/i, ''); } else if (/ demain /.test(t)) { d = decaler(auj, 1); s = s.replace(/\s*demain/i, ''); } else if (/ aujourd hui | ce soir /.test(t)) { d = auj; s = s.replace(/\s*(aujourd[’']hui|ce soir)/i, ''); }
+  else if ((m = txt.match(/\b(?:le )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) { const a = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : null, md = '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); d = (a || auj.slice(0, 4)) + md; if (!a && d < auj) d = +auj.slice(0, 4) + 1 + md; if (isNaN(new Date(d + 'T12:00:00'))) d = null; else s = s.replace(m[0], ''); }
+  else { const i = JS_.findIndex((j) => t.includes(' ' + j + ' ')); if (i >= 0) { let x = decaler(auj, 1); while (new Date(x + 'T12:00:00').getDay() !== i) x = decaler(x, 1); d = x; s = s.replace(new RegExp('\\s*(?:pour )?' + JS_[i] + '(?: prochain)?', 'i'), ''); } }
+  const e = / (brasserie|caquot|boutique) /.test(t) ? 'brasserie' : / (festival|ours|partenaires?|benevoles?|programmation) /.test(t) ? 'festival' : / (agence|client|pejo|cosette|banche) /.test(t) ? 'agence' : null;
+  return { d, e, s: s.replace(/\s{2,}/g, ' ').trim() || txt.trim() };
+}
+function noter(type0) {
+  document.querySelectorAll('.noter-v').forEach((x) => x.remove());
+  const eq = vueEquipe(), auj = aujLocal(); let type = type0 || 'tache', dF = null, eF = null;
+  const zone = el('textarea', { rows: 3, placeholder: 'Écris comme ça te vient. Ex. : appeler Céline lundi pour les contrats', maxLength: 480, 'aria-label': 'À noter' }), bas = el('div', { className: 'nt-c' });
+  const fermer = () => { v.remove(); document.removeEventListener('keydown', touche); }, touche = (e) => { if (e.key === 'Escape') fermer(); };
+  const lu = () => { const c = comprendre(zone.value); return { d: dF || c.d, e: eF != null ? eF : c.e, s: c.s }; };
+  const garder = async () => { const c = lu(), brut = zone.value.trim(); if (!brut) return zone.focus(); let error;
+    if (type === 'tache') ({ error } = await sb.from('taches').insert(Object.assign({ texte: c.s, echeance: c.d || auj, espace: c.e || (eq ? 'festival' : null) }, eq && !etat.apercu ? { qui: 'meline' } : {})));
+    else if (type === 'note') ({ error } = await sb.from('carnet').upsert({ cle: 'note:' + crypto.randomUUID(), titre: brut.split('\n')[0].slice(0, 90), espace: c.e || null, notes: brut, maj_le: new Date().toISOString(), par: etat.prenom || 'Camille' }));
+    else ({ error } = await sb.from('questions').insert({ texte: brut, espace: c.e || null, echeance: c.d || null, historique: [{ quand: new Date().toISOString(), quoi: 'Question ajoutée' }] }));
+    if (error) return alerteErreur(error); fermer(); await rendu(); message(type === 'tache' ? 'Noté pour ' + (c.d && c.d !== auj ? jourFr(c.d).toLowerCase() : 'aujourd’hui') : type === 'note' ? 'Gardé dans la mémoire' : 'Question notée'); };
+  const puce = (on, l, f, k) => el('button', { type: 'button', className: 'puce' + (on ? ' on' : ''), 'data-e': k || null, onclick: () => { f(); dessiner(); zone.focus(); } }, l);
+  const dessiner = () => { const c = lu(), dl = decaler(lundiDe(auj), 7);
+    bas.replaceChildren(...[el('div', { className: 'seg' }, [['tache', 'Tâche'], ['note', 'Note'], ...(eq ? [] : [['question', 'Question']])].map(([k, l]) => el('button', { type: 'button', className: type === k ? 'on' : '', onclick: () => { type = k; dessiner(); zone.focus(); } }, l))),
+      type !== 'note' ? el('div', { className: 'nt-l' }, [[auj, 'Aujourd’hui'], [ouvreSuivant(auj), 'Demain'], [dl, 'Lundi']].map(([d, l]) => puce((c.d || (type === 'tache' ? auj : null)) === d, l, () => { dF = d; })), el('input', { type: 'date', value: c.d || '', 'aria-label': 'Date', onchange: (e) => { dF = e.target.value || null; dessiner(); } })) : null,
+      el('div', { className: 'nt-l' }, [['festival', 'Festival'], ['brasserie', 'Brasserie'], ...(eq ? [] : [['agence', 'Agence'], ['', 'Perso']])].map(([k, l]) => puce((c.e || '') === k, l, () => { eF = k; }, canonE(k || 'perso')))),
+      el('button', { type: 'button', className: 'gros', onclick: garder }, 'Garder')].filter(Boolean)); };
+  zone.addEventListener('input', dessiner); zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && (type !== 'note' || e.metaKey || e.ctrlKey)) { e.preventDefault(); garder(); } });
+  const v = el('div', { className: 'noter-v', onclick: (e) => { if (e.target === v) fermer(); } }, el('div', { className: 'noter', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Noter' }, zone, bas));
+  document.addEventListener('keydown', touche); document.body.append(v); dessiner(); zone.focus();
+}
+const extrait = (t, q) => { const s = String(t || '').replace(/\*\*|__|~~|==/g, '').replace(/\s+/g, ' '), i = q ? normNom(s).indexOf(normNom(q)) : -1, a = Math.max(0, i - 40); return (a ? '…' : '') + s.slice(a, a + 130) + (s.length > a + 130 ? '…' : ''); };
+const ouvrirNote = (x) => pageCarnetDe({ cle: x.cle, espace: x.espace, sourceConnue: true }, x.titre || 'Note', 'Note · ' + dateCourte(x.maj_le), [], []);
+async function chercherPartout(q) {
+  const m = '%' + q.replace(/[%_\\,()]/g, ' ').trim() + '%', eq = vueEquipe(), ou = (c) => c.map((x) => x + '.ilike.' + m).join(','), sur = (p) => Promise.resolve(p).then((r) => (r && r.data) || [], () => []);
+  const [T, P, C, Q, F] = await Promise.all([sur(baseT().ilike('texte', m).order('faite').order('echeance', { nullsFirst: false }).limit(200)), sur(sb.from('personnes').select('*').or(ou(['nom', 'prenom', 'societe', 'role', 'email'])).limit(8)),
+    sur(sb.from('carnet').select('cle, titre, espace, notes, maj_le').or(ou(['titre', 'notes'])).order('maj_le', { ascending: false }).limit(12)), eq ? [] : sur(sb.from('questions').select('*').or(ou(['texte', 'titre', 'reponse'])).limit(8)), eq ? [] : sur(sb.from('fiches_vue').select('*').or(ou(['nom', 'description'])).limit(6))]);
+  const SE = ['Contacts brasserie', 'Contacts festival', 'Équipe festival', 'Groupe Caquot', 'Partenaires & financeurs', 'Prestataires & institutions'];
+  const li = (k, titre, sous, f) => ({ k, titre, sous, f }), auj = aujLocal(), vu = new Set(), unique = (L) => L.filter((t) => { const c = titreNet(t.texte); if (vu.has(c)) return false; vu.add(c); return true; });
+  const ouvertes = T.filter((t) => !t.faite && vraieT(t)).sort((a, b) => (a.echeance || '9').localeCompare(b.echeance || '9'));
+  return [['Personnes', P.filter((p) => !eq || SE.includes(p.section)).map((p) => li(null, [p.prenom, p.nom].filter(Boolean).join(' '), [p.role, p.societe, p.telephone].filter(Boolean).join(' · '), () => fichePersonne(p, [p.section].filter(Boolean))))],
+    ['À faire', unique(ouvertes.filter((t) => t.echeance >= auj).concat(ouvertes.filter((t) => !(t.echeance >= auj)))).slice(0, 10).map((t) => li(canonE(t.espace), titreNet(t.texte), nomEnt(t.espace) + (t.echeance ? ' · ' + dateCourte(t.echeance) : ''), () => ouvrirTache(t)))],
+    ['Notes', C.filter((c) => (c.notes || '').trim()).map((c) => li(c.espace && canonE(c.espace), c.titre || 'Note', extrait(c.notes, q), () => ouvrirNote(c)))],
+    ['Questions et réponses', Q.map((x) => li(x.espace && canonE(x.espace), x.titre || extrait(x.texte), x.reponse ? 'Réponse : ' + extrait(x.reponse, q) : extrait(x.texte, q), () => ouvrirQuestion(x)))],
+    ['Fiches', F.map((x) => li(canonE(x.espace), x.nom, x.description || '', () => { etat.espace = x.espace; ouvrirFiche(x); }))],
+    ['Déjà fait', unique(T.filter((t) => t.faite && vraieT(t))).slice(0, 6).map((t) => li(canonE(t.espace), titreNet(t.texte), 'Fait' + (t.faite_le ? ' le ' + dateCourte(t.faite_le) : ''), () => ouvrirTache(t)))]].filter((x) => x[1].length);
+}
+const listeTrouve = (G, avant) => G.map(([t, L]) => el('section', { className: 'tv' }, el('h2', {}, t), el('div', { className: 'pan' }, L.map((x) => el('button', { className: 'tv-l', 'data-e': x.k || null, onclick: () => { if (avant) avant(); x.f(); } }, el('b', {}, x.titre), x.sous ? el('small', {}, x.sous) : null)))));
+function ouvrirRecherche() {
+  document.querySelectorAll('.cher-v').forEach((x) => x.remove()); let seq = 0, mn;
+  const fermer = () => { seq++; v.remove(); document.removeEventListener('keydown', touche); }, touche = (e) => { if (e.key === 'Escape') fermer(); };
+  const res = el('div', { className: 'cher-r' }, el('p', { className: 'rien' }, 'Une personne, une tâche, une note, une réponse… Tape 2 lettres.'));
+  const champ = el('input', { type: 'search', placeholder: 'Que cherches-tu ?', 'aria-label': 'Chercher partout', oninput: () => { clearTimeout(mn); const q = champ.value.trim(), n = ++seq; if (q.length < 2) return; mn = setTimeout(async () => { const G = await chercherPartout(q); if (n === seq) res.replaceChildren(...(G.length ? listeTrouve(G, fermer) : [el('p', { className: 'rien' }, 'Rien trouvé pour « ' + q + ' ».')])); }, 220); }, onkeydown: (e) => { if (e.key === 'Enter') { const b = res.querySelector('.tv-l'); if (b) b.click(); } } });
+  const v = el('div', { className: 'cher-v', onclick: (e) => { if (e.target === v) fermer(); } }, el('div', { className: 'cher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Chercher' }, champ, res));
+  document.addEventListener('keydown', touche); document.body.append(v); champ.focus();
+}
+document.addEventListener('keydown', (e) => { if (!etat.session) return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ouvrirRecherche(); } else if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable && !document.querySelector('.voile, .fiche-v, .noter-v, .cher-v')) { e.preventDefault(); noter(); } });
+async function pageCerveau() {
+  const { data } = await sb.from('carnet').select('cle, titre, espace, notes, maj_le').neq('notes', '').order('maj_le', { ascending: false }).limit(60), L = (data || []).filter((x) => (x.notes || '').trim() && dansFiltre({ espace: x.espace })), eq = vueEquipe();
+  const { data: Q } = eq ? { data: [] } : await sb.from('questions').select('*').eq('statut', 'repondue').order('maj_le', { ascending: false }).limit(12);
+  return [el('main', { className: 'jour' }, el('header', { className: 'jt' }, el('div', {}, el('h1', {}, 'Mémoire'), el('p', {}, 'Tout ce que tu notes se retrouve ici.')), choixEnt()),
+    el('div', { className: 'mem-a' }, el('button', { className: 'mem-c', onclick: ouvrirRecherche }, icone('search', null, 22), 'Que cherches-tu ?'), el('button', { className: 'gros', onclick: () => noter('note') }, 'Nouvelle note')),
+    L.length ? el('section', {}, el('h2', { className: 'gm' }, 'Notes récentes'), el('div', { className: 'notes-g' }, L.slice(0, etat.toutesNotes ? 60 : 12).map((x) => el('button', { className: 'nt', 'data-e': x.espace ? canonE(x.espace) : 'perso', onclick: () => ouvrirNote(x) }, el('b', {}, titreNet(x.titre || 'Note', 70)), el('p', {}, extrait(x.notes)), el('small', {}, dateCourte(x.maj_le)))), L.length > 12 && !etat.toutesNotes ? el('button', { className: 'lien', onclick: () => { etat.toutesNotes = true; rendu(); } }, voirAutres(L.length - 12)) : null)) : el('p', { className: 'rien' }, 'Aucune note pour l’instant.'),
+    (Q || []).length ? el('section', { className: 'tv' }, el('h2', { className: 'gm' }, 'Réponses obtenues'), el('div', { className: 'pan' }, Q.map((q) => el('button', { className: 'tv-l', 'data-e': q.espace ? canonE(q.espace) : null, onclick: () => ouvrirQuestion(q) }, el('b', {}, q.texte), el('small', {}, extrait(q.reponse))))) ) : null)];
+}
+function pagePlus() {
+  const eq = vueEquipe(), G = eq ? [['Suivi', [['analytique', 'Statistiques', 'Le travail fait, les chiffres']]]] : [
+    ['Suivi', [['valider', 'À valider', 'Les réponses préparées pour toi'], ['questions', 'Questions', 'À poser, en attente, répondues'], ['analytique', 'Statistiques', 'Réseaux, site, travail fait'], ['cr', 'Compte rendu du lundi', 'Le point de la semaine'], ['nouveautes', 'Nouveautés et bilan', 'Ce qui s’est ajouté, tri des mails']]],
+    ['Outils', [['claude', 'Demander à Claude', 'Confier une tâche'], ['reseaux', 'Réseaux', 'Les comptes et leurs chiffres'], ['veilleuse', 'Veilleuse', 'Ton appli de lecture'], ['equipes', 'Équipes', 'Qui fait partie de quoi'], ['openspace', 'Open space', 'Les agents au travail'], ['agents', 'Ce que font les agents', 'Le détail de leurs tâches']]],
+    ['Réglages', [['importer', 'Charger le planning', 'Le fichier 2027'], ['alertes', 'Alertes', 'Ce qui a été signalé'], ['reglages', 'Réglages des alertes', 'Quand être prévenue'], ['sauvegarde', 'Sauvegarde', 'Télécharger toutes tes données']]]];
+  const mob = [['crm', 'Contacts', 'Toutes les personnes'], ['posts', 'Publications', 'Le calendrier des posts'], ...(eq ? [] : [['festival', 'Festival', 'Commissions, partenaires, budget'], ['brasserie', 'Brasserie', 'Événements, communication'], ['agence', 'Agence', 'Clients et suivi']])];
+  return [el('main', { className: 'jour' }, el('header', { className: 'jt' }, el('div', {}, el('h1', {}, 'Plus'))),
+    el('section', { className: 'tv mob' }, el('h2', {}, 'Mes activités'), el('div', { className: 'pan deux' }, mob.map(([id, n, d]) => el('button', { className: 'tv-l', onclick: () => aller(id) }, el('b', {}, n), el('small', {}, d))))), G.map(([t, L]) => el('section', { className: 'tv' }, el('h2', {}, t), el('div', { className: 'pan deux' }, L.map(([id, n, d]) => el('button', { className: 'tv-l', onclick: () => aller(id) }, el('b', {}, n), el('small', {}, d)))))),
+    el('section', { className: 'tv' }, el('h2', {}, 'Cet appareil'), el('div', { className: 'pan regl' }, el('div', {}, el('span', {}, el('b', {}, 'Rester connectée'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')), el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée', onclick: basculerConfiance }, el('span', {}))),
+      el('div', {}, el('span', {}, el('b', {}, 'Apparence')), boutonTheme()), el('div', {}, el('span', {}, el('b', {}, etat.prenom || 'Camille'), el('small', {}, 'Compte privé')), el('button', { className: 'mini-a', onclick: () => deconnexion('Tu es déconnectée.') }, 'Se déconnecter')))))];
 }
 
 /* ---------- charger le planning (fichier « Planning 2027 pour le QG.json ») : aperçu d'abord, rien n'est supprimé ---------- */
@@ -981,10 +1077,57 @@ async function pageNouveautes() {
   return [el('main', {}, el('div', { className: 'tableau large' }, el('h1', { className: 'bonjour' }, 'Nouveautés et bilan'), await blocQuestionsJour(), blocNouveautes(fil), blocTri(R.tri, auj), blocBilan(R.bilan, auj), blocCalendrierMois((R.agenda && R.agenda.items) || [], auj)))];
 }
 
+// Transforme les adresses https d'un texte d'agent en liens cliquables (« Ouvrir le document »).
+function avecLiens(texte) {
+  const t = String(texte || ''), out = []; let i = 0; const re = /https:\/\/[^\s<>"')\]]+/g; let m;
+  while ((m = re.exec(t))) { if (m.index > i) out.push(enRiche(t.slice(i, m.index))); let u = m[0].replace(/[.,;:!?»]+$/, '');
+    let nom = 'lien'; try { const h = new URL(u).hostname; nom = /docs\.google|drive\.google/.test(h) ? 'Drive' : /mail\.google/.test(h) ? 'Gmail' : /notion/.test(h) ? 'Notion' : /canva/.test(h) ? 'Canva' : /calendar\.google/.test(h) ? 'Agenda' : /abby/.test(h) ? 'Abby' : /claude\.ai/.test(h) ? 'Claude' : h.replace(/^www\./, ''); } catch (e) {}
+    out.push(el('a', { href: u, target: '_blank', rel: 'noopener', className: 'lien-doc', title: u }, '↗ Ouvrir · ' + nom)); i = m.index + u.length; }
+  if (i < t.length) out.push(enRiche(t.slice(i)));
+  return out;
+}
+
+/* ---------- panneau latéral (détail au clic) et texte mis en forme ---------- */
+function panneau(titre, surTitre, contenu, pied) {
+  const echap = (e) => { if (e.key === 'Escape') fermer(); };
+  const fermer = () => { v.remove(); document.removeEventListener('keydown', echap); };
+  const v = el('div', { className: 'pn-voile', onclick: (e) => { if (e.target === v) fermer(); } },
+    el('aside', { className: 'pn', role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
+      el('div', { className: 'pn-tete' }, el('div', { style: 'flex:1;min-width:0' }, surTitre ? el('div', { className: 'pn-sur' }, surTitre) : null, el('h2', {}, titre)),
+        el('button', { className: 'pn-x', 'aria-label': 'Fermer', onclick: fermer }, '✕')),
+      el('div', { className: 'pn-corps' }, contenu),
+      pied ? el('div', { className: 'pn-pied' }, pied) : null));
+  document.addEventListener('keydown', echap); document.body.append(v);
+  return fermer;
+}
+const MAJ_TITRE = /^[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ'’ ]{4,}$/u;
+function texteRiche(t) {
+  const src = String(t || '').trim().replace(/\n(?=\s*(✅|🔎|👉))/g, '\n\n');
+  if (!src) return null;
+  return el('div', { className: 'riche' }, src.split(/\n\s*\n/).map((b) => {
+    const lignes = b.split('\n'); let titre = null;
+    if (MAJ_TITRE.test(lignes[0].trim())) { const s = lignes.shift().trim().toLowerCase(); titre = s.charAt(0).toUpperCase() + s.slice(1); }
+    else { const m = lignes[0].match(/^\s*(✅|🔎|👉)\s*([^:«]{2,30}):\s*(.*)$/); if (m) { titre = m[1] + ' ' + m[2].trim(); lignes[0] = m[3]; } }
+    const items = []; let liste = null;
+    lignes.forEach((l) => { const s = l.trim(); if (!s) return;
+      if (/^[-•·]\s+/.test(s)) { if (!liste) { liste = el('ul', {}); items.push(liste); } liste.append(el('li', {}, avecLiens(s.replace(/^[-•·]\s+/, '')))); }
+      else { liste = null; items.push(el('p', {}, avecLiens(s))); } });
+    return el('section', { className: 'riche-bloc' }, titre ? el('h4', {}, titre) : null, items);
+  }));
+}
+const apercu = (t, n = 150) => { const s = String(t || '').replace(/(^|\n)\s*[-•]\s+/g, ' ').replace(/(✅|🔎|👉)\s*[^:]{2,30}:\s*/g, '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function prochainPassage() { const d = new Date(); return d.getHours() < 8 || (d.getHours() === 8 && d.getMinutes() < 37) ? 'ce matin à 8 h 37' : 'demain matin à 8 h 37'; }
+const initiales = (n) => String(n || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).map((m) => m[0]).join('').slice(0, 2).toUpperCase();
+async function demandeAgent(texte, espace) {
+  const { data, error } = await sb.from('demandes').insert({ texte: texte.slice(0, 3900), espace: ['agence', 'festival', 'brasserie', 'veilleuse', 'perso'].includes(espace) ? espace : null }).select('id').single();
+  if (error) { alerteErreur(error); return null; } return data.id;
+}
+
 /* ---------- carnet : chaque élément s'ouvre comme une page de carnet (notes, photos, vidéos) ---------- */
 const cleSure = (c) => String(c).replace(/[^a-zA-Z0-9_-]/g, '_');
 const titreLong = (t) => String(t || '').split('\n')[0].replace(/^Passation Livie · /, '').replace(/^Agent [^·]+·\s*/, '').trim();
 async function transmettreNotes(D) {
+  if (/^note:/.test(D.cle)) return; // note libre : elle reste dans la mémoire
   if (!proprio()) return; // l'équipe n'envoie rien aux agents ; Camille et ses agents lisent ses notes dans le carnet partagé
   const { data: c } = await sb.from('carnet').select('notes, medias, notes_transmises').eq('cle', D.cle).maybeSingle();
   if (!c) return;
@@ -1332,7 +1475,7 @@ async function pageQuestions() {
   const vis = Q.filter((q) => fs === 'ouvertes' ? ['a_poser', 'posee'].includes(q.statut) : fs === 'repondue' ? q.statut === 'repondue' : true);
   const ENTQ = [['festival', 'Ours en Scène'], ['brasserie', 'Brasserie'], ['agence', 'Agence'], ['perso', 'Perso']];
   const FQ = filtreTri('questions', [['tout', 'Tout', vis.length], ...ENTQ.map(([k, t]) => [k, t, vis.filter((q) => (q.espace || 'perso') === k).length]).filter((x) => x[2]), ['retard', 'En retard', vis.filter((q) => q.echeance && q.echeance < auj).length]],
-    [['nombre', 'Plus de questions d’abord'], ['echeance', 'Échéance la plus proche'], ['az', 'Personne A → Z'], ['recent', 'Ajoutées récemment']], '#7A4A2E');
+    [['nombre', 'Plus de questions d’abord'], ['echeance', 'Échéance la plus proche'], ['az', 'Personne A → Z'], ['recent', 'Ajoutées récemment']], '#1B1725');
   const vis2 = vis.filter((q) => FQ.f === 'tout' || (FQ.f === 'retard' ? q.echeance && q.echeance < auj : (q.espace || 'perso') === FQ.f));
   const triQ = (l) => FQ.t === 'recent' ? l.slice().sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le))) : FQ.t === 'echeance' ? l.slice().sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999')) : l;
   const cols = {}; triQ(vis2).forEach((q) => { const p = q.a_qui || 'À définir'; (cols[p] = cols[p] || []).push(q); });
@@ -1444,7 +1587,7 @@ async function chargerFil(jours = 14) {
   J.forEach((x) => { if (x && x.quand && x.quand >= depuis) ev.push({ q: x.quand, qui: 'auto', type: x.tache || 'Tâche automatique', texte: court(x.resultat, 160), long: String(x.resultat || ''), etat: x.etat }); });
   return ev.filter((x) => x.q).sort((a, b) => String(b.q).localeCompare(String(a.q)));
 }
-const VIF = { oes: '#2F6FD6', bc: '#E8A600', ao: '#8B1E3F', ve: '#7C5CFF', cn: '#F07C1A', perso: '#3E9B5B', auto: '#64748B' };
+const VIF = { oes: '#CF3F66', bc: '#D99A12', ao: '#6A1838', ve: '#7C5CFF', cn: '#F07C1A', perso: '#3E9B5B', auto: '#64748B' };
 const LETTRE = { oes: 'F', bc: 'B', ao: 'A', ve: 'V', cn: 'C', perso: 'P', auto: '⚙' };
 const vif = (k) => VIF[k] || VIF.perso;
 const badgeEnt = (k, titre) => el('span', { className: 'badge-ent', style: 'background:' + vif(k), title: titre || '' }, LETTRE[k] || '•');
@@ -1758,7 +1901,7 @@ function avatarsPersonne(p, url, taille) {
 }
 function avatarPersonne(p, url, taille) {
   const ini = ((p.prenom || '')[0] || '') + ((p.nom || '?')[0] || '');
-  const teintes = ['#B5573A', '#B8862F', '#B4486E', '#6E4B5E', '#7A4A2E', '#5B6B8A'];
+  const teintes = ['#C83A61', '#B8862F', '#B4486E', '#6E4B5E', '#1B1725', '#5B6B8A'];
   const t = teintes[[...(p.nom || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % teintes.length];
   return url ? el('img', { className: 'avatar-photo', src: url, alt: '', style: 'width:' + taille + 'px;height:' + taille + 'px' })
     : el('span', { className: 'avatar-ini', style: 'width:' + taille + 'px;height:' + taille + 'px;background:' + t + ';font-size:' + Math.round(taille / 2.8) + 'px' }, ini.toUpperCase());
@@ -2151,7 +2294,7 @@ async function pageReseaux() {
 /* ---------- Festival : offres partenaires (stock des emplacements, ventes, historique des prix) ----------
    Données : espaces_contenu (cle 'festival') → donnees.partenaires_2027 = { source, offres, pools, ventes, prix_historique, questions }.
    offre : { n, nom, prix, fam, stock (null = quantité à clarifier), band (banderoles par vente), unite, el, prend ({ pool: nb } pour un stock partagé) } */
-const ST_PART = { libre: ['Libre', '#F3F4F6', '#374151'], option: ['En option', '#FEF3C7', '#92400E'], confirme: ['Réservé', '#FDE7DF', '#9A3412'], paye: ['Payé', '#7A4A2E', '#FFFFFF'], complet: ['Complet', '#E5E7EB', '#4B5563'], flou: ['Quantité ?', '#FFF1EC', '#B5573A'] };
+const ST_PART = { libre: ['Libre', '#F3F4F6', '#374151'], option: ['En option', '#FEF3C7', '#92400E'], confirme: ['Réservé', '#FDE7DF', '#9A3412'], paye: ['Payé', '#1B1725', '#FFFFFF'], complet: ['Complet', '#E5E7EB', '#4B5563'], flou: ['Quantité ?', '#FFF1EC', '#C83A61'] };
 const FAM_PART = [['tout', 'Tout'], ['band', 'Banderoles'], ['scene', 'Scène'], ['ecran', 'Écrans'], ['video', 'Vidéo & live'], ['web', 'Réseaux'], ['objet', 'Objets & accès']];
 const HOSPI_PART = { 500: [2, 1], 800: [3, 1], 1000: [4, 1], 1500: [6, 1], 2000: [8, 1], 2500: [10, 1], 3000: [12, 2], 4000: [16, 2], 5000: [20, 2], 6000: [22, 2], 8000: [32, 4], 10000: [36, 4] };
 function calculPartenaires(P) {
@@ -2224,14 +2367,14 @@ async function noterVentePartenaire(P, offreChoisie, vente) {
     el('div', { className: 'pile' }, el('datalist', { id: idListe }, (fiches || []).map((x) => el('option', { value: x.nom }))),
       champ('Entreprise', fEnt), champ('Offre', fOffre), el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap' }, champ('Quantité', fQte), champ('Montant TTC (€)', fMontant)),
       champ('Où en est-on ?', fStatut), el('div', { className: 'ligne', style: 'gap:10px;flex-wrap:nowrap' }, champ('Déjà encaissé (€)', fEnc), champ('Date', fDate)), champ('Note', fNote), err),
-    el('div', { className: 'ligne', style: 'justify-content:space-between;width:100%' }, supprimer || el('span'), el('button', { type: 'button', className: 'btn', style: 'background:#B5573A', onclick: enregistrer }, 'Enregistrer')));
+    el('div', { className: 'ligne', style: 'justify-content:space-between;width:100%' }, supprimer || el('span'), el('button', { type: 'button', className: 'btn', style: 'background:#C83A61', onclick: enregistrer }, 'Enregistrer')));
 }
 function blocPartenaires2027(D) {
   const P = D.partenaires_2027;
   if (!P || !(P.offres || []).length) return null;
   const C = calculPartenaires(P);
   const FP = filtreTri('offres-partenaires', [...FAM_PART.map(([k, t]) => [k, t, k === 'tout' ? C.offres.length : C.offres.filter((o) => o.fam === k).length]), ['dispo', 'Disponibles', C.offres.filter((o) => { const r = C.restant(o); return r == null || r > 0; }).length], ['vendu', 'Vendues', C.offres.filter((o) => C.ventesDe(o.n).length).length], ['flou', 'Quantité ?', C.nbFlou]],
-    [['num', 'Numéro'], ['prix', 'Prix croissant'], ['prixd', 'Prix décroissant'], ['restant', 'Plus de places restantes'], ['az', 'Nom A → Z']], '#B5573A');
+    [['num', 'Numéro'], ['prix', 'Prix croissant'], ['prixd', 'Prix décroissant'], ['restant', 'Plus de places restantes'], ['az', 'Nom A → Z']], '#C83A61');
   const fam = FAM_PART.some(([k]) => k === FP.f) ? FP.f : 'tout';
   const filtreSpecial = (o) => FP.f === 'dispo' ? (C.restant(o) == null || C.restant(o) > 0) : FP.f === 'vendu' ? C.ventesDe(o.n).length > 0 : FP.f === 'flou' ? (!o.prend && o.stock == null) : true;
   const triO = (a, b) => FP.t === 'prix' ? a.prix - b.prix || a.n - b.n : FP.t === 'prixd' ? b.prix - a.prix || a.n - b.n : FP.t === 'az' ? parNom(a.nom, b.nom) : FP.t === 'restant' ? ((C.restant(b) ?? -1) - (C.restant(a) ?? -1)) || a.n - b.n : a.n - b.n;
@@ -2254,13 +2397,13 @@ function blocPartenaires2027(D) {
   const hist = (P.prix_historique || []);
   return el('section', { className: 'bloc blanc', id: 'partenaires' },
     el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('h3', {}, 'Offres partenaires 2027'),
-      el('div', { className: 'ligne', style: 'gap:8px' }, el('span', { className: 'info' }, P.source || ''), el('button', { type: 'button', className: 'btn', style: 'background:#B5573A', onclick: () => noterVentePartenaire(P) }, '+ Noter une vente'))),
+      el('div', { className: 'ligne', style: 'gap:8px' }, el('span', { className: 'info' }, P.source || ''), el('button', { type: 'button', className: 'btn', style: 'background:#C83A61', onclick: () => noterVentePartenaire(P) }, '+ Noter une vente'))),
     el('div', { className: 'tuiles' },
       el('div', { className: 'tuile' }, el('span', {}, 'Vendu'), el('b', {}, euros(C.vendu)), el('span', {}, 'sur ' + euros(C.potentiel) + ' possibles · ' + Math.round(pct * 100) + ' %')),
       el('div', { className: 'tuile' }, el('span', {}, 'Encaissé'), el('b', {}, euros(C.encaisse)), el('span', {}, euros(Math.max(0, C.vendu - C.encaisse)) + ' à encaisser')),
       el('div', { className: 'tuile' }, el('span', {}, 'Emplacements libres'), el('b', {}, C.nbLibres + ' / ' + C.nbTotal), el('span', {}, C.nbOptions + ' en option')),
       el('div', { className: 'tuile' }, el('span', {}, 'Banderoles vendues'), el('b', {}, C.bandVendues + ' / ' + C.bandTotal), el('span', {}, C.nbFlou + ' offres sans quantité, hors total'))),
-    el('div', { className: 'jauge-fond', style: 'margin:4px 0 2px' }, el('i', { style: 'width:' + Math.round(pct * 100) + '%;background:#B5573A' })),
+    el('div', { className: 'jauge-fond', style: 'margin:4px 0 2px' }, el('i', { style: 'width:' + Math.round(pct * 100) + '%;background:#C83A61' })),
     FP.barre,
     tableauNotion([['N°', '52px'], ['Offre'], ['Prix TTC', '110px'], ['Restant', '190px'], ['Statut', '120px']], lignes, 'Rien avec ce filtre.'),
     el('div', { className: 'grille-cartes' },
@@ -2271,11 +2414,11 @@ function blocPartenaires2027(D) {
             el('span', { style: 'text-align:right' }, el('b', {}, euros(v.montant)), el('br'), el('span', { className: 'pastille', style: 'background:' + s[1] + ';color:' + s[2] }, s[0]))); }))
           : el('p', { className: 'info', style: 'margin:0' }, 'Aucune vente 2027 pour l’instant.')),
       el('div', { className: 'carte' }, el('b', {}, 'Historique des prix'),
-        el('div', { className: 'pile', style: 'gap:8px' }, hist.map((x) => el('div', {}, el('div', { className: 'ligne', style: 'justify-content:space-between;flex-wrap:nowrap' }, el('span', {}, x.quoi), el('b', { style: 'flex:none;color:' + (x.sens < 0 ? '#B45309' : x.sens > 0 ? '#7A4A2E' : '#6B7280') }, x.ecart || '')), el('span', { className: 'info' }, x.quand + ' · ' + x.detail))))),
+        el('div', { className: 'pile', style: 'gap:8px' }, hist.map((x) => el('div', {}, el('div', { className: 'ligne', style: 'justify-content:space-between;flex-wrap:nowrap' }, el('span', {}, x.quoi), el('b', { style: 'flex:none;color:' + (x.sens < 0 ? '#B45309' : x.sens > 0 ? '#1B1725' : '#6B7280') }, x.ecart || '')), el('span', { className: 'info' }, x.quand + ' · ' + x.detail))))),
       (P.questions || []).length ? el('div', { className: 'carte' }, el('b', {}, 'À clarifier avant de vendre'),
-        el('div', { className: 'pile', style: 'gap:6px' }, P.questions.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, q.n + ' '), q.t)))) : null,
+        el('div', { className: 'pile', style: 'gap:6px' }, P.questions.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#C83A61' }, q.n + ' '), q.t)))) : null,
       (P.coquilles || []).length ? el('div', { className: 'carte' }, el('b', {}, 'Fautes à signaler à la commission'),
-        el('div', { className: 'pile', style: 'gap:6px' }, P.coquilles.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#B5573A' }, 'p. ' + q.page + ' '), el('span', { className: 'info' }, '(offre ' + q.offre + ') '), '« ' + q.ecrit + ' » → ' + q.correct)))) : null),
+        el('div', { className: 'pile', style: 'gap:6px' }, P.coquilles.map((q) => el('p', { className: 'desc', style: 'margin:0' }, el('b', { style: 'color:#C83A61' }, 'p. ' + q.page + ' '), el('span', { className: 'info' }, '(offre ' + q.offre + ') '), '« ' + q.ecrit + ' » → ' + q.correct)))) : null),
     (P.historique || []).length ? el('details', {}, el('summary', { className: 'info', style: 'cursor:pointer' }, 'Historique des modifications (' + P.historique.length + ')'),
       el('div', { className: 'pile', style: 'gap:4px;margin-top:8px' }, P.historique.slice().reverse().map((x) => el('p', { className: 'info', style: 'margin:0' }, heureCourte(x.quand) + ' · ' + x.quoi)))) : null);
 }
@@ -2306,23 +2449,23 @@ async function pageEspaces() {
     const tf = R.reduce((a, m) => a + m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length, 0), tt = R.reduce((a, m) => a + m.etapes.length, 0);
     const allerOnglet = (o) => () => { etat.ongletFest = o; rendu(); window.scrollTo(0, 0); };
     const tous = [
-      el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#7A3E28' }, 'Festival Ours en Scène'), el('h1', { className: 'hero-titre' }, 'Un chef de projet par commission'),
+      el('div', { className: 'hero-esp' }, el('p', { className: 'surtitre', style: 'color:#C83A61' }, 'Festival Ours en Scène'), el('h1', { className: 'hero-titre' }, 'Un chef de projet par commission'),
         el('p', { className: 'info', style: 'font-size:16px;margin:8px 0 14px' }, comm.length + ' commissions, une prochaine étape chacune · ' + (D.lieu || 'Aix-les-Bains') + ' · 20 et 21 août 2027 (à confirmer)'),
-        el('div', { className: 'ligne' }, el('button', { className: 'btn', style: 'background:#B5573A', onclick: () => { etat.page = 'cr'; etat.crEspace = 'festival'; rendu(); } }, 'Compte rendu de l’AG'), lienCrm)),
+        el('div', { className: 'ligne' }, el('button', { className: 'btn', style: 'background:#C83A61', onclick: () => { etat.page = 'cr'; etat.crEspace = 'festival'; rendu(); } }, 'Compte rendu de l’AG'), lienCrm)),
       el('section', { className: 'stats-esp' },
-        carteStat('Avant le festival', el('span', { style: 'font-size:14px' }, '20 et 21 août 2027'), { sombre: true, clic: allerOnglet('retro'), anneau: anneau(j != null ? 1 - j / 365 : 0, '#D9603B', '#4A2F48', j != null ? 'J-' + j : '–', 88, true) }),
-        carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#D9603B', clic: allerOnglet('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#D9603B', '#F7E4D8', String(nbPrio)) }),
-        carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#D9603B', clic: allerOnglet('retro') }),
-        carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#D9603B' : '#F0E3D9') })))], { accent: '#D9603B', clic: allerOnglet('commissions') }),
+        carteStat('Avant le festival', el('span', { style: 'font-size:14px' }, '20 et 21 août 2027'), { sombre: true, clic: allerOnglet('retro'), anneau: anneau(j != null ? 1 - j / 365 : 0, '#CF3F66', '#4A4460', j != null ? 'J-' + j : '–', 88, true) }),
+        carteStat('Commissions prioritaires', el('span', { className: 'info' }, 'sur ' + comm.length), { accent: '#CF3F66', clic: allerOnglet('commissions'), anneau: anneau(comm.length ? nbPrio / comm.length : 0, '#CF3F66', '#FCE7ED', String(nbPrio)) }),
+        carteStat('Rétroplanning', grosChiffre(tf + '/' + tt, 'étapes', R[ic] ? R[ic].mois + ' : ' + R[ic].etapes.length + ' étape' + (R[ic].etapes.length > 1 ? 's' : '') + ' ce mois-ci' : ''), { accent: '#CF3F66', clic: allerOnglet('retro') }),
+        carteStat('Référents à trouver', [grosChiffre(aTrouver.length)[0], el('div', { className: 'pastilles' }, comm.map((x) => el('span', { title: x.nom, style: 'background:' + (aTrouver.includes(x) ? '#CF3F66' : '#F3DCE3') })))], { accent: '#CF3F66', clic: allerOnglet('commissions') }),
         (() => { const P = D.partenaires_2027; if (!P || !(P.offres || []).length) return null; const C = calculPartenaires(P), p = C.potentiel ? C.vendu / C.potentiel : 0;
-          return carteStat('Partenaires 2027', el('span', { className: 'info' }, euros(C.vendu) + ' sur ' + euros(C.potentiel) + ' · ' + C.nbLibres + ' places libres'), { accent: '#D9603B', clic: allerOnglet('partenaires'), anneau: anneau(p, '#D9603B', '#F7E4D8', Math.round(p * 100) + ' %') }); })(),
-        carteReseaux(M, ['oes', 'ours'], '#D9603B')),
+          return carteStat('Partenaires 2027', el('span', { className: 'info' }, euros(C.vendu) + ' sur ' + euros(C.potentiel) + ' · ' + C.nbLibres + ' places libres'), { accent: '#CF3F66', clic: allerOnglet('partenaires'), anneau: anneau(p, '#CF3F66', '#FCE7ED', Math.round(p * 100) + ' %') }); })(),
+        carteReseaux(M, ['oes', 'ours'], '#CF3F66')),
       el('div', { id: 'budget' }), bloc('Budget 2027', F ? luLe({ lu: F.__lu }) : 'pas encore relevé',
         budgetVide ? el('p', { className: 'info' }, 'Le budget 2027 est encore vide dans ton classeur « Ours en Scène 2027 · recettes, dépenses et factures ». Dès que tu le remplis, les graphiques apparaissent ici (copie chaque matin).') : [
           el('div', { className: 'tuiles' }, [['Recettes encaissées', Sy.recettes_encaissees], ['Recettes attendues', Sy.recettes_attendues], ['Dépenses payées', Sy.depenses_payees], ['Dépenses à payer', Sy.depenses_a_payer]].map(([t, v]) => el('div', { className: 'tuile' }, el('span', {}, t), el('b', {}, euros(v))))),
           el('div', { className: 'tuiles' }, el('div', { className: 'tuile' + (Sy.resultat < 0 ? ' retard' : '') }, el('span', {}, 'Résultat prévisionnel'), el('b', {}, euros(Sy.resultat))), el('div', { className: 'tuile' }, el('span', {}, 'Budget prévu'), el('b', {}, euros(Sy.budget_prevu))),
             el('div', { className: 'tuile' + (Sy.factures_retard ? ' retard' : '') }, el('span', {}, 'Factures en retard'), el('b', {}, String(Sy.factures_retard || 0))), el('div', { className: 'tuile' }, el('span', {}, 'Reçus fiscaux à faire'), el('b', {}, String(Sy.recus_a_faire || 0)))),
-          barresBudget((F.postes || []).filter((x) => x.prevu || x.depense), '#B5573A')],
+          barresBudget((F.postes || []).filter((x) => x.prevu || x.depense), '#C83A61')],
         el('a', { href: 'https://claude.ai/artifact/TA3T8pd4MRPfoamvxC2X6B', target: '_blank', rel: 'noopener', className: 'info' }, 'Ouvrir le classeur des finances ↗')),
       blocPartenaires2027(D),
       el('section', { className: 'grille-commissions', id: 'commissions' }, comm.map((x, i) => { const ic2 = ICOS[x.nom] || ['⭐', '#F3F4F6'];
@@ -2332,14 +2475,14 @@ async function pageEspaces() {
             el('span', { className: 'prio ' + (x.prioritaire ? 'p-urgent' : 'p-tard') }, x.prioritaire ? 'Priorité' : 'À suivre')),
           el('p', { className: 'com-ref' }, '👤 ' + x.referent),
           el('div', { className: 'com-etape' }, el('span', { className: 'info' }, 'Prochaine étape · '), coche('c:' + x.nom, x.prochaine))); })),
-      el('section', { className: 'bloc blanc', id: 'retro' }, el('h2', { style: 'margin:0 0 4px' }, 'Rétroplanning 2027'), jauge(tf, tt, '#B5573A', 'Chaque étape déclenche des rappels à J-30, J-7 et J-1'),
+      el('section', { className: 'bloc blanc', id: 'retro' }, el('h2', { style: 'margin:0 0 4px' }, 'Rétroplanning 2027'), jauge(tf, tt, '#C83A61', 'Chaque étape déclenche des rappels à J-30, J-7 et J-1'),
         el('div', { className: 'retro-defile' }, el('div', { className: 'retro-grille', style: 'grid-template-columns:repeat(' + R.length + ',minmax(130px,1fr))' }, R.map((m, i) => { const fa = m.etapes.filter((e) => faits['r:' + m.mois + ':' + e]).length;
-          return el('div', { className: 'retro-mois' + (i === ic ? ' actuel' : '') }, el('p', { className: 'retro-nom' }, m.mois.replace(/ 20\d\d$/, ''), i === ic ? el('span', { style: 'color:#D9603B' }, ' · maintenant') : null),
+          return el('div', { className: 'retro-mois' + (i === ic ? ' actuel' : '') }, el('p', { className: 'retro-nom' }, m.mois.replace(/ 20\d\d$/, ''), i === ic ? el('span', { style: 'color:#CF3F66' }, ' · maintenant') : null),
             el('div', { className: 'retro-barre' }, el('i', { style: 'width:' + (m.etapes.length ? fa / m.etapes.length * 100 : 0) + '%' })),
             m.etapes.map((e) => el('label', { className: 'retro-etape' + (faits['r:' + m.mois + ':' + e] ? ' faite' : '') }, el('input', { type: 'checkbox', checked: !!faits['r:' + m.mois + ':' + e], onchange: () => basculer('r:' + m.mois + ':' + e) }), el('span', {}, e)))); }))))];
     const [hero, stats, , budget, part, , retro] = tous;
     const FC = filtreTri('commissions', [['tout', 'Toutes', comm.length], ['prio', 'Priorité', comm.filter((x) => x.prioritaire).length], ['suivre', 'À suivre', comm.filter((x) => !x.prioritaire).length], ['trouver', 'Référent à trouver', aTrouver.length], ['moi', 'Les miennes', comm.filter((x) => /toi|camille/i.test(x.referent)).length]],
-      [['numero', 'Numéro de commission'], ['prio', 'Priorités d’abord'], ['az', 'Nom A → Z'], ['referent', 'Référent A → Z']], '#B5573A');
+      [['numero', 'Numéro de commission'], ['prio', 'Priorités d’abord'], ['az', 'Nom A → Z'], ['referent', 'Référent A → Z']], '#C83A61');
     const listeC = comm.map((x, i) => [x, i]).filter(([x]) => FC.f === 'tout' || (FC.f === 'prio' ? x.prioritaire : FC.f === 'suivre' ? !x.prioritaire : FC.f === 'trouver' ? aTrouver.includes(x) : /toi|camille/i.test(x.referent)))
       .sort((a, b) => FC.t === 'prio' ? (b[0].prioritaire ? 1 : 0) - (a[0].prioritaire ? 1 : 0) || a[1] - b[1] : FC.t === 'az' ? parNom(a[0].nom, b[0].nom) : FC.t === 'referent' ? parNom(a[0].referent, b[0].referent) : a[1] - b[1]);
     const grille = el('div', {}, FC.barre, listeC.length ? el('section', { className: 'grille-commissions', id: 'commissions' }, listeC.map(([x, i]) => { const ic2 = ICOS[x.nom] || ['⭐', '#F3F4F6'];
@@ -2352,7 +2495,7 @@ async function pageEspaces() {
     const Pp = D.partenaires_2027, Cp = Pp && (Pp.offres || []).length ? calculPartenaires(Pp) : null;
     const ONG = [['commissions', '🧭 Commissions', comm.length], ['partenaires', '🤝 Partenaires', Cp ? Math.round(Cp.potentiel ? Cp.vendu / Cp.potentiel * 100 : 0) + ' %' : null], ['budget', '💶 Budget', null], ['retro', '🗓️ Rétroplanning', tf + '/' + tt]];
     const ong = ONG.some(([x]) => x === etat.ongletFest) ? etat.ongletFest : 'commissions';
-    const nav = el('nav', { className: 'onglets onglets-fest', 'aria-label': 'Rubriques du festival' }, ONG.map(([x, t, n]) => el('button', { type: 'button', className: 'onglet', 'aria-pressed': String(ong === x), style: ong === x ? 'background:#B5573A;color:#FFFFFF;border-color:#B5573A' : '', onclick: allerOnglet(x) }, t, n != null ? el('span', { className: 'onglet-n' }, String(n)) : null)));
+    const nav = el('nav', { className: 'onglets onglets-fest', 'aria-label': 'Rubriques du festival' }, ONG.map(([x, t, n]) => el('button', { type: 'button', className: 'onglet', 'aria-pressed': String(ong === x), style: ong === x ? 'background:#C83A61;color:#FFFFFF;border-color:#C83A61' : '', onclick: allerOnglet(x) }, t, n != null ? el('span', { className: 'onglet-n' }, String(n)) : null)));
     corps = [hero, nav, ...({ commissions: [grille, stats], partenaires: [part || el('p', { className: 'info' }, 'Aucune offre partenaire chargée.')], budget: [budget], retro: [retro] })[ong]];
 
   } else if (k === 'brasserie') {
@@ -2380,7 +2523,7 @@ async function pageEspaces() {
     const dvA = FA.devis || [], fcA = FA.factures || [], prj = (FA.projets || []).filter((x) => x.ca || x.couts || x.marge);
     const attente = somme(dvA, (d) => d.statut === 'Envoyé'), aEncaisser = somme(fcA, (f) => /attente|retard/i.test(f.statut)), retard = somme(fcA, (f) => /retard/i.test(f.statut));
     const parStatut = {}; dvA.forEach((d) => { parStatut[d.statut] = (parStatut[d.statut] || 0) + (Number(d.montant) || 0); });
-    const COLS = { 'Envoyé': '#B8862F', 'Signé': '#7A4A2E', 'Refusé': '#C7C2BC', 'Expiré': '#E0D6CC', 'Brouillon': '#EFE7DF' };
+    const COLS = { 'Envoyé': '#B8862F', 'Signé': '#1B1725', 'Refusé': '#C7C2BC', 'Expiré': '#E0D6CC', 'Brouillon': '#EFE7DF' };
     const totDv = Object.values(parStatut).reduce((a, b) => a + b, 0);
     let acc = 0; const C = 2 * Math.PI * 40;
     const donut = totDv ? el('div', { className: 'ligne', style: 'gap:18px;align-items:center' },
@@ -2421,7 +2564,7 @@ async function pageEspaces() {
         el('div', { className: 'tuile' }, el('span', {}, 'Visiteurs du site (30 j)'), el('b', {}, String((S.enDirect || {}).visiteurs30 ?? '–'))),
         el('div', { className: 'tuile' }, el('span', {}, 'Note SEO'), el('b', {}, (S.seo || {}).note || '–'))),
       (() => { const dv = A.devis || []; const st = {}; dv.forEach((d) => { st[d.statut] = (st[d.statut] || 0) + 1; }); const e = Object.entries(st); const mx = Math.max(1, ...e.map(([, n]) => n));
-        const col = { 'Envoyé': '#B8862F', 'Signé': '#7A4A2E', 'Accepté': '#7A4A2E', 'Refusé': '#9CA3AF', 'Brouillon': '#D1D5DB' };
+        const col = { 'Envoyé': '#B8862F', 'Signé': '#1B1725', 'Accepté': '#1B1725', 'Refusé': '#9CA3AF', 'Brouillon': '#D1D5DB' };
         return e.length ? bloc('Devis récents par statut', String(dv.length), el('div', { className: 'pile', style: 'gap:9px' }, e.map(([t, n]) => el('div', { className: 'barre-h' }, el('span', {}, t), el('div', {}, el('i', { style: 'width:' + Math.round(n / mx * 100) + '%;background:' + (col[t] || '#B4486E') })), el('b', {}, String(n)))))) : null; })(),
       el('div', { className: 'ligne' }, lienCrm, el('a', { className: 'btn btn-l', href: D.admin || 'https://agence-origin.fr/admin', target: '_blank', rel: 'noopener' }, 'Administration du site ↗')),
       (S.aFaire || []).length ? bloc('À faire sur le site', luLe({ lu: S.__lu }), el('div', { className: 'pile' }, S.aFaire.map((x) => el('a', { className: 'ligne-info', href: x.lien, target: '_blank', rel: 'noopener' }, el('b', {}, x.n + ' · ' + x.texte), el('span', { className: 'info' }, x.ou))))) : null,
@@ -2429,7 +2572,7 @@ async function pageEspaces() {
         el('div', { className: 'ligne-info' }, el('b', {}, t + ' ' + d.num + ' · ' + d.client + (d.montant != null ? ' · ' + euros(d.montant) : '')), el('span', { className: 'info' }, d.statut + ' · ' + dateFr(d.date) + (d.fin && d.statut === 'Envoyé' ? ' · expire le ' + dateFr(d.fin) : '')))))),
       bloc('Clients en community management', (etat.releves.meta && etat.releves.meta.periode) || '30 derniers jours', tableauStatsCM(M, ['ao', 'cosette', 'banche', 'pharma', 'cn']))];
   }
-  return [el('nav', { className: 'onglets sous' }, [['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['agence', 'Agence Origin', '#B4486E']].map(([cle, t, col]) =>
+  return [el('nav', { className: 'onglets sous' }, [['festival', 'Ours en Scène', '#C83A61'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['agence', 'Agence Origin', '#B4486E']].map(([cle, t, col]) =>
       el('button', { className: 'onglet', 'aria-pressed': String(k === cle), style: k === cle ? 'background:' + col : '', onclick: () => { etat.espacePage = cle; rendu(); } }, t))),
     el('main', {}, el('div', { className: 'tableau' }, ...corps.filter(Boolean)))];
 }
@@ -2438,7 +2581,7 @@ async function pageEspaces() {
 function jauge(fait, total, couleur, texte) {
   const pc = total ? Math.round(fait / total * 100) : 0;
   return el('div', { className: 'progres' }, el('div', { className: 'ligne', style: 'justify-content:space-between' }, el('span', { className: 'info' }, texte || ''), el('b', {}, fait + '/' + total + ' · ' + pc + ' %')),
-    el('div', { className: 'jauge-fond' }, el('i', { style: 'width:' + pc + '%;background:' + (couleur || '#7A4A2E') })));
+    el('div', { className: 'jauge-fond' }, el('i', { style: 'width:' + pc + '%;background:' + (couleur || '#1B1725') })));
 }
 function colonnes(items, couleur) { // items : [{ t, fait, total, actuel }]
   const max = Math.max(1, ...items.map((x) => x.total));
@@ -2677,7 +2820,7 @@ async function pageCR() {
   const avancer = async (i, a) => { E[k + ':' + i] = SUIV[statut(i, a)]; await majEtatQG('cr', E); rendu(); };
   const bilan = etat.releves.bilan;
   return [
-    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.crEspace = x; rendu(); } }, (D[x].lieu || x) + (RYTHME[x] ? ' · ' + RYTHME[x][1].toLowerCase() : '')))),
+    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#1B1725') : '', onclick: () => { etat.crEspace = x; rendu(); } }, (D[x].lieu || x) + (RYTHME[x] ? ' · ' + RYTHME[x][1].toLowerCase() : '')))),
     el('main', {}, el('div', { className: 'tableau large' },
       enTete((RYTHME[k] || ['Compte rendu'])[0] + ' · ' + (R.lieu || ''), [(RYTHME[k] || [])[1], R.salle, R.destinataires && 'pour : ' + R.destinataires].filter(Boolean).join(' · ')),
       (() => { const A = R.actions || []; const n = (ck) => A.filter((a, i) => statut(i, a) === ck).length;
@@ -2709,7 +2852,7 @@ async function pageVeilleuse() {
 }
 
 async function pageAgents() {
-  const bascule = el('nav', { className: 'onglets' }, [['agents', 'Les agents'], ['memoire', 'Mémoire & style']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String((etat.vueAgents || 'agents') === k), style: (etat.vueAgents || 'agents') === k ? 'background:#7A4A2E' : '', onclick: () => { etat.vueAgents = k; rendu(); } }, t)));
+  const bascule = el('nav', { className: 'onglets' }, [['agents', 'Les agents'], ['memoire', 'Mémoire & style']].map(([k, t]) => el('button', { className: 'onglet', 'aria-pressed': String((etat.vueAgents || 'agents') === k), style: (etat.vueAgents || 'agents') === k ? 'background:#1B1725' : '', onclick: () => { etat.vueAgents = k; rendu(); } }, t)));
   if (etat.vueAgents === 'memoire') return [bascule, ...(await pageMemoire())];
   const c = await contenuQG('agents');
   const D = c.donnees || {}, ESPA = D.ESPACES || {}, BASE = D.BASE || [];
@@ -2720,7 +2863,7 @@ async function pageAgents() {
     el('main', {}, el('div', { className: 'tableau large' },
       enTete('Ce que font les agents', 'Chaque agent ne fait qu’une chose et la prépare pour toi. Ils ne publient, n’envoient et ne paient jamais rien seuls.'),
       el('div', { className: 'grille-cartes' }, vis.map((a) => el('div', { className: 'carte' },
-        el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (a.couleur || '#7A4A2E') }, a.ini || '?'), el('b', { style: 'flex:1' }, a.nom), ESPA[a.esp] && el('span', { className: 'pastille', style: 'background:#F3F4F6;color:' + ESPA[a.esp][1] }, ESPA[a.esp][0])),
+        el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (a.couleur || '#1B1725') }, a.ini || '?'), el('b', { style: 'flex:1' }, a.nom), ESPA[a.esp] && el('span', { className: 'pastille', style: 'background:#F3F4F6;color:' + ESPA[a.esp][1] }, ESPA[a.esp][0])),
         el('p', { className: 'desc', style: 'margin:0' }, a.mission),
         a.referent && el('p', { className: 'info', style: 'margin:0' }, 'Référent : ' + a.referent),
         (a.equipe || []).length ? el('div', { className: 'ligne' }, a.equipe.map((t) => el('span', { className: 'pastille froid' }, t))) : null,
@@ -2730,7 +2873,7 @@ async function pageAgents() {
 }
 
 /* ---------- mémoire des agents : style, ton, règles et retours, par entité ---------- */
-const MEM_ESP = [['agence', 'Agence Origin', '#B4486E'], ['clients', 'Clients de l’agence', '#8A2F55'], ['festival', 'Ours en Scène', '#B5573A'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['veilleuse', 'Veilleuse', '#6E4B5E'], ['tous', 'Toutes les entités', '#374151']];
+const MEM_ESP = [['agence', 'Agence Origin', '#B4486E'], ['clients', 'Clients de l’agence', '#8A2F55'], ['festival', 'Ours en Scène', '#C83A61'], ['brasserie', 'Brasserie Caquot', '#B8862F'], ['veilleuse', 'Veilleuse', '#6E4B5E'], ['tous', 'Toutes les entités', '#374151']];
 const RUBRIQUES = { style: ['Style visuel', 'Couleurs, typos, mise en page, photos, ambiance'], ton: ['Ton des textes', 'Tutoiement, emojis, longueur, humour…'], rythme: ['Rythme de publication', 'Combien de posts, quels formats, quand'], toujours: ['Toujours', 'Ce qui doit être dans chaque contenu'], jamais: ['Jamais', 'Ce que les agents ne doivent jamais faire'], exemple: ['Exemples que j’aime', 'Un lien ou une capture d’un post que tu aimes, et pourquoi'], retour: ['Tes retours', 'Ce que tu as dit en refusant ou en commentant un contenu'] };
 const espaceMemoire = (e) => ['agence', 'clients', 'festival', 'brasserie', 'veilleuse'].includes(e) ? e : 'tous';
 async function noterRetour(espace, texte) {
@@ -2800,10 +2943,10 @@ async function pageEquipes() {
   if (!cles.includes(etat.equipeEspace)) etat.equipeEspace = cles[0];
   const k = etat.equipeEspace, E = D[k] || {};
   const personne = (p, niveau) => el('div', { className: 'pile', style: 'gap:6px;' + (niveau ? 'margin-left:18px;border-left:2px solid ' + (E.clair || '#EEE') + ';padding-left:10px' : '') },
-    el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (niveau ? (E.clair || '#EEE') + ';color:' + (E.fonce || '#333') : (E.accent || '#7A4A2E')) }, (p.nom || '?').replace(/^(La |Le |Les |L’)/, '').charAt(0).toUpperCase()), el('b', { style: 'font-size:14px' }, p.nom), el('span', { className: 'info' }, p.role)),
+    el('div', { className: 'ligne' }, el('span', { className: 'avatar', style: 'background:' + (niveau ? (E.clair || '#EEE') + ';color:' + (E.fonce || '#333') : (E.accent || '#1B1725')) }, (p.nom || '?').replace(/^(La |Le |Les |L’)/, '').charAt(0).toUpperCase()), el('b', { style: 'font-size:14px' }, p.nom), el('span', { className: 'info' }, p.role)),
     ...(p.equipiers || []).map((x) => personne(x, niveau + 1)));
   return [
-    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#7A4A2E') : '', onclick: () => { etat.equipeEspace = x; rendu(); } }, D[x].nom || x))),
+    el('nav', { className: 'onglets sous' }, cles.map((x) => el('button', { className: 'onglet', 'aria-pressed': String(x === k), style: x === k ? 'background:' + (D[x].accent || '#1B1725') : '', onclick: () => { etat.equipeEspace = x; rendu(); } }, D[x].nom || x))),
     el('main', {}, el('div', { className: 'tableau large' },
       enTete('Équipes · ' + (E.nom || ''), E.intro),
       el('div', { className: 'grille-cartes' }, (E.equipes || []).map((q) => bloc(q.nom, null, q.note && el('p', { className: 'info', style: 'margin:0' }, q.note), el('div', { className: 'pile' }, (q.chefs || []).map((p) => personne(p, 0))))))))];
@@ -2837,7 +2980,7 @@ function grapheBarres(items, moyenne, unite = ' %') {
     [0, 0.5, 1].map((f) => [sv('line', { x1: g, x2: W - 8, y1: y(mx * f), y2: y(mx * f), stroke: '#EEE9E3' }), sv('text', { x: g - 6, y: y(mx * f) + 4, 'text-anchor': 'end', class: 'g-t' }, nbFr(mx * f, 1))]),
     items.map((it, i) => sv('g', {}, sv('rect', { x: x(i), y: y(it.v), width: bw, height: Math.max(1, H - b - y(it.v)), rx: 4, fill: it.c }), sv('title', {}, it.t + ' : ' + nbFr(it.v, 1) + unite),
       i % Math.ceil(n / 8) === 0 ? sv('text', { x: x(i) + bw / 2, y: H - 8, 'text-anchor': 'middle', class: 'g-t' }, it.d) : null)),
-    moyenne ? [sv('line', { x1: g, x2: W - 8, y1: y(moyenne), y2: y(moyenne), stroke: '#7A4A2E', 'stroke-dasharray': '5 4' }), sv('text', { x: W - 10, y: y(moyenne) - 5, 'text-anchor': 'end', class: 'g-t', fill: '#7A4A2E' }, 'moyenne ' + nbFr(moyenne, 1) + unite)] : null);
+    moyenne ? [sv('line', { x1: g, x2: W - 8, y1: y(moyenne), y2: y(moyenne), stroke: '#1B1725', 'stroke-dasharray': '5 4' }), sv('text', { x: W - 10, y: y(moyenne) - 5, 'text-anchor': 'end', class: 'g-t', fill: '#1B1725' }, 'moyenne ' + nbFr(moyenne, 1) + unite)] : null);
 }
 // barres horizontales (top recherches / pages)
 const barresH = (items, couleur) => { const mx = Math.max(1, ...items.map((i) => i.v)); return el('div', { className: 'barres-h' }, items.map((i) => el('div', { className: 'bh-ligne', title: i.sub || '' },
@@ -2966,7 +3109,7 @@ async function ouvrirRapport(compte, moisInit) {
         A ? el('div', { className: 'rp-graphe' }, blocCeQuiMarche(A, 'sur 3 mois')) : null),
       topR.length ? el('section', { className: 'rp-sec' }, el('h2', {}, '3. Le site et Google'), el('div', { className: 'rp-deux' },
         el('div', {}, el('h3', {}, 'Ce que les gens tapent sur Google'), barresH(topR.slice(0, 7).map((x) => ({ l: x.cle, v: x.clics })), '#7A1A37')),
-        el('div', {}, el('h3', {}, 'Pages les plus visitées'), barresH(topP.slice(0, 6).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')))) : null,
+        el('div', {}, el('h3', {}, 'Pages les plus visitées'), barresH(topP.slice(0, 6).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#1B1725')))) : null,
       el('section', { className: 'rp-sec rp-saut' }, el('h2', {}, (topR.length ? '4' : '3') + '. Bilan de ' + MOIS_FR[+mois.slice(5) - 1]), bilan,
         null),
       el('section', { className: 'rp-sec' }, el('h2', {}, (topR.length ? '5' : '4') + '. Stratégie de ' + moisLib(mSuiv)), strat,
@@ -3037,7 +3180,7 @@ async function pageAnalytique() {
   const spark = (l) => { const v = l.slice(-12).map((x) => +x.valeur), mn = Math.min(...v), mx2 = Math.max(...v), w = 90, h = 26; if (v.length < 2) return null;
     const pts = v.map((y, i) => (i * w / (v.length - 1)).toFixed(1) + ',' + (h - (mx2 === mn ? h / 2 : (y - mn) / (mx2 - mn) * h)).toFixed(1)).join(' ');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', w); svg.setAttribute('height', h + 2); svg.setAttribute('viewBox', '0 -1 ' + w + ' ' + (h + 2));
-    const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('points', pts); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#7A4A2E'); pl.setAttribute('stroke-width', '2'); svg.append(pl); return svg; };
+    const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('points', pts); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#1B1725'); pl.setAttribute('stroke-width', '2'); svg.append(pl); return svg; };
   const parEnt = {}; Object.entries(groupes).forEach(([k, l]) => { const [e] = k.split('||'); (parEnt[e] = parEnt[e] || []).push([k.split('||')[1], l]); });
   const blocChiffres = el('section', { className: 'bloc blanc carte-maquette' }, el('h3', { className: 'titre-maquette' }, '🔢 Mes chiffres'),
     el('p', { className: 'sous-maquette' }, 'Réseaux, ventes, billetterie, clients : note les chiffres à chaque relevé (tâches « Stats » du lundi et du début de mois), le QG garde l’historique et la courbe.'),
@@ -3112,13 +3255,13 @@ async function pageAnalytique() {
         moy != null ? tuile(nbFr(moy, 1) + ' %', 'Engagement moyen des posts', null, '#2F8F6B') : null),
       el('div', { className: 'graphes-ana' },
         jours.length ? el('div', { className: 'carte-graphe' }, el('h4', {}, 'Clics depuis Google, jour par jour'), grapheCourbe(jours.slice(-90).map((x) => [x.jour, x.clics]), '#1A73E8', ' clics')) : null,
-        jours.length ? el('div', { className: 'carte-graphe' }, el('h4', {}, 'Affichages dans les résultats Google'), grapheCourbe(jours.slice(-90).map((x) => [x.jour, x.affichages]), '#7A4A2E', ' affichages')) : null,
+        jours.length ? el('div', { className: 'carte-graphe' }, el('h4', {}, 'Affichages dans les résultats Google'), grapheCourbe(jours.slice(-90).map((x) => [x.jour, x.affichages]), '#1B1725', ' affichages')) : null,
         avecE.length ? el('div', { className: 'carte-graphe large' }, el('h4', {}, 'Engagement de chaque post (60 j) · vert = au-dessus de la moyenne'),
           grapheBarres(avecE.map(({ m, e }) => ({ v: e, c: e >= (moy || 0) * 1.2 ? '#2F8F6B' : e <= (moy || 0) * 0.7 ? '#D97757' : '#C9B8A8', t: m.reseau + ' · ' + dateCourteFr(m.jour) + ' · ' + (m.texte || '').slice(0, 60), d: dateCourteFr(m.jour) })), moy),
           meilleurs.length ? el('div', { className: 'top-posts' }, el('b', {}, '🏆 Meilleurs posts'), meilleurs.map(({ m, e }) => el('a', { href: m.lien, target: '_blank', rel: 'noopener', className: 'top-post' }, el('span', {}, (m.reseau === 'Instagram' ? '📸 ' : '📘 ') + dateCourteFr(m.jour) + ' · ' + (m.format || '')), el('span', { className: 'tp-t' }, (m.texte || '(sans texte)').slice(0, 90)), el('b', {}, nbFr(e, 1) + ' %'), el('small', { className: 'info' }, nbFr(m.portee) + ' personnes touchées')))) : null) : null,
         (() => { const A1 = analyserPosts(posts); return A1 ? blocCeQuiMarche(A1, nomE(compte)) : blocCeQuiMarche(analyserPosts(MP || []), 'tous les comptes'); })(),
         top.some((x) => x.type === 'recherche') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '🔎 Ce que les gens tapent sur Google'), barresH(top.filter((x) => x.type === 'recherche').slice(0, 8).map((x) => ({ l: x.cle, v: x.clics, sub: nbFr(x.affichages) + ' affichages · position ' + nbFr(x.position, 1) })), '#1A73E8')) : null,
-        top.some((x) => x.type === 'page') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '📄 Pages les plus visitées depuis Google'), barresH(top.filter((x) => x.type === 'page').slice(0, 8).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#7A4A2E')) : null),
+        top.some((x) => x.type === 'page') ? el('div', { className: 'carte-graphe' }, el('h4', {}, '📄 Pages les plus visitées depuis Google'), barresH(top.filter((x) => x.type === 'page').slice(0, 8).map((x) => ({ l: x.cle.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/', v: x.clics })), '#1B1725')) : null),
       !jours.length && !posts.length ? el('p', { className: 'info' }, 'Pas encore de données pour ce compte : elles arrivent au prochain relevé.') : null);
   }
   // --- relevé automatique Meta (fonction « releve-meta », chaque nuit à 6 h 17) ---
@@ -3199,7 +3342,7 @@ async function pageOpenSpace() {
   };
   const bureau = (a) => { const [s, t] = statut(a);
     return el('div', { className: 'bureau' + (s === 'attend' ? ' attend' : '') },
-      el('div', { className: 'ligne', style: 'flex-wrap:nowrap' }, el('span', { className: 'avatar', style: 'width:34px;height:34px;background:' + (a.couleur || '#7A4A2E') }, a.ini || '?'),
+      el('div', { className: 'ligne', style: 'flex-wrap:nowrap' }, el('span', { className: 'avatar', style: 'width:34px;height:34px;background:' + (a.couleur || '#1B1725') }, a.ini || '?'),
         el('div', { style: 'min-width:0' }, el('b', { style: 'font-size:14px;display:block' }, a.nom), el('span', { className: 'info' }, a.referent ? 'avec ' + a.referent : ''))),
       el('div', { className: 'ligne', style: 'flex-wrap:nowrap;align-items:flex-start' }, el('span', { className: 'voyant ' + s, 'aria-hidden': 'true' }), el('span', { className: 'desc', style: 'font-size:12.5px' }, t))); };
   return [el('main', {}, el('div', { className: 'tableau large' },
@@ -3303,7 +3446,7 @@ const genreFichier = (t, nom) => /^image\//.test(t || '') || /\.(jpe?g|png|webp|
 const extFichier = (nom) => ((String(nom).split('.').pop() || '').slice(0, 5) || 'fich').toUpperCase();
 const nomSur = (n) => String(n).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').slice(-80) || 'fichier';
 const ENT_FICH = { agence: ['Agence Origin', '#B4486E'], festival: ['Ours en Scène', '#E2552F'], brasserie: ['Brasserie Caquot', '#C98A0E'] };
-const couleurEnt = (e) => (ENT_FICH[e] || ['', '#7A4A2E'])[1];
+const couleurEnt = (e) => (ENT_FICH[e] || ['', '#1B1725'])[1];
 
 async function imageDepuis(blob) { try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch (e) { return null; } }
 function versJpeg(img, max, q) {
@@ -3485,7 +3628,7 @@ async function pageFichiers() {
   const racine = (d) => { while (d && d.parent_id && parId[d.parent_id]) d = parId[d.parent_id]; return d; };
   const pct = Math.min(100, Math.round(100 * (util || 0) / STOCK_MAX));
   const jauge = el('div', { className: 'jauge-fich', title: 'Espace gratuit utilisé (toutes les photos et pièces du QG)' },
-    el('div', { className: 'jauge-barre' }, el('i', { style: 'width:' + Math.max(1, pct) + '%;background:' + (pct > 85 ? '#B42318' : pct > 65 ? '#C98A0E' : '#7A4A2E') })),
+    el('div', { className: 'jauge-barre' }, el('i', { style: 'width:' + Math.max(1, pct) + '%;background:' + (pct > 85 ? '#B42318' : pct > 65 ? '#C98A0E' : '#1B1725') })),
     el('span', { className: 'info' }, tailleLisible(util || 0) + ' utilisés sur 1 Go gratuit'));
   const ouvrir = (id) => { etat.dossier = id; rendu(); window.scrollTo(0, 0); };
 
@@ -3500,7 +3643,7 @@ async function pageFichiers() {
     return [el('main', {}, el('div', { className: 'tableau large' },
       el('div', { className: 'fich-tete' }, enTete('Fichiers', 'Les photos, vidéos et documents de tes clients, un dossier par client.'), jauge),
       el('div', { className: 'ligne fich-barre' },
-        proprio() && ents.length > 1 ? el('div', { className: 'ent-pastilles' }, [['tout', 'Tout', '#7A4A2E'], ...ents.map((k) => [k, ENT_FICH[k][0], couleurEnt(k)])].map(([k, n, c]) =>
+        proprio() && ents.length > 1 ? el('div', { className: 'ent-pastilles' }, [['tout', 'Tout', '#1B1725'], ...ents.map((k) => [k, ENT_FICH[k][0], couleurEnt(k)])].map(([k, n, c]) =>
           el('button', { className: 'ent-pastille' + ((etat.filtreFich || 'tout') === k ? ' actif' : ''), style: '--c:' + c, onclick: () => { etat.filtreFich = k; rendu(); } }, el('i'), n))) : el('span'),
         el('button', { className: 'btn', onclick: nouveauDossierClient }, '+ Dossier client')),
       visibles.length ? el('div', { className: 'dos-grille' }, visibles.map((d) => { const s = stats[d.id] || { n: 0, o: 0 }; return tuileDossier(d, s.n ? s.n + ' fichier' + (s.n > 1 ? 's' : '') + ' · ' + tailleLisible(s.o) : 'Vide', urls[s.couv], () => ouvrir(d.id)); }))
@@ -3556,15 +3699,16 @@ async function pageFichiers() {
 }
 
 /* ---------- squelette commun : même menu que le QG ---------- */
-const ICO = { chart: 'M4 20V11 M10 20V5 M16 20v-8 M21 20H3', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4 M12 17h.01',
+const ICO = { croix: 'M6 6l12 12 M18 6L6 18', plus: 'M12 5v14 M5 12h14', play: 'M8 5.5v13l10.5-6.5z', dots: 'M5 12h.01 M12 12h.01 M19 12h.01', tel: 'M6.5 3.5h3l1.6 4.2-2 1.6a12 12 0 0 0 5.6 5.6l1.6-2 4.2 1.6v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.500 5.700a2 2 0 0 1 2-2.200z', mail: 'M3.500 6h17v12.500h-17z M4 6.700l8 6.300 8-6.300', chart: 'M4 20V11 M10 20V5 M16 20v-8 M21 20H3', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14', office: 'M3 20h18 M5 20V9l7-5 7 5v11 M10 20v-5h4v5', sliders: 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M18 18h2 M14 4v4 M8 10v4 M16 16v4', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', check: 'M20 6 9 17l-5-5', note: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5', flame: 'M12 3c-3 4-5 7-5 10a5 5 0 0 0 10 0c0-3-2-6-5-10z', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', team: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 11a3 3 0 1 0 0-6 M3 20c0-3 3-5 6-5s6 2 6 5 M15 15c3 0 6 2 6 5', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4 M12 17h.01',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', cal: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', micro: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', beer: 'M6 7h10v13H6z M16 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2 M6 7a3 3 0 0 1 5-2 3 3 0 0 1 5 2',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 4-6 8-6s8 2 8 6',
   menu: 'M4 7h16 M4 12h16 M4 17h16', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', sortir: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10' };
-const ACC = { accueil: '#7A4A2E', festival: '#2F6FD6', brasserie: '#D99A00', agence: '#8B1E3F', veilleuse: '#6A55E0' };
-const NAV = [['', [['accueil', 'Ma journée', 'home', true], ['retro', 'Rétroplanning', 'chart', true], ['posts', 'Publications', 'cal', false], ['crm', 'Contacts', 'users', false]]],
-  ['Mes activités', [['festival', 'Ours en Scène', 'micro', true], ['brasserie', 'Brasserie Caquot', 'beer', true], ['agence', 'Agence Origin', 'camera', true], ['veilleuse', 'Veilleuse', 'flame', true]]],
-  ['Plus', [['valider', 'À valider', 'check', true], ['questions', 'Questions', 'help', true], ['analytique', 'Analytique', 'chart', false], ['nouveautes', 'Nouveautés et bilan', 'note', true], ['claude', 'Demander à Claude', 'spark', true], ['cr', 'Compte rendu du lundi', 'note', true], ['reseaux', 'Réseaux', 'globe', true], ['recherche', 'Chercher', 'search', false], ['openspace', 'Open space', 'office', true], ['agents', 'Ce que font les agents', 'grid', true], ['equipes', 'Équipes', 'team', true], ['alertes', 'Alertes', 'bell', true], ['reglages', 'Réglages des alertes', 'sliders', true], ['importer', 'Charger le planning', 'download', true], ['sauvegarde', 'Sauvegarde et export', 'download', true]]]];
+const ACC = { accueil: '#1B1725', festival: '#CF3F66', brasserie: '#C48605', agence: '#6A1838', veilleuse: '#6A55E0' };
+const NAV = [['', [['accueil', 'Aujourd’hui', 'home', true], ['planning', 'Planning', 'cal', true], ['memoire', 'Mémoire', 'book', true], ['crm', 'Contacts', 'users', false], ['posts', 'Publications', 'camera', false]]],
+  ['Mes activités', [['festival', 'Festival', 'micro', true], ['brasserie', 'Brasserie', 'beer', true], ['agence', 'Agence', 'office', true]]],
+  ['', [['plus', 'Plus', 'dots', true]]]];
+const DANS_PLUS = ['valider', 'questions', 'analytique', 'cr', 'nouveautes', 'claude', 'reseaux', 'veilleuse', 'equipes', 'openspace', 'agents', 'importer', 'alertes', 'reglages', 'sauvegarde', 'recherche', 'fichiers', 'journal', 'plus'];
 function icone(nom, couleur, taille = 17) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
   [['width', taille], ['height', taille], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, String(v)));
@@ -3572,7 +3716,7 @@ function icone(nom, couleur, taille = 17) {
   if (couleur) s.style.color = couleur;
   return s;
 }
-const lienActif = (id) => ['festival', 'brasserie', 'agence'].includes(id) ? etat.page === 'espaces' && (etat.espacePage || 'festival') === id : etat.page === id;
+const lienActif = (id) => id === 'plus' ? DANS_PLUS.includes(etat.page) : ['festival', 'brasserie', 'agence'].includes(id) ? etat.page === 'espaces' && (etat.espacePage || 'festival') === id : etat.page === id;
 function aller(id) {
   if (['festival', 'brasserie', 'agence'].includes(id)) { etat.page = 'espaces'; etat.espacePage = id; } else etat.page = id;
   if (id === 'fichiers') etat.dossier = null;
@@ -3594,55 +3738,6 @@ window.addEventListener('popstate', async (e) => {
 });
 // Recherche intelligente en haut de chaque page : contacts (personnes, entreprises) et tâches, deux rendus bien distincts.
 const ouvrirTacheGlobale = (t) => ouvrirTache(t);
-function barreRecherche() {
-  const res = el('div', { className: 'rg-res', hidden: true });
-  const fermer = () => { res.hidden = true; seq++; };
-  let minut, seq = 0;
-  const chercher = async (q) => {
-    const n = ++seq; q = q.trim(); if (q.length < 2) return fermer();
-    const motif = '%' + q.replace(/[%_\\,()]/g, ' ') + '%', eq = vueEquipe();
-    const ESP_EQ = ['festival', 'oes', 'brasserie', 'bc'];
-    let qp = sb.from('personnes').select('*').or(['nom', 'prenom', 'societe', 'role', 'email'].map((c) => c + '.ilike.' + motif).join(',')).limit(12);
-    let qf = sb.from('fiches_vue').select('id, nom, description, espace').ilike('nom', motif).eq('archivee', false).limit(6);
-    let qt = sb.from('taches').select('*').eq('faite', false).ilike('texte', motif).order('echeance', { nullsFirst: false }).limit(12);
-    if (eq) { qf = qf.in('espace', ['festival', 'brasserie']); qt = qt.in('espace', ESP_EQ); }
-    const [{ data: P }, { data: F }, { data: T }] = await Promise.all([qp, qf, qt]);
-    if (n !== seq) return;
-    const SECT_EQ = ['Contacts brasserie', 'Contacts festival', 'Équipe festival', 'Groupe Caquot', 'Partenaires & financeurs', 'Prestataires & institutions'];
-    const vus = new Set();
-    const pers = (P || []).filter((p) => !eq || SECT_EQ.includes(p.section)).filter((p) => { const k = normNom([p.prenom, p.nom].join(' ')); if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 8);
-    const A = etat.annuaire || { photos: {} };
-    const tel = (t) => String(t || '').replace(/[^\d+]/g, '');
-    const cartesP = pers.map((p) => el('div', { className: 'rg-contact', role: 'button', tabIndex: 0, onclick: () => { fermer(); fichePersonne(p, [p.section].filter(Boolean)); } },
-      bulleGens(p, A, 40), el('div', { className: 'rg-c-txt' }, el('b', {}, [p.prenom, p.nom].filter(Boolean).join(' ')), el('small', {}, [p.role, p.societe].filter(Boolean).join(' · ') || p.groupe || '')),
-      el('div', { className: 'trombi-actions', style: 'margin:0' },
-        p.telephone ? el('a', { href: 'tel:' + tel(p.telephone), title: 'Appeler', onclick: (e) => e.stopPropagation() }, '📞') : null,
-        p.telephone ? el('a', { href: 'sms:' + tel(p.telephone), title: 'SMS', onclick: (e) => e.stopPropagation() }, '💬') : null,
-        p.email ? el('a', { href: 'mailto:' + p.email, title: 'Mail', onclick: (e) => e.stopPropagation() }, '✉️') : null)));
-    const cartesF = (F || []).filter((f) => !vus.has(normNom(f.nom.split('·')[0]))).map((f) => el('div', { className: 'rg-contact', role: 'button', tabIndex: 0, onclick: () => { fermer(); etat.espace = f.espace; ouvrirFiche(f); } },
-      avatarPersonne({ nom: f.nom }, (etat.photosFiches || {})[f.id], 40), el('div', { className: 'rg-c-txt' }, el('b', {}, f.nom), el('small', {}, f.description || ''))));
-    const auj = aujourdhui();
-    const lignesT = (T || []).map((t) => { const k = ['festival', 'oes'].includes(t.espace) ? 'oes' : ['brasserie', 'bc'].includes(t.espace) ? 'bc' : t.espace === 'ao' ? 'ao' : 'perso';
-      return el('button', { className: 'rg-tache', style: '--c:' + vif(k), onclick: () => { fermer(); ouvrirTacheGlobale(t); } },
-        el('span', { className: 'rg-t-date' + (t.echeance && t.echeance < auj ? ' rouge' : '') }, t.echeance ? (t.echeance < auj ? 'en retard' : dateCourte(t.echeance)) : '—'),
-        el('span', { className: 'rg-t-txt' }, titreCourt(t.texte, 90)), chip(k)); });
-    const contacts = [...cartesP, ...cartesF];
-    res.replaceChildren(...[
-      contacts.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '👤 Contacts'), el('div', { className: 'rg-grille' }, contacts)) : null,
-      lignesT.length ? el('section', {}, el('h4', { className: 'rg-titre' }, '✏️ Tâches'), el('div', { className: 'rg-liste' }, lignesT)) : null,
-      !contacts.length && !lignesT.length ? el('p', { className: 'info', style: 'margin:6px 4px' }, 'Rien trouvé pour « ' + q + ' ».') : null].filter(Boolean));
-    res.hidden = false;
-  };
-  const champ = el('input', { type: 'search', className: 'rg-champ', placeholder: '🔎 Chercher une personne, une entreprise, une tâche…', 'aria-label': 'Chercher dans tout le QG', value: etat.rgQ || '',
-    oninput: (e) => { etat.rgQ = e.target.value; clearTimeout(minut); minut = setTimeout(() => chercher(etat.rgQ), 250); },
-    onblur: () => setTimeout(fermer, 250), // on quitte la recherche → le bandeau de résultats se ferme
-    onkeydown: (e) => { if (e.key === 'Escape') { fermer(); e.target.blur(); } } });
-  const boite = el('div', { className: 'rg' }, champ, res);
-  etat.rgBoite = boite; etat.rgFermer = fermer;
-  if (!etat.rgEcoute) { etat.rgEcoute = true; document.addEventListener('click', (e) => { if (etat.rgBoite && !etat.rgBoite.contains(e.target) && etat.rgFermer) etat.rgFermer(); }); }
-  if (!etat.annuaire) chargerAnnuaire().catch(() => {});
-  return boite;
-}
 // Présence en direct (Supabase Realtime, sans table) : qui a le QG ouvert et sur quoi il travaille.
 const MON_ONGLET = Math.random().toString(36).slice(2);
 let canalPresence = null;
@@ -3669,38 +3764,26 @@ async function suivrePresence() {
 }
 async function rendu() {
   noterHistorique();
-  if (vueEquipe()) { if (!['accueil', 'carnet', 'retro', 'crm', 'posts', 'fichiers', 'recherche', 'analytique'].includes(etat.page)) etat.page = 'accueil'; }
+  if (vueEquipe()) { if (!['accueil', 'carnet', 'planning', 'memoire', 'plus', 'crm', 'posts', 'fichiers', 'recherche', 'analytique'].includes(etat.page)) etat.page = 'accueil'; }
   else if (!proprio() && !['crm', 'posts', 'recherche', 'fichiers'].includes(etat.page)) etat.page = 'crm';
   const actifId = etat.page === 'espaces' ? (etat.espacePage || 'festival') : etat.page;
-  const acc = ACC[actifId] || ACC.accueil;
-  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'retro', 'crm', 'posts', 'analytique'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
-  const haut = el('header', { className: 'haut' + (etat.menuOuvert ? ' ouvert' : '') },
-    el('div', { className: 'titre' },
-      el('span', { className: 'logo', style: 'width:34px;height:34px' }, icone('home', '#FFFFFF', 18)),
-      el('span', { style: 'flex:1' }, 'Mon QG'),
-      el('button', { className: 'burger', 'aria-label': etat.menuOuvert ? 'Fermer le menu' : 'Ouvrir le menu', 'aria-expanded': String(!!etat.menuOuvert), onclick: () => { etat.menuOuvert = !etat.menuOuvert; document.querySelector('.haut').classList.toggle('ouvert', etat.menuOuvert); } }, icone('menu', null, 20))),
-    el('nav', { className: 'menu', 'aria-label': 'Menu' },
-      groupes.map(([titre, liens]) => { const plus = titre === 'Plus', ouvert = !plus || etat.menuPlus || (!vueEquipe() && liens.some(([id]) => lienActif(id))) || vueEquipe();
-        return [plus ? el('button', { className: 'sec sec-plus', 'aria-expanded': String(ouvert), onclick: () => { etat.menuPlus = !ouvert; rendu(); } }, (ouvert ? '⌄ ' : '› ') + 'Plus d’outils') : titre ? el('p', { className: 'sec' }, titre) : null,
-        ...(ouvert ? liens : []).map(([id, nom, ic]) => { const on = lienActif(id);
-          return el('button', { className: 'lien-menu' + (on ? ' on' : ''), 'aria-current': on ? 'page' : 'false', style: on ? 'color:' + acc : '', onclick: () => aller(id) },
-            icone(ic, on ? acc : (ACC[id] && id !== 'accueil' ? ACC[id] : '#9CA3AF')), el('span', {}, nom)); })]; }).flat().filter(Boolean),
-      el('div', { className: 'pied-menu' }, boutonTheme(),
-        el('label', { className: 'rester-co', title: 'Pas de déconnexion après ' + MINUTES_INACTIVITE + ' minutes sans activité, sur cet appareil seulement. Jamais sur un ordinateur partagé.' },
-          el('span', { style: 'flex:1' }, 'Rester connectée ici', el('br'), el('small', {}, confiance() ? 'Activé sur cet appareil' : 'Déconnexion après ' + MINUTES_INACTIVITE + ' min sans activité')),
-          el('button', { type: 'button', className: 'interrupteur' + (confiance() ? ' on' : ''), role: 'switch', 'aria-checked': String(confiance()), 'aria-label': 'Rester connectée sur cet appareil', onclick: basculerConfiance }, el('span', {}))),
-        (() => { const n = etat.apercu ? 'Méline' : etat.prenom || 'Camille', camille = !etat.apercu && proprio(); return el('span', { className: 'avatar', style: camille ? '' : 'background:#2F8F6B' }, camille ? 'CA' : n.normalize('NFD').replace(/[̀-ͯ]/g, '')[0].toUpperCase()); })(), el('span', { style: 'flex:1;font-size:12.5px;line-height:1.25' }, (etat.apercu ? 'Méline (aperçu)' : (etat.prenom || 'Camille') + (proprio() ? ' Aubert' : '')), el('br'), el('span', { style: 'color:#3C3C4399' }, 'Privé')),
-        el('button', { className: 'sortir', 'aria-label': 'Se déconnecter', title: 'Se déconnecter', onclick: () => deconnexion('Tu es déconnectée.') }, icone('sortir', '#6B7280', 18)))));
+  
+  const groupes = NAV.map(([titre, liens]) => [titre, liens.filter(([id, , , p]) => vueEquipe() ? ['accueil', 'planning', 'memoire', 'crm', 'posts', 'plus'].includes(id) : proprio() || !p)]).filter(([, l]) => l.length);
+  const lien = (id, nom, ic) => el('button', { className: 'nv' + (lienActif(id) ? ' on' : ''), 'data-n': id, 'aria-current': lienActif(id) ? 'page' : 'false', onclick: () => aller(id) }, icone(ic, null, 22), el('span', {}, nom));
+  const haut = el('nav', { className: 'rail', 'aria-label': 'Menu' },
+    el('button', { className: 'nv-note', onclick: () => noter(), title: 'Noter (touche N)' }, icone('plus', null, 22), el('span', {}, 'Noter')),
+    el('button', { className: 'nv nv-ch', onclick: ouvrirRecherche, title: 'Chercher (⌘K)' }, icone('search', null, 22), el('span', {}, 'Chercher')),
+    groupes.map(([titre, liens], i) => [i ? el('hr') : null, ...liens.map(([id, nom, ic]) => lien(id, nom, ic))]).flat().filter(Boolean));
   let corps;
   try {
-    const P = { retro: pageRetro, importer: pageImporter, nouveautes: pageNouveautes, fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes, analytique: pageAnalytique };
+    const P = { planning: pagePlanning, memoire: pageCerveau, plus: pagePlus, importer: pageImporter, nouveautes: pageNouveautes, fichiers: pageFichiers, journal: pageJournal, questions: pageQuestions, carnet: pageCarnet, rdv: pageRdv, sauvegarde: pageSauvegarde, openspace: pageOpenSpace, reglages: pageReglages, claude: pageClaude, valider: pageValider, cr: pageCR, veilleuse: pageVeilleuse, agents: pageAgents, equipes: pageEquipes, alertes: pageAlertes, analytique: pageAnalytique };
     corps = P[etat.page] ? await P[etat.page]() : etat.page === 'crm' ? await pageCrm() : etat.page === 'espaces' ? await pageEspaces() : etat.page === 'recherche' ? await pageRecherche() : etat.page === 'annuaire' ? (etat.page = 'crm', await pageCrm()) : etat.page === 'posts' ? await pagePosts() : etat.page === 'reseaux' ? await pageReseaux() : await pageAccueil();
   } catch (e) { console.error(e); corps = [el('p', { className: 'vide' }, 'Cette page n’a pas pu se charger. Recharge la page.')]; }
   const focus = document.activeElement && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null;
-  app.className = 'coque';
+  app.className = 'cq';
   const bandeauApercu = etat.apercu ? el('div', { className: 'presence', style: 'background:#FFF4E3;border-color:#F5D9A8' }, el('b', {}, '👁 Aperçu : voici ce que voit Méline'), el('span', { className: 'info' }, '(Festival et Brasserie seulement : notes et contexte des tâches partagés ; pas tes mails, ton Drive, ton agenda ni l’Agence)'),
     el('button', { className: 'btn btn-l mini', style: 'margin-left:auto', onclick: () => { etat.apercu = false; etat.page = 'accueil'; history.replaceState(null, '', location.pathname); rendu(); } }, 'Quitter l’aperçu')) : null;
-  app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, barreRecherche(), el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
+  app.replaceChildren(haut, el('div', { className: 'zone' }, bandeauApercu, el('div', { id: 'presence', className: 'presence', style: 'display:none' }), ...corps.filter(Boolean)));
   bandeauPresence(); suivrePresence();
   if (focus != null) { const r = app.querySelector('input[type=search]'); if (r) { r.focus(); r.setSelectionRange(focus, focus); } }
 }
