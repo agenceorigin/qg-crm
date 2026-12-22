@@ -1459,7 +1459,7 @@ html.sombre .trombi-infos .trombi-rdv{color:#FF6B6B}
 .imp{margin:18px 0;font-size:16px}.imp p{margin:0;padding:8px 0;border-bottom:1px solid #E9E8EB}.imp b{display:inline-block;min-width:64px;font-size:20px}
 .mt{background:#FFF;border-radius:16px;padding:18px 20px;display:grid;gap:16px}.mt section{display:block}.mt h3{margin:0 0 6px;font-size:15px}.mt-ligne{margin:0;color:#6B6B76;font-size:14px}
 .mt-faits{display:flex;gap:10px 30px;flex-wrap:wrap;font-size:15.5px}.mt-faits span{display:grid}.mt-faits small{font-size:12.5px;color:#6B6B76}
-.mt-etape{display:flex;flex-direction:row;font-weight:400;color:inherit;gap:11px;align-items:flex-start;padding:7px 0;font-size:15.5px;line-height:1.4;cursor:pointer}.mt-etape input{width:19px!important;height:19px;min-height:0;margin:1px 0 0;flex:none;accent-color:#2F8F6B}.mt-etape.ok span{color:#77777F;text-decoration:line-through}
+.mt .mt-etape{display:flex;flex-direction:row;font-weight:400;color:inherit;gap:11px;align-items:flex-start;padding:7px 0;font-size:15.5px;line-height:1.4;cursor:pointer}.mt-etape input{width:19px!important;height:19px;min-height:0;margin:1px 0 0;flex:none;accent-color:#2F8F6B}.mt-etape.ok span{color:#77777F;text-decoration:line-through}
 .mt-fin{margin:0;padding:11px 14px;background:#EEF6F2;border-radius:10px;font-size:15px}
 .mt-contact{display:flex;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;padding:9px 0;border-top:1px solid #EFEEF0}.mt-contact>div:first-child{display:grid;gap:1px}.mt-contact small{font-size:13px;color:#6B6B76}
 .mt-act{display:flex;gap:6px;flex-wrap:wrap}.mt-rel{display:inline-block;margin:0 14px 0 0;font-size:15px}.mt-rel.ok{text-decoration:line-through;color:#77777F}.mt-maj{margin:0 0 4px;font-size:15px}

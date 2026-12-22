@@ -862,7 +862,7 @@ async function pageAccueil() {
   const S = uniques(sem), ordre = (a, b) => debut(a) - debut(b) || ((a.detail && a.detail.o) || 900) - ((b.detail && b.detail.o) || 900) || ((a.detail && a.detail.p) || 2) - ((b.detail && b.detail.p) || 2);
   const duJour = S.filter((t) => t.echeance === jour && !t.faite && !t.attente && dansF(t)).concat(jour === auj ? extra.filter(dansF).map((x) => x) : []);
   const miennes = duJour.filter((t) => aMoi(t)).sort(ordre), autres = duJour.filter((t) => !aMoi(t)).sort((a, b) => responsable(a).localeCompare(responsable(b), 'fr'));
-  retards = uniques(ret).filter((t) => !t.attente && dansF(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? -1 : 1)), retMoi = retards.filter(aMoi), retAutres = retards.filter((t) => !aMoi(t));
+  const retards = uniques(ret).filter((t) => !t.attente && dansF(t) && !(t.detail && t.detail.type === 'routine')).sort((a, b) => (a.echeance < b.echeance ? -1 : 1)), retMoi = retards.filter(aMoi), retAutres = retards.filter((t) => !aMoi(t));
   const faites = uniques(faitesA).filter(dansF);
   // relances : tâche faite sans réponse, ou tâche confiée à quelqu'un et pas encore faite
   const aRelancer = uniques(rel).filter((t) => { const D = t.detail, i = D.nrel || 0; return !D.clos && (D.rel || [])[i] && D.rel[i] <= auj && (t.faite || !aMoi(t)) && dansF(t); }).sort((a, b) => a.detail.rel[a.detail.nrel || 0].localeCompare(b.detail.rel[b.detail.nrel || 0]));
