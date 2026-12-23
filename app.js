@@ -815,6 +815,18 @@ function etapesT(t, max) {
   return L.slice(0, max || 99).map((x, i) => { const ok = faits.includes(i), m = String(x).match(/^(.*?) \((\d+ (?:min|h)[^)]*)\)$/);
     const n = el('label', { className: 'etp' + (ok ? ' ok' : '') }, el('input', { type: 'checkbox', checked: ok, onchange: async (e) => { const l = (t.detail.etf || []).filter((y) => y !== i); if (e.target.checked) l.push(i); n.classList.toggle('ok', e.target.checked); await majDetail(t, { etf: l }); } }), el('span', {}, m ? m[1] : x), m ? el('small', {}, m[2]) : null); return n; });
 }
+// Mails liés à la tâche : taches.liens = { mails: [{ de, m, su, le, b, i, e, x }], docs: [[nom, lien]] }. « mid: » ouvre le message exact dans Thunderbird.
+const lienMid = (i) => 'mid:' + encodeURIComponent(String(i).replace(/^<|>$/g, '')).replace(/%40/g, '@');
+const surMac = () => !/iPhone|iPad|Android/i.test(navigator.userAgent);
+function mailsT(t, sec) {
+  const M = (t.liens && t.liens.mails) || []; if (!M.length) return null;
+  return sec(M.length > 1 ? 'Les mails' : 'Le mail', M.slice().sort((a, b) => (a.le < b.le ? 1 : -1)).map((m) => el('article', { className: 'ml' + (m.e ? ' env' : '') },
+    el('p', { className: 'ml-t' }, el('b', {}, m.su), el('small', {}, (m.e ? 'Envoyé par ' : 'De ') + m.de + ', le ' + new Date(m.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' à ' + m.le.slice(11, 16).replace(':', ' h '), el('br'), 'Boîte ' + m.b)),
+    m.x ? el('p', { className: 'ml-x' }, m.x) : null,
+    el('div', { className: 'ml-b' }, surMac() ? el('a', { className: 'puce on', href: lienMid(m.i), title: 'Ouvre ce message dans Thunderbird' }, 'Ouvrir le mail') : null,
+      m.m && !m.e ? el('a', { className: 'puce', href: 'mailto:' + m.m + '?subject=' + encodeURIComponent('Re: ' + m.su) }, 'Répondre') : null,
+      el('button', { className: 'puce', title: 'Pour le retrouver dans Outlook ou sur le téléphone', onclick: async () => { try { await navigator.clipboard.writeText(m.su); message('Objet copié : colle-le dans la recherche de ta boîte mail'); } catch (e) { alerteErreur(e); } } }, 'Copier l’objet')))));
+}
 // Fiche d'une tâche : s'ouvre à droite, la journée reste derrière.
 function ouvrirTache(t) {
   const D = t.detail || {}, esp = espLong(t.espace), auj = aujLocal(), k = canonE(t.espace);
@@ -841,7 +853,8 @@ function ouvrirTache(t) {
       (D.et || []).length ? sec('Comment faire', el('div', { className: 'etps' }, etapesT(t)), D.fin ? el('p', { className: 'fi-fin' }, 'C’est fini quand : ' + D.fin.charAt(0).toLowerCase() + D.fin.slice(1) + '.') : null) : null,
       (D.c || []).length ? sec('Qui contacter', D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'fi-qui' }, el('div', {}, el('b', {}, nom), el('small', {}, [role, tl, mail, note].filter(Boolean).join(' · ') || 'Contact à trouver')),
         el('div', { className: 'fi-b' }, tl ? el('a', { className: 'rond', href: 'tel:' + telNet(tl), title: 'Appeler', 'aria-label': 'Appeler ' + nom }, icone('tel', null, 19)) : null, mail ? el('a', { className: 'rond', href: 'mailto:' + mail, title: 'Écrire', 'aria-label': 'Écrire à ' + nom }, icone('mail', null, 19)) : null)))) : null,
-      (D.docs || []).length ? sec('Documents', el('div', { className: 'fi-docs' }, D.docs.map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, icone('folder', null, 18), n)))) : null,
+      mailsT(t, sec),
+      (D.docs || (t.liens && t.liens.docs) || []).length ? sec('Documents', el('div', { className: 'fi-docs' }, (D.docs || t.liens.docs).map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, icone('folder', null, 18), n)))) : null,
       sec('Mes notes', zone),
       (D.rel || []).length ? sec('Relances si pas de réponse', el('p', { className: 'fi-txt' }, D.rel.map((x, i) => el('span', { className: 'rel' + (i < (D.nrel || 0) || D.clos ? ' ok' : '') }, dateCourte(x))))) : null,
       t.faite ? null : el('div', { className: 'fi-plus' },
