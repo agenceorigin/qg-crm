@@ -848,7 +848,7 @@ function ouvrirTache(t) {
       t.faite ? el('button', { className: 'gros', onclick: majT({ faite: false, faite_le: null }) }, 'Remettre à faire') : el('div', { className: 'fi-act' }, el('button', { className: 'gros', onclick: puis(() => cocherTache(t)) }, 'C’est fait'), el('button', { className: 'leger', onclick: puis(() => reporterTache(t, ouvreSuivant(auj))) }, 'Demain'),
         el('label', { className: 'leger date' }, 'Autre date', el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { const d = e.target.value; if (d) { fermer(); reporterTache(t, d); } } })))),
     el('div', { className: 'fi-corps' },
-      complet !== net ? el('p', { className: 'fi-txt' }, avecLiens(complet)) : null, parag.length ? el('div', { className: 'fi-txt' }, parag.map((p) => el('p', {}, avecLiens(p)))) : null,
+      complet !== net ? el('p', { className: 'fi-txt' }, avecLiens(avecOrg(complet, t.espace))) : null, parag.length ? el('div', { className: 'fi-txt' }, parag.map((p) => el('p', {}, avecLiens(p)))) : null,
       (D.maj || []).length ? sec('Du nouveau dans les mails', D.maj.map((m) => el('p', { className: 'fi-maj' }, el('b', {}, dateCourte(m.le)), ' ' + m.quoi))) : null,
       (D.et || []).length ? sec('Comment faire', el('div', { className: 'etps' }, etapesT(t)), D.fin ? el('p', { className: 'fi-fin' }, 'C’est fini quand : ' + D.fin.charAt(0).toLowerCase() + D.fin.slice(1) + '.') : null) : null,
       (D.c || []).length ? sec('Qui contacter', D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'fi-qui' }, el('div', {}, el('b', {}, nom), el('small', {}, [role, tl, mail, note].filter(Boolean).join(' · ') || 'Contact à trouver')),
@@ -872,7 +872,7 @@ function ligneT(t, o = {}) { // case · titre · une précision. Le reste au cli
   const pr = [o.qui ? responsable(t) : null, o.date && t.echeance ? dateCourte(t.echeance) : null, t.attente ? 'attend ' + t.attente : null, (D.maj || []).length ? 'du nouveau par mail' : null, !o.date && !o.qui && D.h ? D.h.split(' – ')[0].replace(' h 00', ' h') : null, m ? duree(m) : null].filter(Boolean).join(' · ');
   return el('div', { className: 'lt' + (t.faite ? ' faite' : ''), 'data-e': k },
     el('input', { type: 'checkbox', className: 'coche', checked: t.faite, 'aria-label': 'Fait : ' + titreNet(t.texte), onchange: t.cocher || (async (e) => { if (e.target.checked) return cocherTache(t); await sb.from('taches').update({ faite: false, faite_le: null }).eq('id', t.id); rendu(); }) }),
-    el('button', { className: 'lt-c', onclick: t.ouvrir || (() => ouvrirTache(t)) }, el('b', {}, titreNet(t.texte)), el('small', {}, el('i', {}, nomEnt(t.espace)), pr ? ' · ' + pr : '')), o.actions || null);
+    el('button', { className: 'lt-c', onclick: t.ouvrir || (() => ouvrirTache(t)) }, el('b', {}, avecOrg(titreNet(t.texte), t.espace)), el('small', {}, el('i', {}, nomEnt(t.espace)), pr ? ' · ' + pr : '')), o.actions || null);
 }
 const pli = (cle, titre, n, contenu, ouvert) => el('details', { className: 'pl', open: (etat.plis || {})[cle] != null ? etat.plis[cle] : !!ouvert, ontoggle: (e) => { (etat.plis = etat.plis || {})[cle] = e.target.open; } }, el('summary', {}, titre, n != null ? el('span', {}, String(n)) : null), contenu);
 const choixEnt = () => { const eq = vueEquipe(), f = etat.filtreEnt || 'tout'; return el('select', { className: 'choix', 'aria-label': 'Afficher', onchange: (e) => { etat.filtreEnt = e.target.value; rendu(); } }, [['tout', 'Tout'], ['oes', 'Festival'], ['bc', 'Brasserie'], ...(eq ? [] : [['ao', 'Agence'], ['perso', 'Perso']])].map(([k, l]) => el('option', { value: k, selected: f === k }, l))); };
@@ -890,6 +890,7 @@ function bandeSemaine(jour, S, choisir) {
 
 /* ---------- aujourd'hui : une tâche en grand, la suite en dessous ---------- */
 async function pageAccueil() {
+  await chargerOrgs();
   const auj = aujLocal(), eq = vueEquipe(), jour = /^\d{4}/.test(etat.jourVu || '') ? etat.jourVu : auj, lundi = lundiDe(jour), dim = decaler(lundi, 6);
   if (!eq) await chargerReleves();
   const [sem, ret, att, faitesA, rel, rap, val, que] = await Promise.all([
@@ -940,6 +941,7 @@ async function pageAccueil() {
 
 /* ---------- planning : semaine, année, équipe, relances ---------- */
 async function pagePlanning() {
+  await chargerOrgs();
   const vue = etat.vuePl || 'semaine', auj = aujLocal(), jour = etat.semVue || auj, lundi = lundiDe(jour), vues = [['semaine', 'Semaine'], ['equipe', 'Équipe'], ['relances', 'Relances']];
   const tete = (droite) => el('header', { className: 'jt' }, el('div', {}, el('h1', {}, 'Planning')), el('div', { className: 'seg', role: 'tablist' }, vues.map(([k, l]) => el('button', { role: 'tab', 'aria-selected': String(vue === k), className: vue === k ? 'on' : '', onclick: () => { etat.vuePl = k; rendu(); } }, l))), droite || null);
   if (vue === 'relances') { const L = aRelancerL(await lireRel());
@@ -977,6 +979,7 @@ function anneauR(p, taille = 168) {
     svgEl('text', { x: 50, y: 55, 'text-anchor': 'middle', class: 'an-t' }, (p > 0 && p < .01 ? '< 1' : Math.round(p * 100)) + ' %'));
 }
 async function pageRetro() {
+  await chargerOrgs();
   const auj = aujLocal(), ent = etat.retroEnt || 'tout', bul = bulleG(), dans = { tout: ESP_EQUIPE, oes: ['festival', 'oes'], bc: ['brasserie', 'bc'] }[ent], vue = etat.retroVue || 'avance';
   const tout = (await toutLire(() => sb.from('taches').select('*').in('espace', dans).order('id'))).filter(vraieT);
   const hist = tout.filter((t) => t.detail && t.detail.type === 'historique'), T = tout.filter((t) => t.echeance && t.echeance >= '2026-12-23' && t.echeance <= '2027-12-31' && !hist.includes(t));
@@ -1029,7 +1032,7 @@ async function pageRetro() {
     const parJ = {}; H.forEach((t) => { const d = jourDe(t); (parJ[d] = parJ[d] || []).push(t); }); const J = Object.keys(parJ).sort().reverse(), parC = {}; H.forEach((t) => { const c = (t.detail && t.detail.com) || 'Autres'; parC[c] = (parC[c] || 0) + 1; }); const top = Object.entries(parC).sort((a, b) => b[1] - a[1]).slice(0, 6), nbV = etat.histTout ? 999 : 12;
     corps.push(el('section', { className: 'hi-h' }, el('p', {}, el('b', {}, String(H.length)), H.length > 1 ? 'actions terminées' : 'action terminée'), el('div', {}, top.map(([c, n]) => el('span', {}, emoCom(c) + ' ' + c, el('b', {}, String(n)))))),
       el('div', { className: 'mem-a' }, el('input', { type: 'search', className: 'hi-q', placeholder: 'Retrouver une action, une personne, un résultat…', value: etat.histQ || '', 'aria-label': 'Chercher dans l’historique', onchange: (e) => { etat.histQ = e.target.value; rendu(); } }), el('button', { className: 'mini-a', style: 'background:#FFF', onclick: () => copierBilan(H) }, 'Copier le bilan')),
-      J.length ? el('div', { className: 'hi' }, J.slice(0, nbV).map((d, i) => el('section', {}, el('header', {}, el('b', {}, String(+d.slice(8))), el('span', {}, new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')), el('small', {}, new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long' }))), el('ul', {}, parJ[d].sort((a, b) => canonE(a.espace).localeCompare(canonE(b.espace)) * -1).map((t) => el('li', { 'data-e': canonE(t.espace) }, el('button', { onclick: () => ouvrirTache(t) }, el('b', {}, titreNet(t.texte, 110)), el('small', {}, [((t.detail && t.detail.res) || ''), responsable(t)].filter(Boolean).join(' · ')))))))), J.length > nbV ? el('button', { className: 'lien', onclick: () => { etat.histTout = true; rendu(); } }, 'Voir les jours d’avant') : null) : el('p', { className: 'rien' }, 'Rien trouvé.'));
+      J.length ? el('div', { className: 'hi' }, J.slice(0, nbV).map((d, i) => el('section', {}, el('header', {}, el('b', {}, String(+d.slice(8))), el('span', {}, new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')), el('small', {}, new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long' }))), el('ul', {}, parJ[d].sort((a, b) => canonE(a.espace).localeCompare(canonE(b.espace)) * -1).map((t) => el('li', { 'data-e': canonE(t.espace) }, el('button', { onclick: () => ouvrirTache(t) }, el('b', {}, avecOrg(titreNet(t.texte, 110), t.espace)), el('small', {}, [((t.detail && t.detail.res) || ''), responsable(t)].filter(Boolean).join(' · ')))))))), J.length > nbV ? el('button', { className: 'lien', onclick: () => { etat.histTout = true; rendu(); } }, 'Voir les jours d’avant') : null) : el('p', { className: 'rien' }, 'Rien trouvé.'));
   }
   return [el('main', { className: 'jour retro' }, tete, segV, corps)];
 }
@@ -1273,6 +1276,22 @@ async function chargerAnnuaire() {
   const prenoms = {}; L.forEach((p) => { const k = normNom(p.prenom || ''); if (k) prenoms[k] = (prenoms[k] || 0) + 1; });
   etat.annuaire = { lu: Date.now(), L, photos, prenoms };
   return etat.annuaire;
+}
+// Après chaque nom de l'annuaire, son entreprise ou son rôle (demande de Camille, 23/12/2026). Une seule fois par texte.
+async function chargerOrgs() {
+  if (etat.orgs) return; etat.orgs = [];
+  try { const { data } = await sb.from('personnes').select('prenom, nom, role, societe, section, groupe'), vus = new Set();
+    const court = (x) => String(x || '').split(/[,;·(]/)[0].trim(), nul = (x) => !x || /^(CP|Partenaire|Équipe festival)|^\d/.test(x) || x.length > 44;
+    const mettre = (n, o, fest) => { n = String(n || '').replace(/\s+/g, ' ').trim(); if (vus.has(n) || !/^[A-ZÀ-Ý][^ ]+( [^ ]+){1,2}$/.test(n) || nul(o) || normNom(n).includes(normNom(o))) return; vus.add(n); etat.orgs.push({ n, o, fest }); };
+    (data || []).forEach((p) => { const nom = [p.prenom, p.nom].filter(Boolean).join(' '), fest = SECTIONS_ENT(p.section || '', p.groupe) === 'festival', m = String(p.role || '').match(/^([A-ZÀ-Ý][^(]{3,40}?) \(([^)]*)\)/);
+      if (m) mettre(m[1], court(nom.replace(m[1], '').replace(/^\s*[-–]|[-–]\s*$/g, '')), fest);
+      mettre(nom, nul(court(p.societe)) ? court(p.role) : court(p.societe), fest); });
+  } catch (e) { console.error(e); }
+}
+function avecOrg(texte, espace) {
+  let t = String(texte || ''); if (!t || !etat.orgs) return t; const bas = normNom(t), bc = canonE(espace) === 'bc';
+  etat.orgs.forEach(({ n, o, fest }) => { if (bc && fest) return; const i = t.indexOf(n); if (i < 0 || bas.includes(normNom(o))) return; const f = i + n.length; if (/^[\wÀ-ÿ-]|^\s*\(/.test(t.slice(f))) return; t = t.slice(0, f) + ' (' + o + ')' + t.slice(f); });
+  return t;
 }
 const MAILS_PERSO = /@(gmail|hotmail|outlook|live|yahoo|icloud|orange|free|sfr|wanadoo|laposte|me)\./i;
 // Logo d'entreprise : depuis le site (colonne site) ou le domaine du mail pro. Service gratuit de Google (autorisé dans la CSP de index.html).
