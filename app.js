@@ -1125,7 +1125,7 @@ function pagePlus() {
 /* ---------- charger le planning (fichier « Planning 2027 pour le QG.json ») : aperçu d'abord, rien n'est supprimé ---------- */
 function preparerImport(F, T, notes) { // renvoie ce qui sera ajouté, mis à jour, masqué
   const parCle = new Map(T.filter((t) => t.detail && t.detail.cle).map((t) => [t.detail.cle, t])), pris = new Set(), ajout = [], maj = [], cache = [];
-  F.taches.forEach((n) => { const { garde, cle, ...ligne } = n; ligne.detail = Object.assign({}, n.detail, { cle });
+  F.taches.forEach((n) => { const { garde, cle, ...ligne } = n; if (ligne.faite == null) ligne.faite = false; /* mêmes colonnes pour toutes les lignes d'un lot */ ligne.detail = Object.assign({}, n.detail, { cle });
     let t = parCle.get(cle) || (garde && T.find((x) => x.id.startsWith(garde) && !(x.detail && x.detail.cle)));
     if (!t) return ajout.push(ligne);
     pris.add(t.id); if (t.faite || (t.detail && t.detail.deplace)) return;
