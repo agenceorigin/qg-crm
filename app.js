@@ -827,6 +827,29 @@ function mailsT(t, sec) {
       m.m && !m.e ? el('a', { className: 'puce', href: 'mailto:' + m.m + '?subject=' + encodeURIComponent('Re: ' + m.su) }, 'Répondre') : null,
       el('button', { className: 'puce', title: 'Pour le retrouver dans Outlook ou sur le téléphone', onclick: async () => { try { await navigator.clipboard.writeText(m.su); message('Objet copié : colle-le dans la recherche de ta boîte mail'); } catch (e) { alerteErreur(e); } } }, 'Copier l’objet')))));
 }
+// « Faire avec Claude » : ouvre une conversation avec tout ce que la fiche sait déjà. Il reste à appuyer sur Entrée.
+function texteClaude(t, notes) {
+  const D = t.detail || {}, L = t.liens || {}, bc = canonE(t.espace) === 'bc', com = /festival|oes|brasserie|bc/.test(t.espace || ''), pr = promptDe(t.texte), liste = (x) => x.filter(Boolean).map((y) => '- ' + y).join('\n');
+  const docs = D.docs || L.docs || [], faits = D.etf || [], parag = String(t.texte || '').split(/\n\n/).slice(1).filter((p) => !/^(Prompt|§)/.test(p)).join('\n');
+  const bloc = (titre, x) => (x ? '\n\n' + titre + '\n' + x : '');
+  return ('Fais cette tâche avec moi, maintenant : « ' + sansDuree(t.texte) + ' »'
+    + bloc('Pour qui', nomEnt(t.espace) + (D.com ? ', ' + D.com : '') + (t.echeance ? ', prévu le ' + jourFr(t.echeance).toLowerCase() : '') + (minT(t) ? ', environ ' + duree(minT(t)) : ''))
+    + bloc('Consigne', pr) + bloc('Précisions', parag) + bloc('Pourquoi', [].concat(D.ctx || []).join('\n'))
+    + bloc('Étapes', liste((D.et || []).map((x, i) => (faits.includes(i) ? '(déjà fait) ' : '') + x))) + bloc('C’est fini quand', D.fin)
+    + bloc('Du nouveau dans les mails', liste((D.maj || []).map((x) => dateCourte(x.le) + ' : ' + x.quoi)))
+    + bloc('Mails liés', liste((L.mails || []).map((x) => '« ' + x.su + ' », ' + (x.e ? 'envoyé par ' : 'de ') + x.de + ' le ' + String(x.le).slice(0, 10) + ', boîte ' + x.b + (x.x ? ' : ' + x.x : ''))))
+    + bloc('Contacts', liste((D.c || []).map((x) => x.filter(Boolean).join(', ')))) + bloc('Documents', liste(docs.map(([n, u]) => n + ' : ' + u))) + bloc('Mes notes', (notes || '').trim())
+    + bloc('Comment travailler', liste(['Commence tout de suite et avance le plus loin possible avec tes outils (navigateur, Drive, agenda, fichiers de mon Mac s’il est allumé).',
+      'N’envoie, ne publie et ne supprime rien sans mon accord : prépare des brouillons prêts à copier.', com ? 'Les boîtes mail, les agendas et le Drive partagés avec l’équipe : lecture seule.' : null,
+      com ? 'Pour les visuels : uniquement de vraies photos.' : null, bc ? 'Sport ou jeunes : parle des softs, jamais de la bière (loi Évin).' : null, 'Uniquement des solutions gratuites. N’invente ni chiffre, ni date, ni contact.',
+      'S’il te manque une information, pose-moi 3 questions au maximum. Réponds en français, simple et court.', 'Termine par ce qu’il me reste à faire moi-même.']))).slice(0, 9000);
+}
+function faireAvecClaude(t, notes) {
+  const texte = texteClaude(t, notes), q = encodeURIComponent(texte);
+  try { navigator.clipboard.writeText(texte).catch(() => {}); } catch (e) { /* la copie n'est qu'un secours */ }
+  const web = () => window.open('https://claude.ai/new?q=' + q, '_blank', 'noopener');
+  if (surMac()) { location.href = 'claude://claude.ai/new?q=' + q; message('Claude s’ouvre avec la tâche : appuie sur Entrée', web, 'Ouvrir sur le web'); } else web();
+}
 // Fiche d'une tâche : s'ouvre à droite, la journée reste derrière.
 function ouvrirTache(t) {
   const D = t.detail || {}, esp = espLong(t.espace), auj = aujLocal(), k = canonE(t.espace);
@@ -838,14 +861,14 @@ function ouvrirTache(t) {
   sb.from('carnet').select('notes').eq('cle', 'tache:' + t.id).maybeSingle().then(({ data }) => { avantN = (data && data.notes) || ''; if (!zone.value) zone.value = avantN; });
   const sauverNotes = () => { if (zone.value === avantN) return; avantN = zone.value; sb.from('carnet').upsert({ cle: 'tache:' + t.id, titre: sansDuree(t.texte).slice(0, 300), espace: esp, notes: zone.value, maj_le: new Date().toISOString(), par: etat.prenom || 'Camille' }).then(({ error }) => { if (error) alerteErreur(error); else message('Note gardée'); }); };
   zone.addEventListener('blur', sauverNotes);
-  const parag = String(t.texte || '').split(/\n\n/).slice(1).filter((p) => !/^(Prompt|§)/.test(p)), complet = sansDuree(t.texte), net = titreNet(t.texte), prompt = promptDe(t.texte);
+  const parag = String(t.texte || '').split(/\n\n/).slice(1).filter((p) => !/^(Prompt|§)/.test(p)), complet = sansDuree(t.texte), net = titreNet(t.texte);
   const sec = (titre, ...c) => el('section', { className: 'fi-sec' }, el('h3', {}, titre), ...c);
   const majT = (champs) => puis(async () => { const { error } = await sb.from('taches').update(champs).eq('id', t.id); if (error) return alerteErreur(error); rendu(); });
   const v = el('div', { className: 'fiche-v', onclick: (e) => { if (e.target === v) fermer(); } }, el('aside', { className: 'fiche', 'data-e': k, role: 'dialog', 'aria-modal': 'true', 'aria-label': net },
     el('header', {}, el('div', { className: 'fi-haut' }, el('span', {}, nomEnt(t.espace) + (D.com ? ' · ' + D.com : '')), el('button', { className: 'rond', 'aria-label': 'Fermer', onclick: fermer }, icone('croix', null, 20))),
       el('h2', {}, net),
       el('p', {}, [t.echeance ? (t.echeance < auj && !t.faite ? 'Prévu le ' : '') + (t.echeance === auj ? 'Aujourd’hui' : jourFr(t.echeance)) : 'Sans date', D.h, minT(t) ? duree(minT(t)) : null].filter(Boolean).join(' · ')),
-      t.faite ? el('button', { className: 'gros', onclick: majT({ faite: false, faite_le: null }) }, 'Remettre à faire') : el('div', { className: 'fi-act' }, el('button', { className: 'gros', onclick: puis(() => cocherTache(t)) }, 'C’est fait'), el('button', { className: 'leger', onclick: puis(() => reporterTache(t, ouvreSuivant(auj))) }, 'Demain'),
+      t.faite ? el('button', { className: 'gros', onclick: majT({ faite: false, faite_le: null }) }, 'Remettre à faire') : el('div', { className: 'fi-act' }, el('button', { className: 'gros', onclick: puis(() => cocherTache(t)) }, 'C’est fait'), proprio() ? el('button', { className: 'gros cl', title: 'Ouvre Claude avec tout le contexte de la tâche', onclick: () => faireAvecClaude(t, zone.value) }, 'Faire avec Claude') : null, el('button', { className: 'leger', onclick: puis(() => reporterTache(t, ouvreSuivant(auj))) }, 'Demain'),
         el('label', { className: 'leger date' }, 'Autre date', el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { const d = e.target.value; if (d) { fermer(); reporterTache(t, d); } } })))),
     el('div', { className: 'fi-corps' },
       complet !== net ? el('p', { className: 'fi-txt' }, avecLiens(avecOrg(complet, t.espace))) : null, parag.length ? el('div', { className: 'fi-txt' }, parag.map((p) => el('p', {}, avecLiens(p)))) : null,
@@ -861,7 +884,6 @@ function ouvrirTache(t) {
       t.faite ? null : el('div', { className: 'fi-plus' },
         el('span', {}, 'Qui s’en occupe'), [['', 'Camille'], ['meline', 'Méline']].map(([q, l]) => el('button', { className: 'puce' + ((t.qui || '') === q ? ' on' : ''), onclick: majT({ qui: q || null }) }, l)),
         el('button', { className: 'puce', onclick: () => { if (t.attente) return recuT(t).then(fermer); const q = window.prompt('Tu attends qui, ou quoi ?'); if (q) majT({ attente: q.slice(0, 120) })(); } }, t.attente ? 'Reçu, je reprends' : 'En attente de…'),
-        prompt && proprio() ? el('button', { className: 'puce', onclick: () => window.open('https://claude.ai/new?q=' + encodeURIComponent(prompt + '\n\n(Tâche : ' + net + ')'), '_blank', 'noopener') }, 'Préparer avec Claude') : null,
         el('button', { className: 'puce', onclick: puis(() => terminerTache({ id: t.id, texte: t.texte, espace: esp, documents: t.documents })) }, 'Fait, avec un document'),
         el('button', { className: 'puce', onclick: puis(() => pageCarnetDe({ cle: 'tache:' + t.id, espace: esp, equipe: vueEquipe(), sourceConnue: !!t.detail }, sansDuree(t.texte), 'Tâche', detailTache(t.texte), [])) }, 'Photos et historique'),
         el('button', { className: 'puce danger', onclick: () => { if (window.confirm('Supprimer « ' + net + ' » ?')) majT({ faite: true, texte: ('🗑 Supprimée le ' + new Date().toLocaleDateString('fr-FR') + ' · ' + t.texte).slice(0, 500) })(); } }, 'Supprimer')))));
@@ -921,7 +943,7 @@ async function pageAccueil() {
     (D.et || []).length ? el('div', { className: 'etps' }, etapesT(un, 5), D.et.length > 5 ? el('button', { className: 'plus5', onclick: () => ouvrirTache(un) }, 'et ' + (D.et.length - 5) + ' autres étapes') : null) : null,
     el('div', { className: 'une-a' }, el('button', { className: 'gros', onclick: () => (un.cocher ? un.cocher() : cocherTache(un)) }, 'C’est fait'),
       qui ? el('a', { className: 'leger', href: qui[2] ? 'tel:' + telNet(qui[2]) : 'mailto:' + qui[3] }, icone(qui[2] ? 'tel' : 'mail', null, 18), (qui[2] ? 'Appeler ' : 'Écrire à ') + qui[0].split(',')[0].split(' ')[0]) : null,
-      suite.length ? el('button', { className: 'leger', onclick: () => { passer(un.id); etat.focus = null; rendu(); } }, 'Plus tard') : null, un.ouvrir ? null : el('button', { className: 'leger', onclick: () => ouvrirTache(un) }, 'Tout voir'))) : null;
+      un.ouvrir || !proprio() ? null : el('button', { className: 'gros cl', title: 'Ouvre Claude avec tout le contexte de la tâche', onclick: () => faireAvecClaude(un) }, 'Faire avec Claude'), suite.length ? el('button', { className: 'leger', onclick: () => { passer(un.id); etat.focus = null; rendu(); } }, 'Plus tard') : null, un.ouvrir ? null : el('button', { className: 'leger', onclick: () => ouvrirTache(un) }, 'Tout voir'))) : null;
   const ag = eq ? [] : ((R.agenda && R.agenda.items) || []).filter((x) => x.d === jour).sort((a, b) => ((a.h || '99') < (b.h || '99') ? -1 : 1)), rdv = ag.filter((x) => !/^(Indispo|Prod) : /.test(x.t)), abs = ag.filter((x) => /^Indispo : /.test(x.t)), prod = ag.filter((x) => /^Prod : /.test(x.t));
   const nomAbs = (x) => { const n = x.t.replace(/^Indispo : /, '').replace(/\s*(est )?(indisponibles?|indispo|absente?)\b.*$/i, '').trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()); return (n || x.t.replace(/^Indispo : /, '')) + (x.h ? ' à partir de ' + x.h.replace(':', ' h ').replace(' h 00', ' h') : ''); };
   const traiter = [[relL.length, relL.length > 1 ? 'relances à faire' : 'relance à faire', () => { etat.vuePl = 'relances'; aller('planning'); }], [val.length, val.length > 1 ? 'réponses à valider' : 'réponse à valider', () => aller('valider')], [que.length, que.length > 1 ? 'questions à poser' : 'question à poser', () => aller('questions')]].filter((x) => x[0]);

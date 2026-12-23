@@ -1545,3 +1545,4 @@ html.sombre .av,html.sombre .com,html.sombre .hi ul{background:#221E2C}
 .ml-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.ml-b a{text-decoration:none}
 
 .fi-ctx{margin:0 0 8px;line-height:1.55;text-wrap:pretty}
+.une .gros.cl,.fiche .gros.cl{background:#1A1626;color:#FFF}.gros.cl:hover{background:#2E2840}
