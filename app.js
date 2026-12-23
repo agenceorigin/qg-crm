@@ -849,6 +849,7 @@ function ouvrirTache(t) {
         el('label', { className: 'leger date' }, 'Autre date', el('input', { type: 'date', value: t.echeance || auj, onchange: (e) => { const d = e.target.value; if (d) { fermer(); reporterTache(t, d); } } })))),
     el('div', { className: 'fi-corps' },
       complet !== net ? el('p', { className: 'fi-txt' }, avecLiens(avecOrg(complet, t.espace))) : null, parag.length ? el('div', { className: 'fi-txt' }, parag.map((p) => el('p', {}, avecLiens(p)))) : null,
+      D.ctx ? sec('Pourquoi', ...[].concat(D.ctx).map((p) => el('p', { className: 'fi-ctx' }, avecLiens(p)))) : null,
       (D.maj || []).length ? sec('Du nouveau dans les mails', D.maj.map((m) => el('p', { className: 'fi-maj' }, el('b', {}, dateCourte(m.le)), ' ' + m.quoi))) : null,
       (D.et || []).length ? sec('Comment faire', el('div', { className: 'etps' }, etapesT(t)), D.fin ? el('p', { className: 'fi-fin' }, 'C’est fini quand : ' + D.fin.charAt(0).toLowerCase() + D.fin.slice(1) + '.') : null) : null,
       (D.c || []).length ? sec('Qui contacter', D.c.map(([nom, role, tl, mail, note]) => el('div', { className: 'fi-qui' }, el('div', {}, el('b', {}, nom), el('small', {}, [role, tl, mail, note].filter(Boolean).join(' · ') || 'Contact à trouver')),
