@@ -96,7 +96,7 @@ main{padding-top:12px}
 .contact{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:13.5px;padding-top:6px;border-top:1px solid #F5F5F7}
 .lien{color:#1B1725;text-decoration:underline;text-underline-offset:2px}
 .brouillon{margin:0;white-space:pre-line;background:#F9FAFB;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.5;color:#374151}
-.note-post{margin:0;font-size:12.5px;color:#92400E}
+.note-post{margin:0;white-space:pre-line;font-size:12.5px;color:#92400E}
 .post b{font-size:14.5px}
 .stat{display:flex;flex-direction:column;gap:2px;padding-top:8px;border-top:1px solid #F5F5F7}
 .stat b{font-size:17px}
